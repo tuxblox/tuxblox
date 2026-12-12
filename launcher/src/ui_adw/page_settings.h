@@ -16,12 +16,14 @@
 
 #pragma once
 #include "page.h"
+#include "settings.h"
 #include "system_info.h"
 
 #include <memory>
+#include <string>
 #include <vector>
 
-// Third Parties
+// third Parties
 #include <adwaita.h>
 
 namespace tuxblox {
@@ -34,65 +36,79 @@ public:
 
 private:
     struct Toggle {
-        SettingsPage *pOwner;
-        bool Settings::*pField;
-        AdwSwitchRow *pRow;
+        SettingsPage *pOwner = nullptr;
+        bool Settings::*pField = nullptr;
+        GtkWidget *pSwitch = nullptr;
     };
 
-    // A setting with more underneath it: the row carries its own switch and opens to show the rest.
-    struct Expander {
-        SettingsPage *pOwner;
-        bool Settings::*pField;
-        AdwExpanderRow *pRow;
+    struct Card {
+        GtkWidget *pBox = nullptr;
+        bool any = false;
     };
 
-    AdwPreferencesGroup *addGroup(const char *pTitle);
-    void addToggle(AdwPreferencesGroup *pGroup, const char *pTitle, const char *pSubtitle, bool Settings::*pField);
-    AdwExpanderRow *addExpander(AdwPreferencesGroup *pGroup, const char *pTitle, const char *pSubtitle, bool Settings::*pField);
-    void addNestedToggle(AdwExpanderRow *pExpander, const char *pTitle, const char *pSubtitle, bool Settings::*pField);
-    void buildLanguage(AdwPreferencesGroup *pGroup);
-    void buildTheme(AdwPreferencesGroup *pGroup);
-    void buildUpdates();
+    GtkWidget *buildSections();
+    GtkWidget *buildUnsavedBar();
+    GtkWidget *section(const char *pCaption, GtkWidget *pTrailing, Card &card, const char *pCaptionClass = nullptr);
+    void addRow(Card &card, GtkWidget *pRow);
+    GtkWidget *settingRow(const std::string &title, const std::string &subtitle, GtkWidget *pControl);
+    GtkWidget *toggleRow(Card &card, const char *pTitle, const char *pSubtitle, bool Settings::*pField);
+    GtkWidget *dropdown(const std::vector<std::string> &labels, GCallback onChanged);
+    GtkWidget *actionRow(Card &card, const char *pTitle, const char *pSubtitle, const char *pButton,
+                         const char *pButtonClass, GCallback onClicked, GtkButton **ppButton);
+
+    void buildLauncher();
     void buildEnvironment();
+    void buildController();
+    void buildPrivacy();
     void buildAdvanced();
     void buildDangerZone();
-    void seed(const Settings &settings);
-    void commitEnvironmentVariables();
-    GtkButton *rowButton(GtkWidget *pRow, const char *pLabel, GCallback onClicked);
-    GtkButton *dangerButton(GtkWidget *pRow, const char *pLabel, GCallback onClicked);
 
-    static void onToggle(GObject *pRow, GParamSpec *, gpointer data);
-    static void onExpander(GObject *pRow, GParamSpec *, gpointer data);
-    static void onChannel(GObject *pRow, GParamSpec *, gpointer data);
-    static void onLanguage(GObject *pRow, GParamSpec *, gpointer data);
-    static void onTheme(GObject *pRow, GParamSpec *, gpointer data);
-    static void onGpu(GObject *pRow, GParamSpec *, gpointer data);
-    static void onGraphics(GObject *pRow, GParamSpec *, gpointer data);
-    static void onEnvironmentActivate(GtkEntry *, gpointer data);
-    static void onEnvironmentFocusLeft(GtkEventControllerFocus *, gpointer data);
+    void seed(const Settings &settings);
+    void refreshUnsaved();
+    int unsavedCount(const Settings &saved);
+
+    static void onToggled(GObject *pSwitch, GParamSpec *, gpointer data);
+    static void onChoiceChanged(GObject *pControl, GParamSpec *, gpointer data);
+    static void onEnvironmentChanged(GtkEditable *, gpointer data);
+    static void onDiscordExpand(GtkButton *pButton, gpointer data);
+    static void onSave(GtkButton *, gpointer data);
+    static void onCancel(GtkButton *, gpointer data);
     static void onRegistryEditor(GtkButton *pButton, gpointer data);
     static void onCopyMcpPath(GtkButton *pButton, gpointer data);
+    static void onClearCache(GtkButton *pButton, gpointer data);
     static void onTerminate(GtkButton *pButton, gpointer data);
     static gboolean onTerminateReset(gpointer data);
     static void onWipe(GtkButton *pButton, gpointer data);
+    static void onUninstallRoblox(GtkButton *pButton, gpointer data);
     static void onUninstall(GtkButton *pButton, gpointer data);
 
     App &app_;
+    Settings pending_;
     GtkWidget *pRoot_ = nullptr;
+    GtkWidget *pSections_ = nullptr;
     std::vector<std::unique_ptr<Toggle>> toggles_;
-    std::vector<std::unique_ptr<Expander>> expanders_;
-    // Read once when the page is built: the list cannot change without a reboot or a hotplug, neither of which happens while the window is open
     std::vector<GpuDevice> gpus_;
-    AdwComboRow *pLanguage_ = nullptr;
-    AdwComboRow *pTheme_ = nullptr;
-    AdwComboRow *pChannel_ = nullptr;
-    AdwComboRow *pGpu_ = nullptr;
-    AdwComboRow *pGraphics_ = nullptr;
-    GtkEntry *pEnvironment_ = nullptr;
+    std::vector<std::string> languageTags_;
+
+    GtkWidget *pTheme_ = nullptr;
+    GtkWidget *pLanguage_ = nullptr;
+    GtkWidget *pChannel_ = nullptr;
+    GtkWidget *pGpu_ = nullptr;
+    GtkWidget *pEnvironment_ = nullptr;
+    GtkWidget *pDiscordNested_ = nullptr;
+    GtkWidget *pDiscordChevron_ = nullptr;
+
+    GtkLabel *pCacheSize_ = nullptr;
+    GtkWidget *pClearCache_ = nullptr;
+    bool askedCacheSize_ = false;
+
+    GtkWidget *pUnsavedBar_ = nullptr;
+    GtkLabel *pUnsavedLabel_ = nullptr;
     GtkButton *pTerminate_ = nullptr;
-    // True from a Terminate click until its result has been shown on the button.
     bool terminateAwaited_ = false;
     GtkButton *pWipe_ = nullptr;
+    GtkButton *pUninstallRoblox_ = nullptr;
+    GtkWidget *pUninstallRobloxError_ = nullptr;
     GtkWidget *pWipeError_ = nullptr;
     GtkButton *pUninstall_ = nullptr;
     GtkWidget *pUninstallError_ = nullptr;

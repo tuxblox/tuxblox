@@ -33,10 +33,6 @@ bool shouldShowWelcome(const Settings& settings) {
     return !settings.welcomeSeen;
 }
 
-bool tourMayAdvance(TourPage page, bool runtimeMissing) {
-    return page != TourPage::Welcome || !runtimeMissing;
-}
-
 int tourPageCount() {
     return static_cast<int>(pages().size());
 }

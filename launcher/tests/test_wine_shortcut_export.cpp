@@ -15,7 +15,9 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "wine_shortcut_export.h"
+#include "flag_startup.h"
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -92,6 +94,8 @@ int main() {
     const fs::path appsDir = tmp / "applications";
     const fs::path iconsDir = tmp / "icons" / "hicolor";
     fs::create_directories(appsDir);
+
+    initLauncherFlags(installDir.string());
 
     writeAll(shortcuts / "Roblox Studio.desktop",
              sourceEntry("Roblox Studio", "RobloxStudioBeta.exe", "393D_RobloxStudioBeta.0"));
@@ -251,12 +255,85 @@ int main() {
         assert(!fs::exists(renamedApps / "tuxblox-roblox-studio.desktop"));
     }
 
+    // The macOS backend keeps the Player outside the Windows version tree, and
+    // its client creates no Windows shortcut to translate. The menu entry still
+    // has to appear, with the artwork the launcher already carries.
+    {
+        const fs::path macTmp = tmp / "mac";
+        const fs::path macInstall = macTmp / "install";
+        const fs::path macApps = macTmp / "applications";
+        const fs::path macIcons = macTmp / "icons" / "hicolor";
+        const fs::path macRoot = macInstall / "runtime" / "prefix" / "root" / "Applications";
+
+        const fs::path app = macRoot / "Roblox.app";
+        writeAll(app / "Contents" / "MacOS" / "RobloxPlayer", "MZ");
+
+        auto bigEndian = [](uint32_t value) {
+            std::string out;
+            out.push_back(static_cast<char>((value >> 24) & 0xff));
+            out.push_back(static_cast<char>((value >> 16) & 0xff));
+            out.push_back(static_cast<char>((value >> 8) & 0xff));
+            out.push_back(static_cast<char>(value & 0xff));
+            return out;
+        };
+        const std::string png = std::string("\x89PNG\r\n\x1a\n", 8) + "ICON";
+        const std::string icnsEntry = "ic13" + bigEndian(static_cast<uint32_t>(8 + png.size())) + png;
+        const std::string icns =
+            "icns" + bigEndian(static_cast<uint32_t>(8 + icnsEntry.size())) + icnsEntry;
+        writeAll(app / "Contents" / "Resources" / "AppIcon.icns", icns);
+
+        // What a Windows Player export copied into every bucket under the same
+        // name. A panel asking for 32px is served that bucket, so none of them
+        // may still hold it once the macOS client owns the name.
+        static const char* const sizes[] = {"16x16", "24x24", "32x32", "48x48",
+                                             "64x64", "96x96", "128x128", "256x256"};
+        for (const char* size : sizes)
+            writeAll(macIcons / size / "apps" / "tuxblox-roblox-player.png", "WINDOWSPNG");
+
+        // A Windows Player left a shortcut behind. It must not replace the
+        // entry that starts the macOS client.
+        const fs::path macShortcuts =
+            macInstall / "runtime" / "pfx" / "drive_c" / "proton_shortcuts";
+        writeAll(macShortcuts / "Roblox Player.desktop",
+                 sourceEntry("Roblox Player", "RobloxPlayerBeta.exe", "393D_RobloxPlayerBeta.0"));
+
+        exportPrefixShortcutsTo(macInstall.string(), "/opt/tuxblox/TuxBloxLauncher",
+                                macApps.string(), macIcons.string());
+
+        // Named for the app id, which is how Wayland ties a window to its entry.
+        assert(fs::exists(macApps / "net.tuxblox.TuxBlox.Player.desktop"));
+        assert(!fs::exists(macApps / "tuxblox-roblox-player.desktop"));
+        const std::string entry = readAll(macApps / "net.tuxblox.TuxBlox.Player.desktop");
+        assert(entry.find("Name=Roblox Player\n") != std::string::npos);
+        assert(entry.find("Comment=via TuxBlox\n") != std::string::npos);
+        assert(entry.find("Exec=\"/opt/tuxblox/TuxBloxLauncher\" --launch-player\n") !=
+               std::string::npos);
+        assert(entry.find("--run-exe") == std::string::npos);
+        assert(entry.find("Icon=tuxblox-roblox-player\n") != std::string::npos);
+        // The SDL app id the mac client is started with, not a Windows exe name.
+        assert(entry.find("StartupWMClass=net.tuxblox.TuxBlox.Player\n") != std::string::npos);
+        // The PNG is taken out of the client's own .icns.
+        assert(readAll(macIcons / "256x256" / "apps" / "tuxblox-roblox-player.png") == png);
+        assert(!fs::exists(macIcons / "scalable" / "apps" / "tuxblox-roblox-player.svg"));
+        for (const char* size : sizes)
+            assert(readAll(macIcons / size / "apps" / "tuxblox-roblox-player.png") != "WINDOWSPNG");
+
+        // Removing the client and its leftover Windows shortcut takes the
+        // entry away again.
+        fs::remove_all(macShortcuts);
+        fs::remove_all(macRoot);
+        exportPrefixShortcutsTo(macInstall.string(), "/opt/tuxblox/TuxBloxLauncher",
+                                macApps.string(), macIcons.string());
+        assert(!fs::exists(macApps / "tuxblox-roblox-player.desktop"));
+        assert(!fs::exists(macApps / "net.tuxblox.TuxBlox.Player.desktop"));
+    }
+
     // The icon a client installs on the desktop. It carries a mark of its own, because the file is
     // named the way a Roblox shortcut would be and nothing else could tell it apart from one
     // somebody wrote themselves.
     {
         const std::string entry = tuxblox::clientDesktopEntry(
-            tuxblox::LaunchTarget::Player, "/home/a/.tuxblox/TuxBloxLauncher", true);
+            tuxblox::LaunchTarget::Player, "/home/a/.tuxblox/TuxBloxLauncher", true, false);
         assert(entry.find("Name=Roblox Player\n") != std::string::npos);
         // The flag, not a recorded path, so it opens whichever version is installed at the time.
         assert(entry.find("Exec=\"/home/a/.tuxblox/TuxBloxLauncher\" --launch-player\n") !=
@@ -268,11 +345,16 @@ int main() {
         assert(entry.find("X-TuxBlox-Generated=true\n") != std::string::npos);
 
         const std::string studio = tuxblox::clientDesktopEntry(
-            tuxblox::LaunchTarget::Studio, "/home/a/.tuxblox/TuxBloxLauncher", false);
+            tuxblox::LaunchTarget::Studio, "/home/a/.tuxblox/TuxBloxLauncher", false, false);
         assert(studio.find("Name=Roblox Studio\n") != std::string::npos);
         assert(studio.find("--launch-studio\n") != std::string::npos);
         // Roblox's own icon is only there once a session has exported it.
         assert(studio.find("Icon=tuxblox\n") != std::string::npos);
+
+        // The macOS client reports the SDL app id it is started with, not a Windows exe name.
+        const std::string mac = tuxblox::clientDesktopEntry(
+            tuxblox::LaunchTarget::Studio, "/home/a/.tuxblox/TuxBloxLauncher", true, true);
+        assert(mac.find("StartupWMClass=net.tuxblox.TuxBlox.Studio\n") != std::string::npos);
     }
 
     // Only a file TuxBlox wrote is ever removed, however it is named.
@@ -285,7 +367,7 @@ int main() {
         {
             std::ofstream out(ours);
             out << tuxblox::clientDesktopEntry(tuxblox::LaunchTarget::Player,
-                                               "/home/a/.tuxblox/TuxBloxLauncher", true);
+                                               "/home/a/.tuxblox/TuxBloxLauncher", true, false);
         }
         const fs::path theirs = desktop / "My Own Shortcut.desktop";
         { std::ofstream out(theirs); out << "[Desktop Entry]\nType=Application\nName=Mine\n"; }

@@ -15,10 +15,12 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "install_paths.h"
+#include "packaged_form.h"
 #include <cstdio>
 #include <filesystem>
 #include <cstdlib>
 #include <stdexcept>
+#include <vector>
 #include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -65,6 +67,13 @@ bool hasEnoughDiskSpace(const std::string& path, uint64_t minBytes) {
     }
     uint64_t freeBytes = static_cast<uint64_t>(st.f_bavail) * static_cast<uint64_t>(st.f_frsize);
     return freeBytes >= minBytes;
+}
+
+std::string componentsDir(const std::string& installDir) {
+    if (!isPackaged()) return installDir;
+    const std::string self = selfExePath();
+    if (self.empty()) return installDir;
+    return std::filesystem::path(self).parent_path().string();
 }
 
 std::string compatDirUnder(const std::string& installDir) {
@@ -129,11 +138,6 @@ std::string selfExePath() {
     if (n <= 0) return "";
     buf[n] = '\0';
     return std::string(buf);
-}
-
-std::string interfaceStackRoot() {
-    const std::string self = selfExePath();
-    return self.substr(0, self.rfind('/')) + "/libtuxblox";
 }
 
 } // namespace tuxblox

@@ -18,6 +18,7 @@
 #include "i18n.h"
 #include <cstdio>
 #include <string>
+#include "asset_theme_tokens.h"
 #include "tuxblox_logo_png.h"
 
 // Third Parties
@@ -37,6 +38,18 @@ struct InstallUi {
     int result = 2;
     bool activated = false;
 };
+
+void installThemeTokens() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    const std::string css(reinterpret_cast<const char *>(kAssetThemeTokens), kAssetThemeTokensLen);
+    GtkCssProvider *pProvider = gtk_css_provider_new();
+    gtk_css_provider_load_from_string(pProvider, css.c_str());
+    gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(pProvider),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+    g_object_unref(pProvider);
+}
 
 struct ResultUi {
     bool ok = false;
@@ -72,6 +85,7 @@ gboolean onTick(gpointer data) {
 void onActivate(GtkApplication *pGtkApp, gpointer data) {
     applyLook();
     applyTheme(settingsTheme());
+    installThemeTokens();
     auto *pUi = static_cast<InstallUi *>(data);
     pUi->activated = true;
 
@@ -161,6 +175,7 @@ void onActivate(GtkApplication *pGtkApp, gpointer data) {
 void onResultActivate(GtkApplication *pGtkApp, gpointer data) {
     applyLook();
     applyTheme(settingsTheme());
+    installThemeTokens();
     auto *pUi = static_cast<ResultUi *>(data);
 
     GtkWidget *pWindow = adw_application_window_new(pGtkApp);

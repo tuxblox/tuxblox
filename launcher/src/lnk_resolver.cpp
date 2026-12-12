@@ -16,6 +16,7 @@
 
 #include "lnk_resolver.h"
 #include "prefix_user.h"
+#include "roblox_registry.h"
 #include <cctype>
 #include <filesystem>
 #include <sys/stat.h>
@@ -57,8 +58,6 @@ size_t findCaseInsensitive(const std::string& haystack, const std::string& needl
     return std::string::npos;
 }
 
-// Within one already-decoded ASCII run, finds "<letter>:\...\<targetExeName>"
-// and returns it normalized (backslashes -> forward slashes, drive stripped).
 std::string matchPathInRun(const std::string& run, const std::string& targetExeName) {
     size_t exePos = findCaseInsensitive(run, targetExeName);
     if (exePos == std::string::npos) return "";
@@ -139,60 +138,31 @@ std::string extractExeRelPathFromLnkBytes(const std::vector<unsigned char>& lnkB
 }
 
 std::string resolveExePath(LaunchTarget target, const std::string& driveCRoot) {
-    const std::string exeName = targetExeName(target);
-    const fs::path lnkPath = fs::path(driveCRoot) / targetLnkRelPath(target, driveCRoot);
-
-    if (fs::exists(lnkPath)) {
-        std::ifstream in(lnkPath, std::ios::binary);
-        if (in) {
-            std::vector<unsigned char> bytes(
-                (std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            std::string relPath = extractExeRelPathFromLnkBytes(bytes, exeName);
-            if (!relPath.empty()) {
-                std::string wantSuffix = toLowerStr(relPath);
-                std::error_code ec;
-                fs::recursive_directory_iterator it(
-                    driveCRoot, fs::directory_options::skip_permission_denied, ec);
-                fs::recursive_directory_iterator end;
-                for (; !ec && it != end; it.increment(ec)) {
-                    std::error_code fileEc;
-                    if (!it->is_regular_file(fileEc) || fileEc) continue;
-                    std::string full = toLowerStr(it->path().string());
-                    if (full.size() >= wantSuffix.size() &&
-                        full.compare(full.size() - wantSuffix.size(), wantSuffix.size(), wantSuffix) == 0) {
-                        return it->path().string();
-                    }
-                }
+    const fs::path userReg = fs::path(driveCRoot).parent_path() / "user.reg";
+    std::string recorded = registryValue(userReg.string(), robloxEnvironmentKey(target), "clientExe");
+    const size_t drive = recorded.find(":\\");
+    if (drive != std::string::npos) {
+        recorded = recorded.substr(drive + 2);
+        for (char& c : recorded) {
+            if (c == '\\') c = '/';
+        }
+        const std::string wantSuffix = toLowerStr(recorded);
+        std::error_code ec;
+        fs::recursive_directory_iterator it(
+            driveCRoot, fs::directory_options::skip_permission_denied, ec);
+        fs::recursive_directory_iterator end;
+        for (; !ec && it != end; it.increment(ec)) {
+            std::error_code fileEc;
+            if (!it->is_regular_file(fileEc) || fileEc) continue;
+            std::string full = toLowerStr(it->path().string());
+            if (full.size() >= wantSuffix.size() &&
+                full.compare(full.size() - wantSuffix.size(), wantSuffix.size(), wantSuffix) == 0) {
+                return it->path().string();
             }
         }
     }
 
-    // Roblox leaves every version it has installed in the drive, and TuxBlox puts its files there
-    // directly rather than running Roblox's installer, so nothing in the drive says which one is
-    // current. Taking whichever the directory yielded first launched an arbitrary build -- on a
-    // machine with four Studios installed, one three weeks old. The newest file is the one Roblox
-    // most recently put there, which is the one to run.
-    std::error_code ec;
-    fs::recursive_directory_iterator it(
-        driveCRoot, fs::directory_options::skip_permission_denied, ec);
-    fs::recursive_directory_iterator end;
-    std::string newest;
-    std::time_t newestWritten = 0;
-    for (; !ec && it != end; it.increment(ec)) {
-        std::error_code fileEc;
-        if (!it->is_regular_file(fileEc) || fileEc) continue;
-        if (it->path().filename() != exeName) continue;
-        if (it->path().string().find("Installer") != std::string::npos) continue;
-
-        // stat(), not last_write_time(): the file clock's epoch is unspecified in C++17.
-        struct stat status {};
-        if (::stat(it->path().c_str(), &status) != 0) continue;
-        if (newest.empty() || status.st_mtime > newestWritten) {
-            newest = it->path().string();
-            newestWritten = status.st_mtime;
-        }
-    }
-    return newest;
+    return "";
 }
 
 } // namespace tuxblox

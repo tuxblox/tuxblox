@@ -74,7 +74,6 @@ const LayoutEntry kLayouts[] = {
     {"installer",  {"TuxBloxInstaller",   "TuxBloxInstaller", "/", "Installer",           "TuxBloxInstaller", false}},
     {"studio-mcp", {"studio-mcp",         "studio-mcp",       "/", "Studio MCP",          "studio-mcp",       false}},
     {"compat",     {"compat.tar.zst",     "compat",           "/", "Runtime", "compat/main",      true}},
-    {"libtuxblox", {"libtuxblox.tar.zst", "libtuxblox",       "/", "Libraries",           "",                 true}},
 };
 
 bool hasDottedFields(const std::string& value, int fields) {

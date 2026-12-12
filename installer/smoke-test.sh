@@ -135,7 +135,7 @@ printf 'no GLib-GIO criticals in the interface log\n'
 # Fontconfig writes a cache of every directory it scanned, so a cache naming the bundled font proves the bundled configuration was found.
 fontFound=""
 for _ in $(seq 1 20); do
-    if grep -qa 'Adwaita Sans' "$home"/.cache/tuxblox/fontconfig/*.cache-* 2>/dev/null; then fontFound=1; break; fi
+    if grep -qa 'Inter' "$home"/.cache/tuxblox/fontconfig/*.cache-* 2>/dev/null; then fontFound=1; break; fi
     sleep 1
 done
 if [[ -z "$fontFound" ]]; then
@@ -143,7 +143,7 @@ if [[ -z "$fontFound" ]]; then
     ls -la "$home/.cache/tuxblox/fontconfig" || true
     exit 1
 fi
-printf 'bundled font scanned: Adwaita Sans is in the fontconfig cache\n'
+printf 'bundled font scanned: Inter is in the fontconfig cache\n'
 
 # A titled window on the display proves something was actually drawn.
 xwininfo -root -tree | tee /tmp/tree.txt

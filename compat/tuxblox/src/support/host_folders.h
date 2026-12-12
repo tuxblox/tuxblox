@@ -88,6 +88,9 @@ bool inFlatpakSandbox();
 // one names the sandbox's own private folder rather than the user's.
 std::string xdgBaseDir(const std::string& xdgKey, const std::string& home, bool sandboxed);
 
+// Roblox's scratch folder, always the home cache, never XDG_CACHE_HOME.
+std::string robloxCacheDir(const std::string& client, const std::string& home);
+
 // Removes the "TuxBlox Files" folder TuxBlox used to keep inside Documents,
 // now that files are bridged into the account's own "files" folder instead.
 // Everything in it is a shortcut TuxBlox makes again when it is needed, so it

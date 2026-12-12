@@ -47,6 +47,7 @@ bool looksLikeInstall(const std::string& dir) {
         "/compat/main",
         "/proton/main",
         "/COPYRIGHT.txt",
+        "/licenses",
     };
     for (const char* marker : markers) {
         if (access((dir + marker).c_str(), F_OK) == 0) return true;

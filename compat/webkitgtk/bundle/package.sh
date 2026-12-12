@@ -19,6 +19,8 @@ set -euo pipefail
 source "$(dirname "$0")/versions.env"
 
 PREFIX=/opt/tuxblox-webview
+# Must match kGlvndSoftwareVendor in the two loaders.
+GLVND_SW_VENDOR=tuxbloxsw
 cd "$PREFIX"
 
 gmp_dynsyms="$(nm -D "$PREFIX/lib/libgmp.so")"
@@ -33,28 +35,39 @@ cp -a bin/gdk-pixbuf-query-loaders libexec/gdk-pixbuf-tools/
 
 cp -a bin/webview2loader-host libexec/
 
-echo ":: Relocating bundle's own libEGL/libGL/libGLESv1_CM/libGLESv2 into gl-fallback/"
-mkdir -p lib/x86_64-linux-gnu/gl-fallback
-moved=0
-if [ -e share/glvnd/egl_vendor.d/50_mesa.json ]; then
-    echo ":: glvnd vendor description present -- loader stays resolvable, nothing relocated"
-else
-for pattern in 'libEGL.so*' 'libGL.so*' 'libGLESv1_CM.so*' 'libGLESv2.so*'; do
-    for f in lib/x86_64-linux-gnu/$pattern; do
-        [ -e "$f" ] || continue
-        mv -f "$f" lib/x86_64-linux-gnu/gl-fallback/
-        moved=$((moved + 1))
-    done
+echo ":: Renaming the bundle's Mesa vendor driver to $GLVND_SW_VENDOR"
+# A shared libEGL_mesa.so.0 lets this llvmpipe copy shadow the host driver by RPATH.
+renamed=0
+for api in EGL GLX; do
+    real=lib/x86_64-linux-gnu/lib${api}_mesa.so.0.0.0
+    [ -f "$real" ] || continue
+    mv -f "$real" "lib/x86_64-linux-gnu/lib${api}_${GLVND_SW_VENDOR}.so.0.0.0"
+    rm -f lib/x86_64-linux-gnu/lib${api}_mesa.so lib/x86_64-linux-gnu/lib${api}_mesa.so.0
+    ln -s "lib${api}_${GLVND_SW_VENDOR}.so.0.0.0" \
+          "lib/x86_64-linux-gnu/lib${api}_${GLVND_SW_VENDOR}.so.0"
+    renamed=$((renamed + 1))
 done
-fi
-if [ "$moved" -eq 0 ] && [ ! -e lib/x86_64-linux-gnu/share/glvnd ] \
-   && [ ! -e share/glvnd/egl_vendor.d/50_mesa.json ]; then
-    echo "!! Mesa installed neither a libEGL.so.1 to relocate nor a glvnd vendor" >&2
-    echo "!! description at share/glvnd/egl_vendor.d/50_mesa.json -- nothing would" >&2
-    echo "!! point this bundle's WebKit at its own GL, so it would fall back to the" >&2
-    echo "!! host's driver on every machine. Check Mesa's meson configuration." >&2
+
+if [ "$renamed" -eq 0 ]; then
+    echo "!! Mesa installed no libEGL_mesa.so.0.0.0 to rename, so this bundle has no" >&2
+    echo "!! GL of its own and nothing would draw web pages with the graphics-card" >&2
+    echo "!! setting off. Check Mesa's meson configuration." >&2
     exit 1
 fi
+
+if [ ! -e share/glvnd/egl_vendor.d/50_mesa.json ]; then
+    echo "!! Mesa installed no glvnd vendor description at" >&2
+    echo "!! share/glvnd/egl_vendor.d/50_mesa.json, so the renamed driver is" >&2
+    echo "!! unreachable. Check Mesa's meson configuration." >&2
+    exit 1
+fi
+# Not 50_mesa.json: glvnd keeps one file per name, so a host copy would hide it.
+sed -i "s/libEGL_mesa\.so\.0/libEGL_${GLVND_SW_VENDOR}.so.0/" \
+    share/glvnd/egl_vendor.d/50_mesa.json
+mv -f share/glvnd/egl_vendor.d/50_mesa.json \
+   "share/glvnd/egl_vendor.d/99_${GLVND_SW_VENDOR}.json"
+grep -q "libEGL_${GLVND_SW_VENDOR}.so.0" \
+    "share/glvnd/egl_vendor.d/99_${GLVND_SW_VENDOR}.json"
 
 echo ":: Dropping the build-prefix cachedir from etc/fonts/fonts.conf"
 if [ -f etc/fonts/fonts.conf ]; then

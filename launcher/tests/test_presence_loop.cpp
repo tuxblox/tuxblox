@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "presence_loop.h"
+#include "roblox_log_capture.h"
 
 #include <cassert>
 #include <cstdio>
@@ -50,6 +51,14 @@ int main() {
             << "2026-10-06T20:31:50.122Z,12.122521,00d4,7 [FLog::Network] serverId: 128.116.31.33|61772\n";
     }
 
+    // The loop finds that log the way a real session does, through the announcement in its own capture.
+    const std::filesystem::path capture =
+        std::filesystem::temp_directory_path() / "tuxblox_test_presence_capture.log";
+    {
+        std::ofstream out(capture);
+        out << tuxblox::kCreatedLogFileLine << log.string() << "\n";
+    }
+
     std::string askedFor, notified;
     tuxblox::ServerRegionWatcher watcher(
         true,
@@ -63,12 +72,13 @@ int main() {
     // A session started from a web link has no launcher process tracking it, so the loop is told when it has ended rather than asking a ProcessLauncher.
     int ticks = 0;
     tuxblox::runPresenceLoop(".", tuxblox::LaunchTarget::Player, regionOnly, std::time(nullptr),
-                             [&] { return ++ticks <= 2; }, std::move(watcher), log.string());
+                             [&] { return ++ticks <= 2; }, std::move(watcher), capture.string());
 
     assert(askedFor == "https://geo.tuxblox.net/128.116.31.33");
     assert(notified == "Connected to a server in London, England, United Kingdom");
 
     std::filesystem::remove(log);
+    std::filesystem::remove(capture);
     printf("presence_loop: ok\n");
     return 0;
 }

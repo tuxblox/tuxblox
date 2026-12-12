@@ -152,15 +152,15 @@ void test_no_component_shadows_the_releases_path() {
 }
 
 void test_the_layout_table() {
-    assert(componentNames().size() == 5);
+    assert(componentNames().size() == 4);
     assert(componentLayout("compat")->publishedAs == "compat.tar.zst");
     assert(componentLayout("compat")->filename == "compat");
     assert(componentLayout("compat")->isArchive == true);
     assert(componentLayout("launcher")->displayName == "Launcher");
     assert(componentLayout("installer")->displayName == "Installer");
     assert(componentLayout("studio-mcp")->filename == "studio-mcp");
-    assert(componentLayout("libtuxblox")->isArchive == true);
     assert(!componentLayout("bootstrapper").has_value());   // folded into the launcher in 3.4.0
+    assert(!componentLayout("libtuxblox").has_value());     // the installer carries the stack as a payload
     assert(!componentLayout("constructor").has_value());
     printf("  the layout table\n");
 }

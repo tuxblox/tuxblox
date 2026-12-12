@@ -30,26 +30,8 @@
 
 namespace fs = std::filesystem;
 
-// Builds a fake installer: `body` bytes, then `payload` bytes, then a trailer describing them.
-static void buildFakeBinary(const fs::path& path, const std::string& payload,
-                            const std::string& digestOverride = "") {
-    const std::string body(1024, 'E');
-    tuxblox::UiPayloadTrailer t;
-    t.offset = body.size();
-    t.size = payload.size();
-    t.format = 1;
-    {
-        fs::path tmp = path.string() + ".payload";
-        std::ofstream p(tmp, std::ios::binary);
-        p << payload;
-        p.close();
-        t.sha256 = digestOverride.empty() ? tuxblox::sha256File(tmp.string()) : digestOverride;
-        fs::remove(tmp);
-    }
-    std::ofstream out(path, std::ios::binary);
-    const auto trailer = tuxblox::encodeUiPayloadTrailer(t);
-    assert(trailer.has_value());
-    out << body << payload << *trailer;
+static const unsigned char* bytes(const std::string& s) {
+    return reinterpret_cast<const unsigned char*>(s.data());
 }
 
 static void addFile(struct archive* a, const char* name, const std::string& content, int perm) {
@@ -63,18 +45,45 @@ static void addFile(struct archive* a, const char* name, const std::string& cont
     archive_entry_free(entry);
 }
 
-// A genuine zstd tarball shaped like the real payload: the interface binary at the root and a library beside it.
-static std::string buildRealPayload(const fs::path& path) {
+static std::string readWhole(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+static std::string buildStack(const fs::path& scratch) {
     struct archive* a = archive_write_new();
     archive_write_add_filter_zstd(a);
     archive_write_set_format_pax_restricted(a);
-    archive_write_open_filename(a, path.c_str());
-    addFile(a, "TuxBloxInstaller-ui", "#!/bin/sh\n", 0755);
-    addFile(a, "lib/libdummy.so", "dummy", 0644);
+    archive_write_open_filename(a, scratch.c_str());
+    addFile(a, "lib/x86_64-linux-gnu/libgtk-4.so.1", "gtk", 0644);
+    addFile(a, "fonts/fonts.conf", "<fontconfig/>\n", 0644);
     archive_write_close(a);
     archive_write_free(a);
-    std::ifstream in(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return readWhole(scratch);
+}
+
+static std::string buildUiBinary(const fs::path& scratch) {
+    struct archive* a = archive_write_new();
+    archive_write_add_filter_zstd(a);
+    archive_write_set_format_pax_restricted(a);
+    archive_write_open_filename(a, scratch.c_str());
+    addFile(a, "TuxBloxInstaller-ui", "#!/bin/sh\necho interface\n", 0755);
+    archive_write_close(a);
+    archive_write_free(a);
+    return readWhole(scratch);
+}
+
+static tuxblox::UiStackPayload payloadFor(const std::string& stack, const std::string& uiBinary) {
+    tuxblox::UiStackPayload p;
+    p.stack = bytes(stack);
+    p.stackSize = stack.size();
+    p.stackSha256 = tuxblox::sha256Bytes(bytes(stack), stack.size());
+    if (!uiBinary.empty()) {
+        p.uiBinary = bytes(uiBinary);
+        p.uiBinarySize = uiBinary.size();
+        p.uiBinarySha256 = tuxblox::sha256Bytes(bytes(uiBinary), uiBinary.size());
+    }
+    return p;
 }
 
 static int countPartials() {
@@ -94,136 +103,121 @@ int main() {
     fs::create_directories(work);
     setenv("XDG_CACHE_HOME", (work / "xdg").c_str(), 1);
 
-    // A binary with no payload at all reports that plainly rather than throwing.
+    const std::string stack = buildStack(work / "stack.tar.zst");
+    const std::string uiBinary = buildUiBinary(work / "uibinary.tar.zst");
+
     {
-        std::ofstream out(work / "bare", std::ios::binary);
-        out << std::string(2048, 'E');
-        out.close();
-        auto r = ensureUiStack((work / "bare").string(), "2.9.0");
+        setUiStackPayload(UiStackPayload());
+        auto r = ensureUiStack("2.9.0");
         assert(!r.ok);
         assert(r.errorMessage.find("no interface") != std::string::npos);
     }
 
-    // A payload whose digest does not match is a damaged download, named as such, and leaves nothing behind.
     {
-        buildFakeBinary(work / "corrupt", "not a real tarball", std::string(64, 'f'));
-        auto r = ensureUiStack((work / "corrupt").string(), "2.9.0");
+        setUiStackPayload(payloadFor(stack, ""));
+        auto r = ensureUiStack("2.9.0");
         assert(!r.ok);
-        assert(r.errorMessage.find("damaged") != std::string::npos);
-        int partials = 0;
-        std::error_code ec;
-        for (const auto& e : fs::directory_iterator(fs::path(uiCacheRoot()), ec)) {
-            if (e.path().filename().string().find(".partial-") != std::string::npos) ++partials;
-        }
-        assert(partials == 0);
+        assert(r.errorMessage.find("no interface") != std::string::npos);
     }
 
-    // A cache directory that cannot be created is reported as a permissions problem, not an exception.
+    {
+        UiStackPayload p = payloadFor(stack, uiBinary);
+        p.stackSha256 = std::string(64, 'f');
+        setUiStackPayload(p);
+        auto r = ensureUiStack("2.9.0");
+        assert(!r.ok);
+        assert(r.errorMessage.find("damaged") != std::string::npos);
+        assert(countPartials() == 0);
+    }
+
     {
         fs::path locked = work / "locked";
         fs::create_directories(locked);
         fs::permissions(locked, fs::perms::owner_read | fs::perms::owner_exec);
         setenv("XDG_CACHE_HOME", locked.c_str(), 1);
-        buildFakeBinary(work / "ok2", "payload");
-        auto r = ensureUiStack((work / "ok2").string(), "2.9.0");
+        setUiStackPayload(payloadFor(stack, uiBinary));
+        auto r = ensureUiStack("2.9.0");
         assert(!r.ok);
         assert(!r.errorMessage.empty());
         fs::permissions(locked, fs::perms::owner_all);
         setenv("XDG_CACHE_HOME", (work / "xdg").c_str(), 1);
     }
 
-    // A complete extraction for this digest is reused, and the payload is never touched again.
+    const UiStackPayload full = payloadFor(stack, uiBinary);
+    const std::string digest = uiPayloadDigest(full);
     {
-        buildFakeBinary(work / "cached", "payload");
-        auto trailer = readUiPayloadTrailer((work / "cached").string());
-        assert(trailer.has_value());
-        const std::string dir = uiCacheDir("2.9.0", trailer->sha256);
-        fs::create_directories(dir);
-        { std::ofstream out(fs::path(dir) / "TuxBloxInstaller-ui"); out << "#!/bin/sh\n"; }
-        uiCacheMarkComplete(dir, trailer->sha256);
+        fs::remove_all(uiCacheRoot());
+        setUiStackPayload(full);
+        auto first = ensureUiStack("2.9.0");
+        assert(first.ok);
+        const fs::path dir = uiCacheDir("2.9.0", digest);
+        assert(first.uiBinaryPath == (dir / "TuxBloxInstaller-ui").string());
+        assert(fs::exists(first.uiBinaryPath));
+        assert((fs::status(first.uiBinaryPath).permissions() & fs::perms::owner_exec) != fs::perms::none);
+        assert(fs::exists(dir / "lib" / "x86_64-linux-gnu" / "libgtk-4.so.1"));
+        assert(fs::exists(dir / "fonts" / "fonts.conf"));
+        assert(uiCacheIsComplete(dir.string(), digest));
+        assert(first.stackArchivePath == (dir / "ui-stack.tar.zst").string());
+        assert(fs::exists(first.stackArchivePath));
+        assert(countPartials() == 0);
 
-        auto r = ensureUiStack((work / "cached").string(), "2.9.0");
-        assert(r.ok);
-        assert(r.uiBinaryPath == (fs::path(dir) / "TuxBloxInstaller-ui").string());
+        auto second = ensureUiStack("2.9.0");
+        assert(second.ok);
+        assert(second.uiBinaryPath == first.uiBinaryPath);
+        assert(countPartials() == 0);
+
+        fs::remove(first.stackArchivePath);
+        auto third = ensureUiStack("2.9.0");
+        assert(third.ok);
+        assert(fs::exists(third.stackArchivePath));
     }
 
-    // An extraction belonging to a different payload is neither reused nor trusted, and is cleaned up once the right one is in place.
     {
         fs::remove_all(uiCacheRoot());
         const std::string otherDir = uiCacheDir("2.9.0", std::string(64, '0'));
         fs::create_directories(otherDir);
         uiCacheMarkComplete(otherDir, std::string(64, '0'));
-        const std::string payload = buildRealPayload(work / "fresh.tar.zst");
-        buildFakeBinary(work / "fresh", payload);
-        auto r = ensureUiStack((work / "fresh").string(), "2.9.0");
+        setUiStackPayload(full);
+        auto r = ensureUiStack("2.9.0");
         assert(r.ok);
         assert(r.uiBinaryPath.find(otherDir) == std::string::npos);
         assert(!fs::exists(otherDir));
     }
 
-    // A real race cannot be forced from a unit test, so two runs in a row stand in for it and neither may leave a partial folder behind.
     {
-        fs::remove_all(uiCacheRoot());
-        buildFakeBinary(work / "twice", "payload");
-        auto first = ensureUiStack((work / "twice").string(), "2.9.0");
-        auto second = ensureUiStack((work / "twice").string(), "2.9.0");
-        assert(first.ok == second.ok);
-        int partials = 0;
-        std::error_code ec;
-        for (const auto& e : fs::directory_iterator(fs::path(uiCacheRoot()), ec)) {
-            if (e.path().filename().string().find(".partial-") != std::string::npos) ++partials;
-        }
-        assert(partials == 0);
+        fs::path dest = work / "install" / "libtuxblox";
+        fs::create_directories(dest);
+        { std::ofstream out(dest / "stale.so"); out << "a library from the release before"; }
+        setUiStackPayload(full);
+        assert(installUiStack(dest.string()).empty());
+        assert(fs::exists(dest / "lib" / "x86_64-linux-gnu" / "libgtk-4.so.1"));
+        assert(fs::exists(dest / "fonts" / "fonts.conf"));
+        assert(!fs::exists(dest / "stale.so"));
+        assert(!fs::exists(dest / "TuxBloxInstaller-ui"));
+        assert(!fs::exists(dest / "ui-stack.tar.zst"));
+        assert(!fs::exists(dest.string() + ".incoming"));
     }
 
-    // A real archive is verified, unpacked, published, recorded as complete, and then reused rather than unpacked again.
     {
         fs::remove_all(uiCacheRoot());
-        const std::string payload = buildRealPayload(work / "real.tar.zst");
-        buildFakeBinary(work / "real", payload);
-        auto trailer = readUiPayloadTrailer((work / "real").string());
-        assert(trailer.has_value());
+        setUiStackPayload(full);
+        auto stackResult = ensureUiStack("2.9.0");
+        assert(stackResult.ok);
 
-        auto first = ensureUiStack((work / "real").string(), "2.9.0");
-        assert(first.ok);
-        assert(fs::exists(first.uiBinaryPath));
-        assert(first.uiBinaryPath == (fs::path(uiCacheDir("2.9.0", trailer->sha256)) / "TuxBloxInstaller-ui").string());
-        assert(fs::exists(fs::path(uiCacheDir("2.9.0", trailer->sha256)) / "lib" / "libdummy.so"));
-        assert(uiCacheIsComplete(uiCacheDir("2.9.0", trailer->sha256), trailer->sha256));
-        {
-            std::ifstream marker(fs::path(uiCacheDir("2.9.0", trailer->sha256)) / ".complete");
-            std::string recorded;
-            marker >> recorded;
-            assert(recorded == trailer->sha256);
-        }
-        assert(countPartials() == 0);
+        setUiStackPayload(UiStackPayload());
+        setenv(kPayloadSourceEnv, stackResult.stackArchivePath.c_str(), 1);
+        const fs::path dest = work / "install" / "fromcache";
+        assert(installUiStack(dest.string()).empty());
+        assert(fs::exists(dest / "lib" / "x86_64-linux-gnu" / "libgtk-4.so.1"));
+        assert(fs::exists(stackResult.stackArchivePath));
 
-        // The payload is damaged after the first run, so a second run that unpacked again would fail on the digest, and only a reused extraction can succeed.
-        buildFakeBinary(work / "real", "damaged afterwards", trailer->sha256);
-        auto second = ensureUiStack((work / "real").string(), "2.9.0");
-        assert(second.ok);
-        assert(second.uiBinaryPath == first.uiBinaryPath);
-        assert(countPartials() == 0);
+        unsetenv(kPayloadSourceEnv);
+        const std::string failure = installUiStack((work / "install" / "second").string());
+        assert(failure.find("no interface libraries") != std::string::npos);
+        assert(!fs::exists(work / "install" / "second"));
     }
 
-    // A payload that unpacks fine but lacks the interface program is damaged, not a permissions problem.
-    {
-        fs::remove_all(uiCacheRoot());
-        struct archive* a = archive_write_new();
-        archive_write_add_filter_zstd(a);
-        archive_write_set_format_pax_restricted(a);
-        archive_write_open_filename(a, (work / "wrong.tar.zst").c_str());
-        addFile(a, "lib/libdummy.so", "dummy", 0644);
-        archive_write_close(a);
-        archive_write_free(a);
-        std::ifstream in(work / "wrong.tar.zst", std::ios::binary);
-        buildFakeBinary(work / "wrong", std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
-        auto r = ensureUiStack((work / "wrong").string(), "2.9.0");
-        assert(!r.ok);
-        assert(r.errorMessage.find("damaged") != std::string::npos);
-        assert(countPartials() == 0);
-    }
-
+    setUiStackPayload(UiStackPayload());
     fs::remove_all(work);
     printf("ui_extract: all tests passed\n");
     return 0;

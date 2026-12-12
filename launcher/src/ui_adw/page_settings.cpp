@@ -16,9 +16,15 @@
 
 #include "page_settings.h"
 
+#include "app.h"
+#include "asset_chevron_down.h"
+#include "asset_chevron_up.h"
 #include "flag_startup.h"
 #include "i18n.h"
+#include "open_url.h"
 #include "seasonal.h"
+#include "session_facts.h"
+#include "packaged_form.h"
 #include "version.h"
 #include "widgets.h"
 
@@ -29,258 +35,450 @@ namespace tuxblox {
 
 namespace {
 
-const char *const Channels[] = {"stable", "canary", "experimental", nullptr};
+const char *const Channels[] = {"stable", "canary", "experimental"};
+const char *const ChannelLabels[] = {"Stable", "Canary", "Experimental"};
 
-// What settings.json stores, in the order the dropdown offers them. Christmas comes last because it is only there for its season.
-const char *const Themes[] = {"system", "dark", "grey", "light", "christmas", nullptr};
-const char *const ThemeLabels[] = {"System theme", "Dark", "Grey", "Light", "Christmas", nullptr};
+// what settings.json stores, in the order the dropdown offers them
+const char *const Themes[] = {"system", "dark", "grey", "light", "christmas"};
+const char *const ThemeLabels[] = {"System theme", "Moon Dark", "Grey", "Light", "Christmas"};
 
-guint themeCount() {
+size_t themeCount() {
     return christmasThemeAvailable() && launcherFlags().christmasTheme ? 5 : 4;
 }
-
-// "system" plus one entry per catalogue this build carries, so a new language is a .po file and no C++.
-std::vector<std::string> languageTags() {
-    std::vector<std::string> tags{"system"};
-    for (const i18n::LanguageInfo &language : i18n::languages()) tags.push_back(language.tag);
-    return tags;
-}
-
-// One label per kGraphicsChoices entry, in the same order
-const char *const GraphicsLabels[] = {"Automatic", "DirectX 11", "Vulkan", "OpenGL", nullptr};
-static_assert(G_N_ELEMENTS(GraphicsLabels) == G_N_ELEMENTS(kGraphicsChoices) + 1,
-              "every renderer the setting stores needs a label, and the two lists are read by index");
 
 std::string automaticGpuLabel(const std::vector<GpuDevice> &gpus) {
     if (gpus.empty()) return i18n::tr("Automatic");
     return i18n::trf("Automatic (1: {0})", {gpus.front().label});
 }
 
+GtkWidget *captionLink(const char *pLabel, const char *pUrl) {
+    GtkWidget *pButton = gtk_button_new_with_label(pLabel);
+    gtk_widget_add_css_class(pButton, "tbx-link");
+    gtk_widget_set_valign(pButton, GTK_ALIGN_CENTER);
+    g_object_set_data(G_OBJECT(pButton), "tuxblox-url", const_cast<char *>(pUrl));
+    g_signal_connect(pButton, "clicked", G_CALLBACK(+[](GtkButton *pSelf, gpointer) {
+                         openUrl(static_cast<const char *>(g_object_get_data(G_OBJECT(pSelf), "tuxblox-url")));
+                     }),
+                     nullptr);
+    return pButton;
+}
+
 } // namespace
 
 SettingsPage::SettingsPage(App &app) : app_(app) {
     gpus_ = enumerateGpus("/sys/class/drm");
-    pRoot_ = adw_preferences_page_new();
+    languageTags_.push_back("system");
+    for (const i18n::LanguageInfo &language : i18n::languages()) languageTags_.push_back(language.tag);
 
-    AdwPreferencesGroup *pLauncher = addGroup(i18n::tr("Launcher"));
-    buildLanguage(pLauncher);
-    buildTheme(pLauncher);
-    addToggle(pLauncher, i18n::tr("Minimize to background"),
-              i18n::tr("Automatically close this window whenever Roblox starts."),
-              &Settings::minimizeToBackground);
+    pSections_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
+    gtk_widget_set_margin_start(pSections_, 24);
+    gtk_widget_set_margin_end(pSections_, 24);
+    gtk_widget_set_margin_top(pSections_, 18);
+    gtk_widget_set_margin_bottom(pSections_, 18);
 
-    buildUpdates();
+    buildLauncher();
     buildEnvironment();
-
-    AdwPreferencesGroup *pController = addGroup(i18n::tr("Controller"));
-    addToggle(pController, i18n::tr("Enable Haptics"),
-              i18n::tr("An experimental feature that lets Roblox vibrate your controller"),
-              &Settings::haptics);
-
-    AdwPreferencesGroup *pTroubleshooting = addGroup(i18n::tr("Troubleshooting"));
-    addToggle(pTroubleshooting, i18n::tr("Detailed logging"),
-              i18n::tr("Records much more information in session logs. Turn this on if you're reporting a bug."),
-              &Settings::debugLogging);
-
-    AdwPreferencesGroup *pPrivacy = addGroup(i18n::tr("Privacy"));
-    // Said here as well as in the welcome tour, so the two screens cannot disagree.
-    adw_preferences_group_set_description(
-        pPrivacy,
-        i18n::tr("TuxBlox's Privacy Policy and Terms of Use apply to these features. "
-                 "See tuxblox.net/privacy and tuxblox.net/terms"));
-    addToggle(pPrivacy, i18n::tr("Always send crash reports"),
-              i18n::tr("Send the session log and your versions when Roblox crashes. See tuxblox.net/privacy"),
-              &Settings::sendCrashReports);
-    AdwExpanderRow *pDiscord =
-        addExpander(pPrivacy, i18n::tr("Enable Discord Rich Presence"), "", &Settings::discordRpc);
-    addNestedToggle(pDiscord, i18n::tr("Let people join your server"),
-                    i18n::tr("Adds a button to your activity that allows others to join your server"),
-                    &Settings::discordJoinButton);
-    addNestedToggle(pDiscord, i18n::tr("Let games use the Rich Presence API"),
-                    i18n::tr("Allows games you join to set more advanced activity. Only works on games that use the Bloxstrap API."),
-                    &Settings::discordGameStatus);
-    addToggle(pPrivacy, i18n::tr("Notify server location"),
-              i18n::tr("Sends a notification about the server's location whenever you join a game server or a Team Create server"),
-              &Settings::serverRegionNotify);
-
+    buildController();
+    buildPrivacy();
     buildAdvanced();
     buildDangerZone();
+
+    GtkWidget *pScroll = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(pScroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(pScroll), pSections_);
+    gtk_widget_set_vexpand(pScroll, TRUE);
+
+    pRoot_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(pRoot_, "tbx-page");
+    gtk_box_append(GTK_BOX(pRoot_), pScroll);
+    gtk_box_append(GTK_BOX(pRoot_), buildUnsavedBar());
 }
 
-GtkWidget *SettingsPage::widget() const {
-    return pRoot_;
+GtkWidget *SettingsPage::widget() const { return pRoot_; }
+
+GtkWidget *SettingsPage::section(const char *pCaption, GtkWidget *pTrailing, Card &card,
+                                 const char *pCaptionClass) {
+    GtkWidget *pLabel = tbxLabel(pCaption, "tbx-caption");
+    if (pCaptionClass != nullptr) gtk_widget_add_css_class(pLabel, pCaptionClass);
+    GtkWidget *pHead = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_hexpand(pLabel, TRUE);
+    gtk_label_set_xalign(GTK_LABEL(pLabel), 0.0f);
+    gtk_box_append(GTK_BOX(pHead), pLabel);
+    if (pTrailing != nullptr) gtk_box_append(GTK_BOX(pHead), pTrailing);
+
+    card.pBox = tbxCard();
+    card.any = false;
+    GtkWidget *pGroup = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_box_append(GTK_BOX(pGroup), pHead);
+    gtk_box_append(GTK_BOX(pGroup), card.pBox);
+    gtk_box_append(GTK_BOX(pSections_), pGroup);
+    return pGroup;
 }
 
-AdwPreferencesGroup *SettingsPage::addGroup(const char *pTitle) {
-    GtkWidget *pGroup = adw_preferences_group_new();
-    adw_preferences_group_set_title(ADW_PREFERENCES_GROUP(pGroup), pTitle);
-    adw_preferences_page_add(ADW_PREFERENCES_PAGE(pRoot_), ADW_PREFERENCES_GROUP(pGroup));
-    return ADW_PREFERENCES_GROUP(pGroup);
+void SettingsPage::addRow(Card &card, GtkWidget *pRow) {
+    if (card.any) gtk_box_append(GTK_BOX(card.pBox), tbxRowSeparator());
+    gtk_box_append(GTK_BOX(card.pBox), pRow);
+    card.any = true;
 }
 
-void SettingsPage::addToggle(AdwPreferencesGroup *pGroup, const char *pTitle, const char *pSubtitle,
-                             bool Settings::*pField) {
-    GtkWidget *pRow = plainSwitchRow(pTitle, pSubtitle);
-    toggles_.push_back(std::make_unique<Toggle>(Toggle{this, pField, ADW_SWITCH_ROW(pRow)}));
-    g_signal_connect(pRow, "notify::active", G_CALLBACK(onToggle), toggles_.back().get());
-    adw_preferences_group_add(pGroup, pRow);
+GtkWidget *SettingsPage::settingRow(const std::string &title, const std::string &subtitle,
+                                    GtkWidget *pControl) {
+    GtkWidget *pTitleRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_box_append(GTK_BOX(pTitleRow), tbxLabel(title, "tbx-row-title"));
+
+    GtkWidget *pText = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+    gtk_widget_set_hexpand(pText, TRUE);
+    gtk_widget_set_valign(pText, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(pText), pTitleRow);
+    if (!subtitle.empty()) gtk_box_append(GTK_BOX(pText), tbxLabel(subtitle, "tbx-row-subtitle"));
+
+    gtk_widget_set_valign(pControl, GTK_ALIGN_CENTER);
+
+    GtkWidget *pRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+    gtk_widget_add_css_class(pRow, "tbx-setting-row");
+    gtk_box_append(GTK_BOX(pRow), pText);
+    gtk_box_append(GTK_BOX(pRow), pControl);
+    return pRow;
 }
 
-AdwExpanderRow *SettingsPage::addExpander(AdwPreferencesGroup *pGroup, const char *pTitle,
-                                          const char *pSubtitle, bool Settings::*pField) {
-    GtkWidget *pRow = adw_expander_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pRow), pTitle);
-    adw_expander_row_set_subtitle(ADW_EXPANDER_ROW(pRow), pSubtitle);
-    adw_expander_row_set_show_enable_switch(ADW_EXPANDER_ROW(pRow), TRUE);
-    expanders_.push_back(std::make_unique<Expander>(Expander{this, pField, ADW_EXPANDER_ROW(pRow)}));
-    g_signal_connect(pRow, "notify::enable-expansion", G_CALLBACK(onExpander), expanders_.back().get());
-    adw_preferences_group_add(pGroup, pRow);
-    return ADW_EXPANDER_ROW(pRow);
+GtkWidget *SettingsPage::toggleRow(Card &card, const char *pTitle, const char *pSubtitle,
+                                   bool Settings::*pField) {
+    GtkWidget *pSwitch = gtk_switch_new();
+    GtkWidget *pRow = settingRow(pTitle, pSubtitle, pSwitch);
+    toggles_.push_back(std::make_unique<Toggle>(Toggle{this, pField, pSwitch}));
+    g_signal_connect(pSwitch, "notify::active", G_CALLBACK(onToggled), toggles_.back().get());
+    addRow(card, pRow);
+    return pRow;
 }
 
-void SettingsPage::addNestedToggle(AdwExpanderRow *pExpander, const char *pTitle,
-                                   const char *pSubtitle, bool Settings::*pField) {
-    GtkWidget *pRow = plainSwitchRow(pTitle, pSubtitle);
-    toggles_.push_back(std::make_unique<Toggle>(Toggle{this, pField, ADW_SWITCH_ROW(pRow)}));
-    g_signal_connect(pRow, "notify::active", G_CALLBACK(onToggle), toggles_.back().get());
-    adw_expander_row_add_row(pExpander, pRow);
+GtkWidget *SettingsPage::dropdown(const std::vector<std::string> &labels, GCallback onChanged) {
+    GtkStringList *pModel = gtk_string_list_new(nullptr);
+    for (const std::string &label : labels) gtk_string_list_append(pModel, label.c_str());
+    GtkWidget *pDrop = gtk_drop_down_new(G_LIST_MODEL(pModel), nullptr);
+    gtk_widget_add_css_class(pDrop, "tbx-dropdown");
+    useBundledDropdownArrow(pDrop);
+    gtk_widget_set_size_request(pDrop, 200, -1);
+    g_signal_connect(pDrop, "notify::selected", onChanged, this);
+    return pDrop;
 }
 
-void SettingsPage::onExpander(GObject *pRow, GParamSpec *, gpointer data) {
-    auto *pExpander = static_cast<Expander *>(data);
-    SettingsPage &self = *pExpander->pOwner;
-    if (self.seeding_) return;
-    Settings updated = self.app_.snapshot().settings;
-    updated.*(pExpander->pField) = adw_expander_row_get_enable_expansion(ADW_EXPANDER_ROW(pRow));
-    self.app_.updateSettings(updated);
+GtkWidget *SettingsPage::actionRow(Card &card, const char *pTitle, const char *pSubtitle,
+                                   const char *pButton, const char *pButtonClass, GCallback onClicked,
+                                   GtkButton **ppButton) {
+    GtkWidget *pWidget = gtk_button_new_with_label(pButton);
+    gtk_widget_add_css_class(pWidget, pButtonClass);
+    gtk_widget_add_css_class(pWidget, "tbx-btn-sm");
+    g_signal_connect(pWidget, "clicked", onClicked, this);
+    if (ppButton != nullptr) *ppButton = GTK_BUTTON(pWidget);
+    GtkWidget *pRow = settingRow(pTitle, pSubtitle, pWidget);
+    addRow(card, pRow);
+    return pRow;
 }
 
-void SettingsPage::buildLanguage(AdwPreferencesGroup *pGroup) {
-    GtkWidget *pLanguage = adw_combo_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pLanguage), i18n::tr("Language"));
-    adw_action_row_set_subtitle(ADW_ACTION_ROW(pLanguage),
-                                i18n::tr("Takes effect after restarting TuxBlox."));
-    // A language is listed in its own language, never translated, so somebody who cannot read the current one can still find theirs.
-    std::vector<const char *> labels{i18n::tr("System language")};
-    for (const i18n::LanguageInfo &language : i18n::languages()) labels.push_back(language.nativeName);
-    labels.push_back(nullptr);
-    GtkStringList *pLanguages = gtk_string_list_new(labels.data());
-    adw_combo_row_set_model(ADW_COMBO_ROW(pLanguage), G_LIST_MODEL(pLanguages));
-    g_object_unref(pLanguages);
-    pLanguage_ = ADW_COMBO_ROW(pLanguage);
-    g_signal_connect(pLanguage, "notify::selected", G_CALLBACK(onLanguage), this);
-    adw_preferences_group_add(pGroup, pLanguage);
-}
+void SettingsPage::buildLauncher() {
+    Card card;
+    section(i18n::tr("Launcher"), nullptr, card);
 
-void SettingsPage::buildTheme(AdwPreferencesGroup *pGroup) {
-    GtkWidget *pTheme = adw_combo_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pTheme), i18n::tr("Launcher theme"));
-    std::vector<const char *> labels;
-    for (guint i = 0; i < themeCount(); ++i) labels.push_back(i18n::tr(ThemeLabels[i]));
-    labels.push_back(nullptr);
-    GtkStringList *pThemes = gtk_string_list_new(labels.data());
-    adw_combo_row_set_model(ADW_COMBO_ROW(pTheme), G_LIST_MODEL(pThemes));
-    g_object_unref(pThemes);
-    pTheme_ = ADW_COMBO_ROW(pTheme);
-    g_signal_connect(pTheme, "notify::selected", G_CALLBACK(onTheme), this);
-    adw_preferences_group_add(pGroup, pTheme);
-}
+    std::vector<std::string> themes;
+    for (size_t i = 0; i < themeCount(); ++i) themes.push_back(i18n::tr(ThemeLabels[i]));
+    pTheme_ = dropdown(themes, G_CALLBACK(onChoiceChanged));
+    addRow(card, settingRow(i18n::tr("Launcher theme"), "", pTheme_));
 
-void SettingsPage::buildUpdates() {
-    AdwPreferencesGroup *pGroup = addGroup(i18n::tr("Updates"));
+    std::vector<std::string> languages{i18n::tr("System language")};
+    for (const i18n::LanguageInfo &language : i18n::languages()) languages.push_back(language.nativeName);
+    pLanguage_ = dropdown(languages, G_CALLBACK(onChoiceChanged));
+    addRow(card, settingRow(i18n::tr("Language"), "", pLanguage_));
 
-    // A Flatpak updates through flatpak, so neither row has anything to act on. Roblox's own updates below are unaffected.
-    if constexpr (!kFlatpakBuild) {
-        GtkWidget *pChannel = adw_combo_row_new();
-        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pChannel), i18n::tr("Update channel"));
-        adw_action_row_set_subtitle(ADW_ACTION_ROW(pChannel), i18n::tr("The release channel TuxBlox updates to"));
-        GtkStringList *pChannels = gtk_string_list_new(Channels);
-        adw_combo_row_set_model(ADW_COMBO_ROW(pChannel), G_LIST_MODEL(pChannels));
-        g_object_unref(pChannels);
-        pChannel_ = ADW_COMBO_ROW(pChannel);
-        g_signal_connect(pChannel, "notify::selected", G_CALLBACK(onChannel), this);
-        adw_preferences_group_add(pGroup, pChannel);
+    toggleRow(card, i18n::tr("Minimize to background"),
+              i18n::tr("Automatically close this window whenever Roblox starts"),
+              &Settings::minimizeToBackground);
 
-        addToggle(pGroup, i18n::tr("Automatic updates"), i18n::tr("Install TuxBlox updates without asking."),
+    if (!isFlatpak()) {
+        toggleRow(card, i18n::tr("Automatic updates"), i18n::tr("Install TuxBlox updates without asking"),
                   &Settings::autoUpdate);
+
+        std::vector<std::string> channels;
+        for (const char *pLabel : ChannelLabels) channels.push_back(i18n::tr(pLabel));
+        pChannel_ = dropdown(channels, G_CALLBACK(onChoiceChanged));
+        gtk_widget_set_size_request(pChannel_, 160, -1);
+        addRow(card, settingRow(i18n::tr("Update channel"), "", pChannel_));
     }
 
-    addToggle(pGroup, i18n::tr("Auto-Update Roblox"), "", &Settings::autoUpdateRoblox);
+    toggleRow(card, i18n::tr("Automatic Roblox updates"),
+              i18n::tr("Install a new Roblox version when one is out"), &Settings::autoUpdateRoblox);
+
+    if (!isFlatpak()) {
+        toggleRow(card, i18n::tr("Set TuxBlox as the default for Roblox protocols and files"), "",
+                  &Settings::setDefaultHandler);
+    }
 }
 
 void SettingsPage::buildEnvironment() {
-    AdwPreferencesGroup *pGroup = addGroup(i18n::tr("Environment"));
+    Card card;
+    section(i18n::tr("Environment"), nullptr, card);
 
-    GtkWidget *pGraphics = adw_combo_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pGraphics), i18n::tr("Graphics API"));
-    const char *const graphicsLabels[] = {i18n::tr("Automatic"), "DirectX 11", "Vulkan", "OpenGL", nullptr};
-    static_assert(G_N_ELEMENTS(graphicsLabels) == G_N_ELEMENTS(kGraphicsChoices) + 1,
-                  "every renderer the setting stores needs a label, and the two lists are read by index");
-    GtkStringList *pGraphicsChoices = gtk_string_list_new(graphicsLabels);
-    adw_combo_row_set_model(ADW_COMBO_ROW(pGraphics), G_LIST_MODEL(pGraphicsChoices));
-    g_object_unref(pGraphicsChoices);
-    pGraphics_ = ADW_COMBO_ROW(pGraphics);
-    g_signal_connect(pGraphics, "notify::selected", G_CALLBACK(onGraphics), this);
-    adw_preferences_group_add(pGroup, pGraphics);
-
-    GtkWidget *pGpu = adw_combo_row_new();
-    adw_preferences_row_set_title(ADW_PREFERENCES_ROW(pGpu), i18n::tr("Preferred graphics card"));
-    GtkStringList *pGpus = gtk_string_list_new(nullptr);
-    gtk_string_list_append(pGpus, automaticGpuLabel(gpus_).c_str());
+    std::vector<std::string> cards{automaticGpuLabel(gpus_)};
     for (size_t i = 0; i < gpus_.size(); ++i) {
-        gtk_string_list_append(pGpus, (std::to_string(i + 1) + ": " + gpus_[i].label).c_str());
+        cards.push_back(std::to_string(i + 1) + ": " + gpus_[i].label);
     }
-    adw_combo_row_set_model(ADW_COMBO_ROW(pGpu), G_LIST_MODEL(pGpus));
-    g_object_unref(pGpus);
-    pGpu_ = ADW_COMBO_ROW(pGpu);
-    g_signal_connect(pGpu, "notify::selected", G_CALLBACK(onGpu), this);
-    adw_preferences_group_add(pGroup, pGpu);
+    pGpu_ = dropdown(cards, G_CALLBACK(onChoiceChanged));
+    gtk_widget_set_size_request(pGpu_, 252, -1);
+    addRow(card, settingRow(i18n::tr("Preferred graphics card"), "", pGpu_));
 
-    addToggle(pGroup, i18n::tr("GPU acceleration for web pages"),
-              i18n::tr("Speed up the rendering of web panels using your graphics card"), &Settings::webviewGpu);
-    addToggle(pGroup, i18n::tr("Virtual Desktop Mode"),
-              i18n::tr("Run Roblox in a separate window that acts as a desktop"), &Settings::virtualDesktop);
+    toggleRow(card, i18n::tr("Enable VSync"),
+              i18n::tr("Synchronize Roblox's frame rate limit with your monitor's refresh rate at the presentation level"),
+              &Settings::vsync);
+    toggleRow(card, i18n::tr("Parallel shader compilation"),
+              i18n::tr("Compile Roblox's shaders using all the available cores on this system's processor"),
+              &Settings::parallelShaderCompile);
+    toggleRow(card, i18n::tr("GPU acceleration for web pages"),
+              i18n::tr("Speed up the rendering of web panels using your graphics card"),
+              &Settings::webviewGpu);
+    toggleRow(card, i18n::tr("Virtual Desktop Mode"),
+              i18n::tr("Run Roblox Studio in a separate window that acts as a desktop"), &Settings::virtualDesktop);
 
-    // An entry beside the row rather than an AdwEntryRow, which puts the entry on its own line
-    GtkWidget *pRow = plainActionRow(i18n::tr("Environment variables"), "");
-    GtkWidget *pEntry = gtk_entry_new();
-    pEnvironment_ = GTK_ENTRY(pEntry);
-    gtk_entry_set_placeholder_text(pEnvironment_, i18n::tr("VARIABLE=value"));
-    gtk_editable_set_width_chars(GTK_EDITABLE(pEntry), 24);
-    gtk_widget_set_valign(pEntry, GTK_ALIGN_CENTER);
-    g_signal_connect(pEntry, "activate", G_CALLBACK(onEnvironmentActivate), this);
-    GtkEventController *pFocus = gtk_event_controller_focus_new();
-    g_signal_connect(pFocus, "leave", G_CALLBACK(onEnvironmentFocusLeft), this);
-    gtk_widget_add_controller(pEntry, pFocus);
-    adw_action_row_add_suffix(ADW_ACTION_ROW(pRow), pEntry);
-    adw_preferences_group_add(pGroup, pRow);
+    pEnvironment_ = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(pEnvironment_), i18n::tr("VARIABLE=value"));
+    gtk_widget_add_css_class(pEnvironment_, "tbx-entry");
+    gtk_widget_set_size_request(pEnvironment_, 252, -1);
+    g_signal_connect(pEnvironment_, "changed", G_CALLBACK(onEnvironmentChanged), this);
+    addRow(card, settingRow(i18n::tr("Environment variables"), "", pEnvironment_));
 }
 
-GtkButton *SettingsPage::rowButton(GtkWidget *pRow, const char *pLabel, GCallback onClicked) {
-    GtkWidget *pButton = gtk_button_new_with_label(pLabel);
-    gtk_widget_set_valign(pButton, GTK_ALIGN_CENTER);
-    g_signal_connect(pButton, "clicked", onClicked, this);
-    adw_action_row_add_suffix(ADW_ACTION_ROW(pRow), pButton);
-    return GTK_BUTTON(pButton);
+void SettingsPage::buildController() {
+    Card card;
+    section(i18n::tr("Controller"), nullptr, card);
+    toggleRow(card, i18n::tr("Enable Haptics"), i18n::tr("Let Roblox vibrate your controller"),
+              &Settings::haptics);
 }
 
-GtkButton *SettingsPage::dangerButton(GtkWidget *pRow, const char *pLabel, GCallback onClicked) {
-    GtkButton *pButton = rowButton(pRow, pLabel, onClicked);
-    gtk_widget_add_css_class(GTK_WIDGET(pButton), "destructive-action");
-    return pButton;
+void SettingsPage::buildPrivacy() {
+    GtkWidget *pLinks = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_box_append(GTK_BOX(pLinks), captionLink(i18n::tr("Privacy Policy"), "https://tuxblox.net/privacy"));
+    gtk_box_append(GTK_BOX(pLinks), tbxLabel("\xC2\xB7", "tbx-footer"));
+    gtk_box_append(GTK_BOX(pLinks), captionLink(i18n::tr("Terms of Use"), "https://tuxblox.net/terms"));
+
+    Card card;
+    section(i18n::tr("Privacy"), pLinks, card);
+
+    toggleRow(card, i18n::tr("Always send crash reports"),
+              i18n::tr("Send the session log and your versions when Roblox crashes"),
+              &Settings::sendCrashReports);
+
+    pDiscordChevron_ = gtk_button_new();
+    gtk_button_set_child(GTK_BUTTON(pDiscordChevron_), iconImage(kAssetChevronDown, kAssetChevronDownLen, 14));
+    gtk_widget_add_css_class(pDiscordChevron_, "tbx-chevron");
+    g_signal_connect(pDiscordChevron_, "clicked", G_CALLBACK(onDiscordExpand), this);
+
+    GtkWidget *pDiscordSwitch = gtk_switch_new();
+    GtkWidget *pRight = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_box_append(GTK_BOX(pRight), pDiscordSwitch);
+    gtk_box_append(GTK_BOX(pRight), pDiscordChevron_);
+
+    GtkWidget *pRow = settingRow(i18n::tr("Enable Discord Rich Presence"),
+                                 i18n::tr("Show what you're playing or editing on your Discord profile"), pRight);
+    toggles_.push_back(std::make_unique<Toggle>(Toggle{this, &Settings::discordRpc, pDiscordSwitch}));
+    g_signal_connect(pDiscordSwitch, "notify::active", G_CALLBACK(onToggled), toggles_.back().get());
+    addRow(card, pRow);
+
+    Card nested;
+    nested.pBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(nested.pBox, "tbx-nested-row");
+    pDiscordNested_ = nested.pBox;
+    gtk_widget_set_visible(pDiscordNested_, FALSE);
+    gtk_box_append(GTK_BOX(card.pBox), tbxRowSeparator());
+    gtk_box_append(GTK_BOX(card.pBox), pDiscordNested_);
+
+    GtkWidget *pJoin = toggleRow(nested, i18n::tr("Let people join your server"), "",
+                                 &Settings::discordJoinButton);
+    gtk_widget_set_margin_start(pJoin, 16);
+    GtkWidget *pApi = toggleRow(nested, i18n::tr("Let games use the Rich Presence API"), "",
+                                &Settings::discordGameStatus);
+    gtk_widget_set_margin_start(pApi, 16);
+
+    gtk_box_append(GTK_BOX(card.pBox), tbxRowSeparator());
+    toggleRow(card, i18n::tr("Notify server location"),
+              i18n::tr("Sends a notification about the server's location whenever you join a game server or a Team Create server"),
+              &Settings::serverRegionNotify);
 }
 
 void SettingsPage::buildAdvanced() {
-    AdwPreferencesGroup *pGroup = addGroup(i18n::tr("Advanced"));
+    Card card;
+    section(i18n::tr("Advanced"), nullptr, card);
+    toggleRow(card, i18n::tr("Debug Mode"),
+              i18n::tr("Records much more information in session logs. Turn this on if you're reporting a bug."),
+              &Settings::debugLogging);
 
-    GtkWidget *pRegistry = plainActionRow(i18n::tr("Open Registry Editor"), "");
-    rowButton(pRegistry, i18n::tr("Open"), G_CALLBACK(onRegistryEditor));
-    adw_preferences_group_add(pGroup, pRegistry);
+    GtkWidget *pSize = tbxLabel("", "tbx-stat-label");
+    pCacheSize_ = GTK_LABEL(pSize);
+    pClearCache_ = gtk_button_new_with_label(i18n::tr("Clear cache"));
+    gtk_widget_add_css_class(pClearCache_, "tbx-btn-outline");
+    gtk_widget_add_css_class(pClearCache_, "tbx-btn-sm");
+    g_signal_connect(pClearCache_, "clicked", G_CALLBACK(onClearCache), this);
+    GtkWidget *pCache = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
+    gtk_box_append(GTK_BOX(pCache), pSize);
+    gtk_box_append(GTK_BOX(pCache), pClearCache_);
+    addRow(card, settingRow(i18n::tr("Clear client cache"),
+                            i18n::tr("Removes Roblox's cached files. They're created again when needed."),
+                            pCache));
 
-    GtkWidget *pMcp = plainActionRow(i18n::tr("Copy MCP Gateway Location"),
-                                     i18n::tr("The path to give an MCP client, so you do not have to find it"));
-    rowButton(pMcp, i18n::tr("Copy"), G_CALLBACK(onCopyMcpPath));
-    adw_preferences_group_add(pGroup, pMcp);
+    actionRow(card, i18n::tr("Open Registry Editor"), "", i18n::tr("Open"), "tbx-btn-outline",
+              G_CALLBACK(onRegistryEditor), nullptr);
+    actionRow(card, i18n::tr("Copy MCP Gateway Location"), "", i18n::tr("Copy"), "tbx-btn-outline",
+              G_CALLBACK(onCopyMcpPath), nullptr);
+}
+
+void SettingsPage::buildDangerZone() {
+    Card card;
+    GtkWidget *pGroup = section(i18n::tr("Danger zone"), nullptr, card, "tbx-caption-danger");
+    gtk_widget_add_css_class(card.pBox, "tbx-danger-card");
+
+    actionRow(card, i18n::tr("Terminate Roblox"),
+              i18n::tr("Force-kills any Roblox instance running under TuxBlox. Unsaved work will be lost."),
+              i18n::tr("Terminate"), "tbx-btn-danger", G_CALLBACK(onTerminate), &pTerminate_);
+    actionRow(card, i18n::tr("Reset the Runtime"),
+              i18n::tr("Resets the virtual drive back to defaults. Your settings are kept, and Roblox is downloaded again on the next launch."),
+              i18n::tr("Reset"), "tbx-btn-danger", G_CALLBACK(onWipe), &pWipe_);
+    actionRow(card, i18n::tr("Uninstall Roblox"),
+              i18n::tr("Removes every installed Roblox Player and Studio. TuxBlox and your settings are kept."),
+              i18n::tr("Uninstall"), "tbx-btn-danger", G_CALLBACK(onUninstallRoblox), &pUninstallRoblox_);
+
+    if (!isPackaged()) {
+        actionRow(card, i18n::tr("Uninstall TuxBlox"), "",
+                  i18n::tr("Uninstall"), "tbx-btn-uninstall-solid", G_CALLBACK(onUninstall), &pUninstall_);
+    }
+
+    pWipeError_ = errorLabel();
+    gtk_box_append(GTK_BOX(pGroup), pWipeError_);
+    pUninstallRobloxError_ = errorLabel();
+    gtk_box_append(GTK_BOX(pGroup), pUninstallRobloxError_);
+    if (!isPackaged()) {
+        pUninstallError_ = errorLabel();
+        gtk_box_append(GTK_BOX(pGroup), pUninstallError_);
+    }
+}
+
+GtkWidget *SettingsPage::buildUnsavedBar() {
+    GtkWidget *pLabel = tbxLabel("", "tbx-unsaved-text");
+    pUnsavedLabel_ = GTK_LABEL(pLabel);
+    gtk_widget_set_hexpand(pLabel, TRUE);
+    gtk_widget_set_valign(pLabel, GTK_ALIGN_CENTER);
+    gtk_label_set_xalign(GTK_LABEL(pLabel), 0.0f);
+
+    GtkWidget *pCancel = gtk_button_new_with_label(i18n::tr("Cancel"));
+    gtk_widget_add_css_class(pCancel, "tbx-btn-outline");
+    gtk_widget_add_css_class(pCancel, "tbx-btn-sm");
+    g_signal_connect(pCancel, "clicked", G_CALLBACK(onCancel), this);
+
+    GtkWidget *pSave = gtk_button_new_with_label(i18n::tr("Save"));
+    gtk_widget_add_css_class(pSave, "tbx-btn-primary");
+    gtk_widget_add_css_class(pSave, "tbx-btn-sm");
+    g_signal_connect(pSave, "clicked", G_CALLBACK(onSave), this);
+
+    pUnsavedBar_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    gtk_widget_add_css_class(pUnsavedBar_, "tbx-unsaved-bar");
+    gtk_box_append(GTK_BOX(pUnsavedBar_), tbxDot(7, "tbx-dot-amber"));
+    gtk_box_append(GTK_BOX(pUnsavedBar_), pLabel);
+    gtk_box_append(GTK_BOX(pUnsavedBar_), pCancel);
+    gtk_box_append(GTK_BOX(pUnsavedBar_), pSave);
+    gtk_widget_set_visible(pUnsavedBar_, FALSE);
+    return pUnsavedBar_;
+}
+
+void SettingsPage::onToggled(GObject *pSwitch, GParamSpec *, gpointer data) {
+    auto *pToggle = static_cast<Toggle *>(data);
+    SettingsPage &self = *pToggle->pOwner;
+    if (self.seeding_) return;
+    self.pending_.*(pToggle->pField) = gtk_switch_get_active(GTK_SWITCH(pSwitch));
+    self.refreshUnsaved();
+}
+
+void SettingsPage::onChoiceChanged(GObject *pControl, GParamSpec *, gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    if (pSelf->seeding_) return;
+    const guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(pControl));
+    GtkWidget *pWidget = GTK_WIDGET(pControl);
+
+    if (pWidget == pSelf->pTheme_ && selected < themeCount()) {
+        pSelf->pending_.theme = Themes[selected];
+        applyLauncherTheme(pSelf->pending_.theme);
+    } else if (pWidget == pSelf->pLanguage_ && selected < pSelf->languageTags_.size()) {
+        pSelf->pending_.language = pSelf->languageTags_[selected];
+    } else if (pWidget == pSelf->pChannel_ && selected < G_N_ELEMENTS(Channels)) {
+        pSelf->pending_.channel = Channels[selected];
+    } else if (pWidget == pSelf->pGpu_ && selected <= pSelf->gpus_.size()) {
+        pSelf->pending_.gpu = selected == 0 ? "" : pSelf->gpus_[selected - 1].pciAddress;
+    }
+    pSelf->refreshUnsaved();
+}
+
+void SettingsPage::onEnvironmentChanged(GtkEditable *, gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    if (pSelf->seeding_) return;
+    pSelf->pending_.envVars = gtk_editable_get_text(GTK_EDITABLE(pSelf->pEnvironment_));
+    pSelf->refreshUnsaved();
+}
+
+void SettingsPage::onDiscordExpand(GtkButton *, gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    const bool open = !gtk_widget_get_visible(pSelf->pDiscordNested_);
+    gtk_widget_set_visible(pSelf->pDiscordNested_, open);
+    gtk_button_set_child(GTK_BUTTON(pSelf->pDiscordChevron_),
+                         open ? iconImage(kAssetChevronUp, kAssetChevronUpLen, 14)
+                              : iconImage(kAssetChevronDown, kAssetChevronDownLen, 14));
+}
+
+int SettingsPage::unsavedCount(const Settings &saved) {
+    int count = 0;
+    for (const auto &toggle : toggles_) {
+        if (pending_.*(toggle->pField) != saved.*(toggle->pField)) ++count;
+    }
+
+    const bool changed[] = {
+        pending_.theme != saved.theme,
+        pending_.language != saved.language,
+        pending_.channel != saved.channel,
+        pending_.gpu != saved.gpu,
+        pending_.envVars != saved.envVars,
+    };
+    for (bool differs : changed) {
+        if (differs) ++count;
+    }
+    return count;
+}
+
+void SettingsPage::refreshUnsaved() {
+    const int count = unsavedCount(app_.snapshot().settings);
+    gtk_widget_set_visible(pUnsavedBar_, count > 0);
+    if (count > 0) {
+        gtk_label_set_text(pUnsavedLabel_,
+                           i18n::trn("{} unsaved change", "{} unsaved changes", count).c_str());
+    }
+}
+
+void SettingsPage::onSave(GtkButton *, gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    const bool languageMoved = pSelf->pending_.language != pSelf->app_.snapshot().settings.language;
+    pSelf->app_.updateSettings(pSelf->pending_);
+    pSelf->refreshUnsaved();
+    if (languageMoved) {
+        showNotice(pSelf->pRoot_, i18n::tr("Restart required"),
+                   i18n::tr("The new language will be used the next time TuxBlox starts."));
+    }
+}
+
+void SettingsPage::onCancel(GtkButton *, gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    pSelf->seed(pSelf->app_.snapshot().settings);
+    applyLauncherTheme(pSelf->pending_.theme);
+    pSelf->refreshUnsaved();
+}
+
+void SettingsPage::onRegistryEditor(GtkButton *pButton, gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    if (pSelf->app_.openRegistryEditor()) return;
+    showNotice(GTK_WIDGET(pButton), i18n::tr("Nothing to open yet"),
+               i18n::tr("The virtual drive is built the first time you start Roblox."));
 }
 
 void SettingsPage::onCopyMcpPath(GtkButton *pButton, gpointer data) {
@@ -293,122 +491,6 @@ void SettingsPage::onCopyMcpPath(GtkButton *pButton, gpointer data) {
     }
     gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(pButton)), path.c_str());
     showNotice(GTK_WIDGET(pButton), i18n::tr("Copied"), path);
-}
-
-void SettingsPage::buildDangerZone() {
-    AdwPreferencesGroup *pGroup = addGroup(i18n::tr("Danger zone"));
-
-    GtkWidget *pTerminate = plainActionRow(i18n::tr("Terminate Roblox"), "");
-    pTerminate_ = dangerButton(pTerminate, i18n::tr("Terminate"), G_CALLBACK(onTerminate));
-    adw_preferences_group_add(pGroup, pTerminate);
-
-    GtkWidget *pWipe = plainActionRow(i18n::tr("Wipe the virtual drive"), "");
-    pWipe_ = dangerButton(pWipe, i18n::tr("Wipe"), G_CALLBACK(onWipe));
-    adw_preferences_group_add(pGroup, pWipe);
-
-    // Uninstalling a Flatpak is flatpak uninstall, and the handoff this would need cannot write to /app anyway.
-    if constexpr (!kFlatpakBuild) {
-        GtkWidget *pUninstall = plainActionRow(i18n::tr("Uninstall TuxBlox"), "");
-        pUninstall_ = dangerButton(pUninstall, i18n::tr("Uninstall"), G_CALLBACK(onUninstall));
-        adw_preferences_group_add(pGroup, pUninstall);
-    }
-
-    // Not rows, so the group places them below its list
-    pWipeError_ = errorLabel();
-    adw_preferences_group_add(pGroup, pWipeError_);
-    if constexpr (!kFlatpakBuild) {
-        pUninstallError_ = errorLabel();
-        adw_preferences_group_add(pGroup, pUninstallError_);
-    }
-}
-
-void SettingsPage::onRegistryEditor(GtkButton *pButton, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    if (pSelf->app_.openRegistryEditor()) return;
-    showNotice(GTK_WIDGET(pButton), i18n::tr("Nothing to open yet"),
-               i18n::tr("The virtual drive is built the first time you start Roblox."));
-}
-
-void SettingsPage::onToggle(GObject *pRow, GParamSpec *, gpointer data) {
-    auto *pToggle = static_cast<Toggle *>(data);
-    SettingsPage &self = *pToggle->pOwner;
-    if (self.seeding_) return;
-    Settings updated = self.app_.snapshot().settings;
-    updated.*(pToggle->pField) = adw_switch_row_get_active(ADW_SWITCH_ROW(pRow));
-    self.app_.updateSettings(updated);
-}
-
-void SettingsPage::onChannel(GObject *pRow, GParamSpec *, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    if (pSelf->seeding_) return;
-    const guint selected = adw_combo_row_get_selected(ADW_COMBO_ROW(pRow));
-    if (selected >= 3) return;
-    Settings updated = pSelf->app_.snapshot().settings;
-    updated.channel = Channels[selected];
-    pSelf->app_.updateSettings(updated);
-}
-
-void SettingsPage::onLanguage(GObject *pRow, GParamSpec *, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    if (pSelf->seeding_) return;
-    const guint selected = adw_combo_row_get_selected(ADW_COMBO_ROW(pRow));
-    const std::vector<std::string> tags = languageTags();
-    if (selected >= tags.size()) return;
-    Settings updated = pSelf->app_.snapshot().settings;
-    if (updated.language == tags[selected]) return;
-    updated.language = tags[selected];
-    pSelf->app_.updateSettings(updated);
-    showNotice(GTK_WIDGET(pSelf->pRoot_), i18n::tr("Restart required"),
-               i18n::tr("The new language will be used the next time TuxBlox starts."));
-}
-
-void SettingsPage::onTheme(GObject *pRow, GParamSpec *, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    if (pSelf->seeding_) return;
-    const guint selected = adw_combo_row_get_selected(ADW_COMBO_ROW(pRow));
-    if (selected >= themeCount()) return;
-    Settings updated = pSelf->app_.snapshot().settings;
-    updated.theme = Themes[selected];
-    pSelf->app_.updateSettings(updated);
-    // Straight away rather than on the next poll, so the window changes colour as the row is clicked
-    applyLauncherTheme(updated.theme);
-}
-
-void SettingsPage::onGpu(GObject *pRow, GParamSpec *, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    if (pSelf->seeding_) return;
-    const guint selected = adw_combo_row_get_selected(ADW_COMBO_ROW(pRow));
-    if (selected == GTK_INVALID_LIST_POSITION || selected > pSelf->gpus_.size()) return;
-    Settings updated = pSelf->app_.snapshot().settings;
-    updated.gpu = selected == 0 ? "" : pSelf->gpus_[selected - 1].pciAddress;
-    pSelf->app_.updateSettings(updated);
-}
-
-void SettingsPage::onGraphics(GObject *pRow, GParamSpec *, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    if (pSelf->seeding_) return;
-    const guint selected = adw_combo_row_get_selected(ADW_COMBO_ROW(pRow));
-    if (selected >= G_N_ELEMENTS(kGraphicsChoices)) return;
-    Settings updated = pSelf->app_.snapshot().settings;
-    updated.graphics = kGraphicsChoices[selected];
-    pSelf->app_.updateSettings(updated);
-}
-
-void SettingsPage::commitEnvironmentVariables() {
-    if (seeding_) return;
-    const std::string text = gtk_editable_get_text(GTK_EDITABLE(pEnvironment_));
-    Settings updated = app_.snapshot().settings;
-    if (updated.envVars == text) return;
-    updated.envVars = text;
-    app_.updateSettings(updated);
-}
-
-void SettingsPage::onEnvironmentActivate(GtkEntry *, gpointer data) {
-    static_cast<SettingsPage *>(data)->commitEnvironmentVariables();
-}
-
-void SettingsPage::onEnvironmentFocusLeft(GtkEventControllerFocus *, gpointer data) {
-    static_cast<SettingsPage *>(data)->commitEnvironmentVariables();
 }
 
 void SettingsPage::onTerminate(GtkButton *pButton, gpointer data) {
@@ -428,9 +510,23 @@ gboolean SettingsPage::onTerminateReset(gpointer data) {
 
 void SettingsPage::onWipe(GtkButton *pButton, gpointer data) {
     App *pApp = &static_cast<SettingsPage *>(data)->app_;
-    confirmDestructive(GTK_WIDGET(pButton), i18n::tr("Wipe the virtual drive?"),
-                       i18n::tr("Every installed Roblox goes with it. Your settings and FastFlags are kept."),
-                       i18n::tr("Wipe"), [pApp] { pApp->requestWipePrefix(); });
+    confirmDestructive(GTK_WIDGET(pButton), i18n::tr("Reset the runtime?"),
+                       i18n::tr("The virtual drive is built again from scratch. Your settings and engine settings are kept, and Roblox is downloaded again on the next launch."),
+                       i18n::tr("Reset"), [pApp] { pApp->requestWipePrefix(); });
+}
+
+void SettingsPage::onUninstallRoblox(GtkButton *pButton, gpointer data) {
+    App *pApp = &static_cast<SettingsPage *>(data)->app_;
+    confirmDestructive(GTK_WIDGET(pButton), i18n::tr("Uninstall Roblox?"),
+                       i18n::tr("Every installed Player and Studio is removed. Launching downloads Roblox again."),
+                       i18n::tr("Uninstall"), [pApp] { pApp->requestUninstallRoblox(); });
+}
+
+void SettingsPage::onClearCache(GtkButton *pButton, gpointer data) {
+    App *pApp = &static_cast<SettingsPage *>(data)->app_;
+    confirmDestructive(GTK_WIDGET(pButton), i18n::tr("Clear the client cache?"),
+                       i18n::tr("Roblox creates these files again when it needs them."),
+                       i18n::tr("Clear cache"), [pApp] { pApp->requestClearClientCache(); });
 }
 
 void SettingsPage::onUninstall(GtkButton *pButton, gpointer data) {
@@ -442,51 +538,67 @@ void SettingsPage::onUninstall(GtkButton *pButton, gpointer data) {
 
 void SettingsPage::seed(const Settings &settings) {
     seeding_ = true;
-    // pChannel_ stays null in a Flatpak build, where buildUpdates() never creates the row.
-    if constexpr (!kFlatpakBuild) {
-        for (guint i = 0; Channels[i] != nullptr; ++i) {
-            if (settings.channel == Channels[i]) adw_combo_row_set_selected(pChannel_, i);
+    pending_ = settings;
+
+    for (size_t i = 0; i < themeCount(); ++i) {
+        if (settings.theme == Themes[i]) gtk_drop_down_set_selected(GTK_DROP_DOWN(pTheme_), i);
+    }
+    for (size_t i = 0; i < languageTags_.size(); ++i) {
+        if (settings.language == languageTags_[i]) gtk_drop_down_set_selected(GTK_DROP_DOWN(pLanguage_), i);
+    }
+    if (!isFlatpak()) {
+        for (size_t i = 0; i < G_N_ELEMENTS(Channels); ++i) {
+            if (settings.channel == Channels[i]) gtk_drop_down_set_selected(GTK_DROP_DOWN(pChannel_), i);
         }
-    }
-    const std::vector<std::string> tags = languageTags();
-    for (guint i = 0; i < tags.size(); ++i) {
-        if (settings.language == tags[i]) adw_combo_row_set_selected(pLanguage_, i);
-    }
-    for (guint i = 0; i < themeCount(); ++i) {
-        if (settings.theme == Themes[i]) adw_combo_row_set_selected(pTheme_, i);
-    }
-    for (guint i = 0; i < G_N_ELEMENTS(kGraphicsChoices); ++i) {
-        if (settings.graphics == kGraphicsChoices[i]) adw_combo_row_set_selected(pGraphics_, i);
     }
     guint gpuIndex = 0;
     for (size_t i = 0; i < gpus_.size(); ++i) {
         if (!settings.gpu.empty() && gpus_[i].pciAddress == settings.gpu) gpuIndex = static_cast<guint>(i + 1);
     }
-    adw_combo_row_set_selected(pGpu_, gpuIndex);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(pGpu_), gpuIndex);
     gtk_editable_set_text(GTK_EDITABLE(pEnvironment_), settings.envVars.c_str());
-    for (const auto &toggle : toggles_) adw_switch_row_set_active(toggle->pRow, settings.*(toggle->pField));
-    for (const auto &expander : expanders_) {
-        adw_expander_row_set_enable_expansion(expander->pRow, settings.*(expander->pField));
+    for (const auto &toggle : toggles_) {
+        gtk_switch_set_active(GTK_SWITCH(toggle->pSwitch), settings.*(toggle->pField));
     }
+
     seeding_ = false;
     seeded_ = true;
 }
 
 void SettingsPage::update(const AppSnapshot &snap) {
-    // Seeded once: after that the widgets are the source of truth, and re-seeding would overwrite what the user is typing
-    if (!seeded_) seed(snap.settings);
+    if (!seeded_) {
+        seed(snap.settings);
+        refreshUnsaved();
+    }
+
+    if (!askedCacheSize_) {
+        askedCacheSize_ = true;
+        app_.requestClientCacheSize();
+    }
+    if (!snap.clientCacheError.empty()) {
+        setLabelText(pCacheSize_, snap.clientCacheError);
+    } else if (snap.clientCacheBytes) {
+        setLabelText(pCacheSize_, formatBytes(*snap.clientCacheBytes));
+    } else {
+        setLabelText(pCacheSize_, i18n::tr("measuring"));
+    }
+    gtk_widget_set_sensitive(pClearCache_, snap.clientCacheBytes.has_value());
 
     gtk_widget_set_sensitive(GTK_WIDGET(pWipe_), !snap.wipePrefix.inProgress);
-    setButtonLabel(pWipe_, snap.wipePrefix.inProgress ? i18n::tr("Wiping…") : i18n::tr("Wipe"));
+    setButtonLabel(pWipe_, snap.wipePrefix.inProgress ? i18n::tr("Resetting…") : i18n::tr("Reset"));
     showError(pWipeError_, snap.wipePrefix.errorMessage);
 
-    if constexpr (!kFlatpakBuild) {
+    gtk_widget_set_sensitive(GTK_WIDGET(pUninstallRoblox_), !snap.uninstallRoblox.inProgress);
+    setButtonLabel(pUninstallRoblox_, snap.uninstallRoblox.inProgress ? i18n::tr("Removing…")
+                                                                      : i18n::tr("Uninstall"));
+    showError(pUninstallRobloxError_, snap.uninstallRoblox.errorMessage);
+
+    if (!isPackaged()) {
         gtk_widget_set_sensitive(GTK_WIDGET(pUninstall_), !snap.uninstall.inProgress);
         setButtonLabel(pUninstall_, snap.uninstall.inProgress ? i18n::tr("Uninstalling…") : i18n::tr("Uninstall"));
         showError(pUninstallError_, snap.uninstall.errorMessage);
     }
 
-    // Closing the sessions properly takes seconds, so this follows the snapshot the way Wipe does rather than a return value, which used to freeze the window while it worked.
     if (terminateAwaited_ && !snap.terminate.inProgress && snap.terminate.signalled >= 0) {
         terminateAwaited_ = false;
         setButtonLabel(pTerminate_, snap.terminate.signalled == 0

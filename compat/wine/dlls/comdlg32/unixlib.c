@@ -84,11 +84,6 @@ static BOOL load_dbus_functions(void)
     DBUS_FUNCS;
 #undef DO_FUNC
 
-    /* The session connection is shared, and the wait for the portal now runs on a thread of its own
-     * so the program carries on serving its windows while the dialog is up. libdbus only guards its
-     * own state once asked to, and without this the connection comes apart mid-dialog: the wait ends
-     * early reporting failure, and the caller falls back to drawing a second file dialog over the
-     * one already on screen. Asking twice is harmless. */
     p_dbus_threads_init_default();
     return TRUE;
 }
@@ -148,7 +143,6 @@ static void append_path_option(DBusMessageIter *options, const char *key, const 
     p_dbus_message_iter_close_container(options, &entry);
 }
 
-/* filters option type is "a(sa(us))": array of (display-name, array of (type, glob-pattern)) */
 static void append_filters_option(DBusMessageIter *options, UINT count,
                                    const char **names_utf8, const char **patterns_utf8)
 {
@@ -163,13 +157,6 @@ static void append_filters_option(DBusMessageIter *options, UINT count,
     p_dbus_message_iter_open_container(&variant, DBUS_TYPE_ARRAY, "(sa(us))", &arr);
     for (i = 0; i < count; i++)
     {
-        /* Windows filter patterns pack multiple globs into one string
-         * joined with ';' (e.g. "*.png;*.jpg;*.jpeg"), but the portal wants
-         * each glob as its own (type, pattern) entry. Passing the whole
-         * ';'-joined string through as a single glob matches nothing (a
-         * filename never literally contains ';'), which is why the portal
-         * picker showed folders (filters don't apply to them) but no files
-         * at all whenever a filter listed more than one extension. */
         char *patterns_copy = strdup(patterns_utf8[i] ? patterns_utf8[i] : "");
         char *saveptr, *pattern;
 
@@ -250,12 +237,6 @@ static DBusHandlerResult response_filter(DBusConnection *conn, DBusMessage *msg,
     return DBUS_HANDLER_RESULT_HANDLED;
 }
 
-/* The object path the portal will give this request, worked out the way the
- * portal spec says it is built: the caller's bus name with the leading ':'
- * dropped and every '.' turned into '_', then the handle_token. Knowing it in
- * advance is what lets the Response be subscribed to before the call is made.
- * NULL if the bus name cannot be read, which the caller treats as
- * portal-unreachable. */
 static char *expected_request_path(DBusConnection *conn, const char *token)
 {
     const char *unique = p_dbus_bus_get_unique_name(conn);
@@ -274,12 +255,6 @@ static char *expected_request_path(DBusConnection *conn, const char *token)
     return path;
 }
 
-/* Calls FileChooser.OpenFile or FileChooser.SaveFile and blocks for the
- * Response signal. Returns FALSE only if the portal itself couldn't be
- * reached (caller should fall back to Wine's native dialog); returns TRUE
- * with *out_count == 0 if the user cancelled. On success *out_uris is a
- * malloc'd array of malloc'd strings, *out_count entries; caller frees
- * each entry and the array. */
 static BOOL portal_open_or_save(const char *method, const char *title, const char *initial_dir_path,
                                  const char *initial_name, BOOL directory, BOOL multiple,
                                  UINT64 parent_xid,
@@ -290,8 +265,6 @@ static BOOL portal_open_or_save(const char *method, const char *title, const cha
     DBusConnection *conn;
     DBusMessage *msg, *reply;
     DBusMessageIter args, options;
-    /* The window the dialog belongs to, in the form the portal spec gives for X11. Empty means no
-     * parent, which leaves the dialog owned by nothing and the focus with the window manager. */
     char parent_window_buf[32];
     const char *parent_window = "";
     static LONG token_seq;
@@ -313,20 +286,10 @@ static BOOL portal_open_or_save(const char *method, const char *title, const cha
     if (!load_dbus_functions()) return FALSE;
 
     p_dbus_error_init(&error);
-    /* A connection of this dialog's own, not the process-wide shared one. The wait below runs on a
-     * thread of its own so the program carries on serving its windows, and a shared connection is
-     * dispatched by whatever else in the process reached for the session bus: two threads taking
-     * messages off one connection lose the Response to the wrong one, and the wait then ends
-     * reporting failure, which puts Wine's own file dialog on screen over the portal's. */
     conn = p_dbus_bus_get_private(DBUS_BUS_SESSION, &error);
     if (!conn) { p_dbus_error_free(&error); return FALSE; }
-    /* Both bus_get calls arm this, and it calls _exit() on the process. A dropped session bus must
-     * cost the dialog, never Roblox, and the wait below already reports a dead connection itself. */
     p_dbus_connection_set_exit_on_disconnect(conn, FALSE);
 
-    /* A token of its own per dialog, as the portal spec requires: the Request
-     * object is named after it, and two dialogs open at once under one name
-     * collide on that object. */
     sprintf(handle_token, "tuxblox%u", (unsigned int)InterlockedIncrement(&token_seq));
     if (!(expected_path = expected_request_path(conn, handle_token)))
     {
@@ -335,14 +298,6 @@ static BOOL portal_open_or_save(const char *method, const char *title, const cha
         return FALSE;
     }
 
-    /* Subscribed to before the call is made, and with the error argument passed
-     * so the bus has acknowledged the rule before anything is sent. The portal
-     * may emit Response the instant the method returns, and the bus drops a
-     * signal that no rule yet asks for -- so a rule added afterwards, or added
-     * without waiting for the bus, loses the Response of a portal that answers
-     * quickly and leaves the wait below running for ever on the thread that
-     * opened the dialog. Measured: a portal answering with no delay hung the
-     * caller indefinitely, every time. */
     pending.request_path = expected_path;
     snprintf(match_rule, sizeof(match_rule),
              "type='signal',interface='%s',member='Response',path='%s'",
@@ -399,12 +354,6 @@ static BOOL portal_open_or_save(const char *method, const char *title, const cha
         goto done;
     }
 
-    /* A portal is free to hand back a path other than the one its own naming
-     * rule gives -- it renames around a token already in use, and an older one
-     * may not follow the rule at all -- so whatever it named is listened to as
-     * well rather than waiting for a signal that is never coming. The window
-     * this one reopens is the small one between the call returning and here,
-     * which is why the predicted path is still the one subscribed to first. */
     if (strcmp(request_path, expected_path))
     {
         pending.reply_path = request_path;
@@ -417,20 +366,6 @@ static BOOL portal_open_or_save(const char *method, const char *title, const cha
         }
     }
 
-    /* read_write_dispatch() returns FALSE once the connection has been
-     * fully disconnected (portal backend crash, compositor restart, bus
-     * restart while the dialog is open, etc). Without checking this we'd
-     * either busy-spin or block forever with no way for the caller to ever
-     * regain control. Treat a dead connection the same as any other
-     * portal-unreachable failure below, rather than reporting a false
-     * "reachable, cancelled" result. */
-    /* This wait has no timeout (dbus_connection_read_write_dispatch's second
-     * arg is -1), because the thing it is waiting for is a person deciding
-     * what to call a file, which has no deadline worth setting. Everything
-     * that could make the Response never arrive is therefore handled above
-     * rather than here. Bracketed with tuxblox trace markers (item 6
-     * investigation) so a WINEDEBUG=+tuxblox capture can show whether a hang
-     * is stuck in here specifically -- a BEGIN with no matching END means yes. */
     TRACE_(tuxblox)("portal wait BEGIN method=%s title=%s\n", method, title);
     while (!pending.done)
     {
@@ -447,8 +382,6 @@ static BOOL portal_open_or_save(const char *method, const char *title, const cha
     ret = pending.done;
 
 done:
-    /* The connection goes with the dialog, so the rules on it go too. Taking them off first keeps
-     * the filter from being handed a message between the close and the unref. */
     p_dbus_connection_remove_filter(conn, response_filter, &pending);
     p_dbus_bus_remove_match(conn, match_rule, NULL);
     if (reply_match)
@@ -457,8 +390,6 @@ done:
         free(reply_match);
     }
     free(expected_path);
-    /* A private connection is not closed by dropping the last reference, and one left open keeps
-     * its socket and its name on the bus for as long as Roblox runs. */
     p_dbus_connection_close(conn);
     p_dbus_connection_unref(conn);
 
@@ -489,9 +420,6 @@ static char *wcs_to_utf8(const WCHAR *src)
     return ret;
 }
 
-/* Converts title/initial_dir/initial_name/filters from params (WCHAR) to
- * UTF-8, runs the portal round-trip, and frees the conversions again.
- * out_uris and out_count follow portal_open_or_save's contract. */
 static BOOL run_portal_request(const char *method, struct portal_open_save_params *params,
                                 BOOL directory, BOOL multiple, char ***out_uris, UINT *out_count)
 {
@@ -508,7 +436,6 @@ static BOOL run_portal_request(const char *method, struct portal_open_save_param
         char *host;
 
         ntdll_get_unix_file_name(params->initial_dir, &initial_dir_unix, FILE_OPEN_IF);
-        /* The folder on the computer that one stands for, so the window opens on the user's own Documents rather than on the drive's copy of the path to it. */
         if (initial_dir_unix && (host = ntdll_host_folder_to_show(initial_dir_unix)))
         {
             free(initial_dir_unix);
@@ -540,14 +467,6 @@ static BOOL run_portal_request(const char *method, struct portal_open_save_param
     return ok;
 }
 
-/* Writes the OFN_EXPLORER result shape into out_buf: a single full path,
- * single nul-terminated, if only one file was picked; otherwise the
- * directory once, then each filename, double-nul terminated (matching
- * what GetOpenFileNameW's own OFN_ALLOWMULTISELECT|OFN_EXPLORER dialog
- * path produces). Returns FALSE (nothing written) if out_buf is too
- * small, having first set *required_len to the WCHAR count that would
- * have been needed, so callers can surface the same "needed size" hint
- * Wine's native FNERR_BUFFERTOOSMALL path already gives via lpstrFile[0]. */
 static BOOL write_open_result(WCHAR * const *paths, UINT count, WCHAR *out_buf, SIZE_T out_buf_len,
                                SIZE_T *required_len)
 {
@@ -570,10 +489,6 @@ static BOOL write_open_result(WCHAR * const *paths, UINT count, WCHAR *out_buf, 
     sep = wcsrchr(paths[0], '\\');
     dir_len = sep ? (SIZE_T)(sep - paths[0]) : 0;
 
-    /* Pre-pass: compute the total WCHAR count needed (dir + nul + each name
-     * + nul + one final nul for the double-nul terminator) before writing
-     * anything, so *required_len is populated even when out_buf is too
-     * small to hold any of it. */
     pos = dir_len + 1;
     for (i = 0; i < count; i++)
     {
@@ -610,12 +525,6 @@ static int uri_hex_digit(char c)
     return -1;
 }
 
-/* The portal answers with URIs, so anything a URI cannot hold arrives
- * percent-escaped: a space as %20, a non-ASCII character as its UTF-8 bytes.
- * Without this the escapes reach the application as part of the name and it
- * saves to "My%20Place.rbxl". Decoding in place is safe because an escape is
- * always longer than the byte it stands for. A truncated or invalid escape is
- * copied through verbatim, as is %00 - a nul would cut the path short. */
 static void unescape_uri_path(char *path)
 {
     char *out = path;
@@ -649,9 +558,6 @@ NTSTATUS portal_open_file(void *args)
     if (!run_portal_request("OpenFile", params, params->directory, params->multiple, &uris, &uri_count))
         return STATUS_NOT_SUPPORTED;
 
-    /* Only safe to clear out_buf now: initial_name may alias out_buf (as it
-     * does for GetSaveFileNameW, which points both at the same lpstrFile
-     * buffer), and run_portal_request has already read/converted it above. */
     if (params->out_buf && params->out_buf_len)
         memset(params->out_buf, 0, params->out_buf_len * sizeof(WCHAR));
 
@@ -669,14 +575,8 @@ NTSTATUS portal_open_file(void *args)
                 path += 7;
                 unescape_uri_path(path);
             }
-            /* ntdll_get_dos_file_name returns STATUS_NO_SUCH_FILE (nonzero)
-             * but still fills in a usable buffer when the leaf component
-             * doesn't exist yet with disposition FILE_SUPERSEDE (0) - check
-             * the output pointer, not the NTSTATUS, so a not-yet-existing
-             * target (the common case for a save, and possible here too)
-             * isn't mistaken for a hard failure. */
             ntdll_get_dos_file_name(path, &dos_path, 0);
-            if (dos_path && (localized = ntdll_localize_external_path(path, dos_path, TRUE)))
+            if (dos_path && (localized = ntdll_localize_external_path(path, dos_path, !params->directory)))
             {
                 free(dos_path);
                 dos_path = localized;
@@ -716,9 +616,6 @@ NTSTATUS portal_save_file(void *args)
     if (!run_portal_request("SaveFile", params, FALSE, FALSE, &uris, &uri_count))
         return STATUS_NOT_SUPPORTED;
 
-    /* Only safe to clear out_buf now: initial_name aliases out_buf here
-     * (both point at the caller's lpstrFile buffer), and run_portal_request
-     * has already read/converted it above. */
     if (params->out_buf && params->out_buf_len)
         memset(params->out_buf, 0, params->out_buf_len * sizeof(WCHAR));
 
@@ -732,9 +629,6 @@ NTSTATUS portal_save_file(void *args)
             path += 7;
             unescape_uri_path(path);
         }
-        /* See the comment in portal_open_file: check the output pointer,
-         * not the NTSTATUS - a save target normally doesn't exist yet, and
-         * that alone must not be treated as a hard failure here. */
         ntdll_get_dos_file_name(path, &dos_path, 0);
         if (dos_path && (localized = ntdll_localize_external_path(path, dos_path, TRUE)))
         {

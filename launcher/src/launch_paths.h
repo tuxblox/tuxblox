@@ -21,21 +21,16 @@
 
 namespace tuxblox {
 
-// Where the compatibility layer's entry point lives inside an install.
+// where the compatibility layer's entry point lives inside an install.
 std::string compatBinaryPath(const std::string& installDir);
 
-// If versions.json has an active pin for `target` AND that version's exe
-// still exists on disk, returns its full path. Otherwise returns an empty
-// string -- callers fall back to resolveOrBootstrapExePath's existing
-// lnk-resolution/official-installer-bootstrap path.
 std::string resolveActiveVersionExePath(LaunchTarget target, const std::string& installDir);
 
-// Env vars ("KEY=VALUE" strings) the compatibility layer itself needs to
-// locate the prefix and render correctly. Callers must apply these only to
-// the environment of the "run" child (setenv() in a soon-to-exec()'d child,
-// or an envp passed to exec*e()) -- never to the launcher's own process,
-// since that process may go on to spawn other children (curl update checks,
-// etc.) that have no business seeing Wine-shaped env vars.
-std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target);
+std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, bool vsync = true,
+                                       bool parallelShaders = true);
+
+unsigned shaderCompileThreads();
+
+std::string shaderCachePath(LaunchTarget target);
 
 } // namespace tuxblox

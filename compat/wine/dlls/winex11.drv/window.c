@@ -26,6 +26,7 @@
 
 #include "config.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -3890,6 +3891,7 @@ static BOOL defer_first_map( struct x11drv_win_data *data, BOOL activate )
 {
     if (data->map_released) return FALSE;
     if (data->embedded) return FALSE;  /* an embedder decides when its client appears */
+    if (data->hwnd == NtUserGetDesktopWindow()) return FALSE;  /* the flush never lists the desktop window */
     if (!data->map_deferred)
     {
         data->map_deferred = 1;
@@ -3949,6 +3951,129 @@ void window_flush_deferred_maps( void )
 /***********************************************************************
  *		WindowPosChanged   (X11DRV.@)
  */
+
+#define SHADOW_SIZE 24
+#define SHADOW_ALPHA 0.32
+
+/* Distance from the window, measured around the rounded corner so the shadow follows it. */
+static double shadow_distance( int kind, int x, int y, UINT radius )
+{
+    double r = radius, dx, dy;
+
+    switch (kind)
+    {
+    case 0: return SHADOW_SIZE - y;                         /* top */
+    case 2: return x + 1;                                   /* right */
+    case 4: return y + 1;                                   /* bottom */
+    case 6: return SHADOW_SIZE - x;                         /* left */
+    case 1: dx = x;                   dy = SHADOW_SIZE + r - y; break;  /* top right */
+    case 3: dx = x;                   dy = y;                   break;  /* bottom right */
+    case 5: dx = SHADOW_SIZE + r - x; dy = y;                   break;  /* bottom left */
+    default: dx = SHADOW_SIZE + r - x; dy = SHADOW_SIZE + r - y; break;  /* top left */
+    }
+
+    return sqrt( dx * dx + dy * dy ) - r;
+}
+
+static Pixmap create_shadow_tile( int width, int height, int kind, UINT radius )
+{
+    unsigned int *bits = malloc( width * height * 4 );
+    Pixmap pixmap;
+    XImage *image;
+    int x, y;
+    GC gc;
+
+    if (!bits) return 0;
+
+    for (y = 0; y < height; y++) for (x = 0; x < width; x++)
+    {
+        double d = shadow_distance( kind, x, y, radius ) / SHADOW_SIZE, a;
+
+        if (d < 0) d = 0;
+        a = d >= 1.0 ? 0.0 : SHADOW_ALPHA * (1.0 - d) * (1.0 - d);
+        bits[y * width + x] = (unsigned int)(a * 255.0 + 0.5) << 24;
+    }
+
+    pixmap = XCreatePixmap( gdi_display, root_window, width, height, 32 );
+    image = XCreateImage( gdi_display, argb_visual.visual, 32, ZPixmap, 0, (char *)bits,
+                          width, height, 32, 0 );
+    if (image)
+    {
+        gc = XCreateGC( gdi_display, pixmap, 0, NULL );
+        XPutImage( gdi_display, pixmap, gc, image, 0, 0, 0, 0, width, height );
+        XFreeGC( gdi_display, gc );
+        image->data = NULL;
+        XDestroyImage( image );
+    }
+    free( bits );
+    return pixmap;
+}
+
+static const Pixmap *shadow_tiles( UINT radius )
+{
+    static Pixmap tiles[8];
+    static UINT cached;
+    int i;
+
+    if (cached == radius) return tiles[0] ? tiles : NULL;
+    if (!argb_visual.visualid)
+    {
+        static BOOL once;
+        if (!once++) WARN( "no ARGB visual, drawing no window shadow\n" );
+        return NULL;
+    }
+
+    for (i = 0; i < 8; i++) if (tiles[i]) XFreePixmap( gdi_display, tiles[i] );
+    memset( tiles, 0, sizeof(tiles) );
+    cached = radius;
+
+    for (i = 0; i < 8; i++)
+    {
+        int corner = (i & 1), horizontal = (i == 0 || i == 4);
+        /* a corner tile reaches inward over the radius, which the rounding leaves uncovered */
+        int width = corner ? SHADOW_SIZE + radius : (horizontal ? 1 : SHADOW_SIZE);
+        int height = corner ? SHADOW_SIZE + radius : (horizontal ? SHADOW_SIZE : 1);
+
+        if (!(tiles[i] = create_shadow_tile( width, height, i, radius ))) return NULL;
+    }
+    XSync( gdi_display, False );
+    return tiles;
+}
+
+/* KWin draws no shadow for a window it does not decorate, so supply one for a rounded window. */
+static void sync_window_shadow( struct x11drv_win_data *data )
+{
+    const Pixmap *tiles;
+    UINT radius;
+    long value[12];
+    int i;
+
+    if (!data->whole_window) return;
+    if (get_mwm_decorations( data, NtUserGetWindowLongW( data->hwnd, GWL_STYLE ),
+                             NtUserGetWindowLongW( data->hwnd, GWL_EXSTYLE ) ))
+        return;  /* the desktop draws its own frame and shadow */
+    if (!is_net_supported( x11drv_atom(_KDE_NET_WM_SHADOW) ))
+    {
+        static BOOL once;
+        if (!once++) WARN( "desktop draws no window shadows for us\n" );
+        return;
+    }
+    if (!(radius = window_corner_radius( data->hwnd )) || !(tiles = shadow_tiles( radius )))
+    {
+        if (data->shadowed)
+            XDeleteProperty( data->display, data->whole_window, x11drv_atom(_KDE_NET_WM_SHADOW) );
+        data->shadowed = FALSE;
+        return;
+    }
+
+    if (data->shadowed) return;
+    for (i = 0; i < 8; i++) value[i] = tiles[i];
+    value[8] = value[9] = value[10] = value[11] = SHADOW_SIZE;
+    XChangeProperty( data->display, data->whole_window, x11drv_atom(_KDE_NET_WM_SHADOW),
+                     XA_CARDINAL, 32, PropModeReplace, (unsigned char *)value, 12 );
+    data->shadowed = TRUE;
+}
+
 void X11DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UINT swp_flags,
                               const struct window_rects *new_rects, struct window_surface *surface )
 {
@@ -3974,6 +4099,8 @@ void X11DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UIN
 
     TRACE( "win %p/%lx new_rects %s style %08x flags %08x\n", hwnd, data->whole_window,
            debugstr_window_rects(new_rects), new_style, swp_flags );
+
+    sync_window_shadow( data );
 
     /* visible windows are only hidden after SWP_HIDEWINDOW is used.
      *

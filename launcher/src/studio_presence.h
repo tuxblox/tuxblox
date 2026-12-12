@@ -52,12 +52,6 @@ private:
     std::string pending_;
 };
 
-// Studio's own log for this session, or empty if it has not appeared yet.
-std::string findStudioSessionLog(const std::string& installDir, std::time_t sessionStart);
-
-// Roblox's own log for this session, or empty if it has not appeared yet. The two targets differ only in the marker their log names carry.
-std::string findSessionLog(const std::string& installDir, std::time_t sessionStart, bool player);
-
 // May another update go out now? Discord accepts five in any twenty seconds, which is a tighter limit than the one a second the message protocol holds a game to, so this is what decides rather than the game's own rate. The caller keeps the list of when recent ones went; anything that has fallen out of the window is dropped from it here.
 bool rpcAllowsSend(std::vector<std::time_t>& recentSends, std::time_t now);
 

@@ -61,7 +61,6 @@ void initLauncherFlags(const std::string& installDir);
 // waits for the server's answer, so doing it from a window tick would stall the window;
 // this is also the one list of what the launcher actually lets a flag decide.
 struct LauncherFlags {
-    bool playerButton = false;        // tbxFlagDisablePlayerButton
     bool christmasTheme = false;      // tbxFlagEnableChristmasTheme
     bool geoTool = false;             // tbxFlagDisableGeoTool
     bool crashTelemetry = false;      // tbxFlagDisableCrashTelemetry

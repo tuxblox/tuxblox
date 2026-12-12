@@ -16,6 +16,7 @@
 
 #include "presence_loop.h"
 #include "bloxstrap_rpc.h"
+#include "roblox_log_capture.h"
 #include "discord_rpc.h"
 #include "player_presence.h"
 #include "roblox_place_info.h"
@@ -66,7 +67,7 @@ std::string presenceNotificationIcon(LaunchTarget target) {
 
 void runPresenceLoop(const std::string& installDir, LaunchTarget target, const Settings& settings,
                      std::time_t launchStart, const std::function<bool()>& sessionIsRunning,
-                     ServerRegionWatcher regionWatcher, const std::string& logPath) {
+                     ServerRegionWatcher regionWatcher, const std::string& capturedLogPath) {
     // One switch covers both programs, and a game may change what is shown whenever presence is on.
     const bool presenceWanted = settings.discordRpc;
     const bool player = target == LaunchTarget::Player;
@@ -97,8 +98,7 @@ void runPresenceLoop(const std::string& installDir, LaunchTarget target, const S
 
         const std::time_t now = std::time(nullptr);
         if (!logTail) {
-            const std::string logFile =
-                logPath.empty() ? findSessionLog(installDir, launchStart, player) : logPath;
+            const std::string logFile = announcedClientLogPath(installDir, capturedLogPath);
             if (!logFile.empty()) {
                 logTail = std::make_unique<SessionLogTail>(logFile);
             }

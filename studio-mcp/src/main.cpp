@@ -116,11 +116,7 @@ int main(int argc, char** argv) {
     // error at the client rather than a log entry.
     setenv("TUXBLOX_LOG", "-1", 1);
 
-    // "run --immediate" waits on this one process. Plain "run" holds off its
-    // exit for as long as anything holds the prefix, and an MCP server is used
-    // precisely while Studio is open -- it would never return, and the client
-    // would hang on shutdown waiting for pipes this process still owned.
-    std::vector<std::string> args = {compat, "run", "--immediate"};
+    std::vector<std::string> args = {compat, "run"};
     args.push_back(mcpExe);
     for (const std::string& arg : passthrough) args.push_back(arg);
 

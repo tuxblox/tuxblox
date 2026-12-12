@@ -14,7 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-# The TuxBlox logo, rendered from assets/tuxblox.svg by `make assets`.
+# The TuxBlox logo, rendered from assets/images/tuxblox.svg by `make assets`.
 #
 # This once fetched a remote SVG at build time and rasterized it here, and that pipeline silently
 # produced a broken, near-blank 352-byte PNG: the Home and About tabs' logo rendered as invisible.
@@ -27,7 +27,7 @@
 if(NOT DEFINED TUXBLOX_ASSETS_BUILD)
     set(TUXBLOX_ASSETS_BUILD "${CMAKE_SOURCE_DIR}/../build/assets")
 endif()
-# Rendered from assets/tuxblox.svg by `make assets`. A raster, not the SVG: this one is written to
+# Rendered from assets/images/tuxblox.svg by `make assets`. A raster, not the SVG: this one is written to
 # disk as the desktop entry's icon file, which has to be a real PNG.
 set(LOGO_PNG_PATH "${TUXBLOX_ASSETS_BUILD}/tuxblox/512x512.png")
 set(GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")

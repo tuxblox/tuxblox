@@ -20,6 +20,7 @@
 #include "crash_report.h"
 #include "i18n.h"
 #include "install_paths.h"
+#include "prefix_session.h"
 #include "presence_loop.h"
 #include "process_launcher.h"
 #include "process_name.h"
@@ -31,6 +32,7 @@
 #include "ui_adw/message_box.h"
 #include "fastflag_file.h"
 #include "versions_manifest.h"
+#include "desktop_integration.h"
 #include "wine_shortcut_export.h"
 #include <ctime>
 #include <optional>
@@ -38,36 +40,22 @@
 
 namespace tuxblox {
 
-// The tail, not the whole file, because a long session writes a log that no clipboard is going to carry and nobody is going to paste.
 constexpr long kMaxLogCopyBytes = 4 * 1024 * 1024;
 
 int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const std::string& uri,
                        const std::string& currentVersion) {
-    // The launcher and this watcher are the same binary, so without this they are the same name in
-    // every process list, and anything matching the launcher matches a running Roblox session too.
     setProcessName("tuxbloxWatcher");
 
-    // This mode is reached before main() gets as far as the window, so it loads the flags
-    // itself: without it the first read here would seal an empty table, and the switches
-    // over crash reports and the server location notification would answer for the server
-    // without ever having asked it.
     initLauncherFlags(installDir);
 
     Settings settings = loadSettings(installDir);
     i18n::initializeFromSetting(settings.language);
 
-    // Runs before the active version is resolved below, so a freshly
-    // installed version is the one that launches and gets its FastFlags.
     runRobloxUpdateCheck(installDir, target, settings);
-    // Straight after the install rather than only once the session ends, so a
-    // first-ever install gets its menu entry right away.
     exportPrefixShortcuts(installDir, selfExePath());
-    // launchEnvPairs(), not parseEnvPairs(settings.envVars): a launch started
-    // from a desktop shortcut has to carry the graphics-card selection too,
-    // and this is the path that does not go through the running launcher.
+    claimLaunchAssociations(installDir, target);
     auto extraEnv = launchEnvPairs(settings);
 
-    // Roblox reads FastFlags from a folder inside the version directory and every install makes a new one, so the file is rewritten on each launch rather than when the user edits a flag. A fresh prefix has no version directory until the official installer has made one, so flags start applying from the launch after that.
     applyFastFlags(installDir, target, settings);
 
     ProcessLauncher launcher(installDir);
@@ -81,22 +69,21 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
     }
 
     const bool player = target == LaunchTarget::Player;
-    // This is also the wait for the session to end, so it runs whether or not either feature is on.
     runPresenceLoop(installDir, target, settings, launchStart,
-                    [&] { return launcher.pollIsRunning(target); },
+                    [&] {
+                        return launcher.pollIsRunning(target) ||
+                               !macClientPids(installDir, target).empty();
+                    },
                     makeServerRegionWatcher(serverRegionNotifyEnabled(settings.serverRegionNotify),
-                                            presenceNotificationIcon(target)));
+                                            presenceNotificationIcon(target)),
+                    outcome.logPath);
 
     auto ev = launcher.takeExitEvent(target);
 
-    // Everything that was copied is in our log now, so the file it came from is not left behind as a second log for the same session.
     const std::vector<std::string> appendedLogs =
         appendRobloxSessionLogs(installDir, launchStart, outcome.logPath, player);
     removeAppendedRobloxLogs(installDir, appendedLogs, player);
 
-    // How the session ended, on the end of its own log. Written whatever the code, because "it
-    // finished" is worth as much to somebody reading the log afterwards as a number to complain
-    // about, and written after the merge so it is the last line rather than the middle of one.
     const std::optional<int> endedWith =
         ev ? std::optional<int>(ev->exitCode) : findRealExitCodeInLog(outcome.logPath);
     if (endedWith.has_value()) {
@@ -106,10 +93,7 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
     exportPrefixShortcuts(installDir, selfExePath());
 
     if (outcome.wasBootstrapInstall && ev && !ev->stopRequested && ev->exitCode == 0) {
-        // Only the first version of this program counts as installing it. An update brings another
-        // one, and putting the icon back then would overrule somebody who had deleted it.
         const bool firstInstall = scanPrefixVersions(installDir, target).size() <= 1;
-        registerBootstrappedVersion(installDir, target);
         if (firstInstall) {
             writeClientDesktopShortcut(installDir, selfExePath(), target);
         }
@@ -131,8 +115,6 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
     if (title) exitCodeLine += std::string(" (") + title + ")";
 
     std::string popupTitle, message;
-    // Exit code 3 came from the layer when it checked the signature before launching. It now
-    // checks as the process starts instead, so the refusal arrives as Roblox's own exit code.
     constexpr int kRefusedSignature = static_cast<int>(0xC0000428); // STATUS_INVALID_IMAGE_HASH
     if (ev->exitCode == 3 || robloxExitCode == kRefusedSignature) {
         showErrorMessageBox(i18n::tr("Failed to launch Roblox"),
@@ -165,14 +147,10 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
         uploadCrashReport(report);
     };
 
-    // tbxFlagDisableCrashTelemetry takes the whole feature away, the Report button included:
-    // a switch that stopped the automatic send but left a button that did it anyway would not
-    // be a way to stop reports arriving.
     if (!launcherFlags().crashTelemetry) {
         showErrorMessageBoxWithCopy(popupTitle, message, readLogTail(outcome.logPath, kMaxLogCopyBytes));
     } else if (settings.sendCrashReports) {
         sendReport();
-        // The log is already on its way, so what is left to offer is the copy somebody attaches to a bug report themselves.
         showErrorMessageBoxWithCopy(popupTitle, message, readLogTail(outcome.logPath, kMaxLogCopyBytes));
     } else if (showErrorMessageBoxWithAction(popupTitle, message, i18n::tr("Report"))) {
         sendReport();

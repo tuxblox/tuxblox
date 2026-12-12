@@ -19,6 +19,8 @@
 #include "prefix_user.h"
 
 #include "desktop_notify.h"
+#include "mac_client.h"
+#include "roblox_registry.h"
 #include "versions_manifest.h"
 
 #include <cctype>
@@ -32,8 +34,6 @@ namespace tuxblox {
 
 namespace {
 
-// Roblox runs from inside its own version directory, so removing one still in use would pull the
-// exe out from under a window the user has open -- a second Studio, most often.
 bool versionInUse(const std::string& versionDir) {
     std::error_code error;
     const std::string prefix = versionDir + "/";
@@ -77,11 +77,18 @@ std::vector<std::string> updateEnvironment(const std::string& installDir, Launch
     };
 }
 
+bool robloxInstallerDoesFirstInstall(const std::string& installDir, LaunchTarget target) {
+    return scanPrefixVersions(installDir, target).empty();
+}
+
 void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target,
                            const Settings& settings) {
+    if (macclient::servesTarget(target)) return;
+
+    if (robloxInstallerDoesFirstInstall(installDir, target)) return;
+
     const std::optional<std::string> exe = ownExePath();
     if (!canRunUpdateCheck(settings, exe)) {
-        // Only worth a word when the setting asked for a check that cannot be run at all.
         if (shouldRunUpdateCheck(settings)) {
             fprintf(stderr, "TuxBlox: could not find this launcher's own path, skipping the "
                              "Roblox update check\n");
@@ -89,7 +96,6 @@ void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target,
         return;
     }
 
-    // Taken before the update so the version it installs can be told apart from the ones already there.
     const std::vector<std::string> versionsBefore = scanPrefixVersions(installDir, target);
 
     pid_t pid = fork();
@@ -102,7 +108,6 @@ void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target,
             const auto split = pair.find('=');
             setenv(pair.substr(0, split).c_str(), pair.substr(split + 1).c_str(), 1);
         }
-        // No --allow-root: main() hands these flags over above the root guard, so the child never asks.
         const char* argv[] = {exe->c_str(), "--update-roblox", nullptr};
         execv(exe->c_str(), const_cast<char* const*>(argv));
         _exit(127); // only reached if execv failed
@@ -112,10 +117,6 @@ void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target,
     if (waitpid(pid, &status, 0) < 0) return;
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
         fprintf(stderr, "TuxBlox: the Roblox update check did not finish, launching anyway\n");
-        // The check runs without a window of its own, so there is nothing on
-        // screen for this to have appeared on. It says the update was skipped
-        // rather than that Roblox failed to start: the launch goes ahead on
-        // the version already installed either way.
         showDesktopNotification(
             i18n::tr("Failed to Update Roblox"),
             i18n::tr("Something went wrong while attempting to update Roblox, so the update "
@@ -123,63 +124,22 @@ void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target,
         return;
     }
 
-    activateNewlyUpdatedVersion(installDir, target, versionsBefore);
-
-    // Whatever the update installed is the one to keep; empty means it installed nothing.
     const std::string installed =
         newestAddedVersion(installDir, versionsBefore, scanPrefixVersions(installDir, target));
     removeSupersededVersions(installDir, target, installed);
 }
 
-void activateNewlyUpdatedVersion(const std::string& installDir, LaunchTarget target,
-                                  const std::vector<std::string>& versionsBefore) {
-    const std::string installed =
-        newestAddedVersion(installDir, versionsBefore, scanPrefixVersions(installDir, target));
-    // Nothing new means the update had nothing to do, and whichever version is active stays active.
-    if (installed.empty()) return;
-
-    // Re-read rather than reuse anything held earlier: the update has just changed the prefix from
-    // another process, and the launcher may be running and holding its own copy.
-    VersionsManifest manifest = loadInstalledVersions(installDir);
-    AppVersions& versions = appVersionsFor(manifest, target);
-    if (versions.activeHash == installed) return;
-
-    // A build somebody picked keeps the pin. This is what makes the deletion rule below hold for
-    // more than one launch: move the pin off it here and it is an ordinary superseded build by the
-    // next launch, so protecting it from deletion would protect nothing. An active build that is
-    // no longer on disk is not found here, and the pin moves as it always did.
-    for (const InstalledVersion& version : versions.installed) {
-        if (version.hash == versions.activeHash && wasChosenDeliberately(version)) return;
-    }
-
-    versions.activeHash = installed;
-    saveVersionsManifest(installDir, manifest);
-}
-
 void removeSupersededVersions(const std::string& installDir, LaunchTarget target,
                                const std::string& keepHash) {
-    // Nothing was installed, so nothing here is superseded and the user's own choice stands.
     if (keepHash.empty()) return;
 
     const std::string versionsDir = robloxVersionsDir(installDir);
-    bool removedAny = false;
 
-    // What somebody chose, and what they are playing on, are not the update's to remove.
-    // Read raw rather than reconciled: reconcileWithPrefix() invents an active build when
-    // versions.json names none, and a hash it picked for us is not a choice anybody made.
-    const VersionsManifest manifest = loadVersionsManifest(installDir);
-    const AppVersions& versions = appVersionsFor(manifest, target);
-    auto pending = [&versions](const std::string& hash) {
-        for (const InstalledVersion& version : versions.installed) {
-            if (version.hash == hash) return isPendingBuild(version);
-        }
-        return false;
-    };
+    const std::string recorded = robloxRecordedVersion(installDir, target);
 
     for (const std::string& hash : scanPrefixVersions(installDir, target)) {
         if (hash == keepHash) continue;
-        if (hash == versions.activeHash) continue;
-        if (pending(hash)) continue;
+        if (!recorded.empty() && hash == recorded) continue;
 
         const std::string dir = versionsDir + "/" + hash;
         if (versionInUse(dir)) continue;
@@ -187,14 +147,9 @@ void removeSupersededVersions(const std::string& installDir, LaunchTarget target
         std::error_code error;
         std::filesystem::remove_all(dir, error);
         if (error) continue;
-        // The download is extracted in place and its archive is left behind, so it goes too.
         std::filesystem::remove(dir + ".zip", error);
-        removedAny = true;
     }
 
-    // Re-reading reconciles versions.json against the prefix, which is what drops the entries whose
-    // directories have just gone and re-pins the active one if it was among them.
-    if (removedAny) saveVersionsManifest(installDir, loadInstalledVersions(installDir));
 }
 
 } // namespace tuxblox

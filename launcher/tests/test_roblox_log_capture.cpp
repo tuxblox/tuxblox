@@ -125,6 +125,50 @@ int main() {
         fs::remove_all(dir);
     }
 
+    // announcedClientLogPath(): the client's own log, as the layer named it rather than as a search
+    // of a directory guesses. The macOS client names a host path and a Wine target names one inside
+    // the virtual drive, so both shapes resolve, and the crash reporter's log is never the answer.
+    {
+        fs::path dir = fs::temp_directory_path() / "tuxblox_test_announced_client";
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+
+        const std::string install = "/home/x/.tuxblox";
+        const std::string macRoot = install + "/runtime/prefix/root/Users/x/Library/Logs/Roblox/";
+        const std::string macLog = macRoot + "0.750_x_Player_A_last.log";
+
+        fs::path mac = dir / "mac.log";
+        {
+            std::ofstream out(mac);
+            out << kCreatedLogFileLine << macRoot << "0.750_x_Player_B_CrashHandler_last.log\n";
+            out << kCreatedLogFileLine << macLog << "\n";
+        }
+        assert(announcedClientLogPath(install, mac.string()) == macLog);
+
+        fs::path wine = dir / "wine.log";
+        {
+            std::ofstream out(wine);
+            out << kCreatedLogFileLine
+                << "C:\\users\\x\\AppData\\Local\\Roblox\\logs\\0.750_x_Studio_A_last.log\n";
+        }
+        assert(announcedClientLogPath(install, wine.string()) ==
+               robloxLogsDir(install) + "/0.750_x_Studio_A_last.log");
+
+        // A session that has announced only its crash reporter has not named a client log yet.
+        fs::path crashOnly = dir / "crash.log";
+        {
+            std::ofstream out(crashOnly);
+            out << kCreatedLogFileLine
+                << macRoot << "0.750_x_Player_B_CrashHandler_last.log\n";
+        }
+        assert(announcedClientLogPath(install, crashOnly.string()).empty());
+
+        assert(announcedClientLogPath(install, "").empty());
+        assert(announcedClientLogPath(install, (dir / "absent.log").string()).empty());
+
+        fs::remove_all(dir);
+    }
+
     // appendRobloxSessionLogs(): what the capture names beats what the stamps suggest. The announced log is older than the session, so its stamp rules it out, and the one the stamps would have taken is somebody else's.
     {
         fs::path installDir = fs::temp_directory_path() / "tuxblox_test_roblox_log_announced";

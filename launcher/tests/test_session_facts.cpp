@@ -32,11 +32,14 @@ const long kBootTime = 1700000000;
 
 // /proc/<pid>/stat: field 1 is the pid, field 2 the executable name in brackets, field 22 the
 // start time in clock ticks. Fields 3 to 21 are filled with a placeholder.
-void writeStat(const fs::path& procRoot, int pid, const std::string& comm, long long startTicks) {
+void writeStat(const fs::path& procRoot, int pid, const std::string& comm, long long startTicks,
+               long long utime = 0, long long stime = 0) {
     fs::create_directories(procRoot / std::to_string(pid));
     std::ofstream out(procRoot / std::to_string(pid) / "stat");
     out << pid << " (" << comm << ") S";
-    for (int field = 4; field <= 21; ++field) out << " 0";
+    for (int field = 4; field <= 13; ++field) out << " 0";
+    out << " " << utime << " " << stime;
+    for (int field = 16; field <= 21; ++field) out << " 0";
     out << " " << startTicks;
     for (int field = 23; field <= 52; ++field) out << " 0";
     out << "\n";
@@ -72,6 +75,20 @@ void test_start_time_survives_a_comm_with_spaces(const fs::path& procRoot) {
 
 void test_start_time_is_zero_for_a_missing_pid(const fs::path& procRoot) {
     assert(processStartTime(procRoot.string(), 999999) == 0);
+}
+
+void test_cpu_ticks_add_user_and_system(const fs::path& procRoot) {
+    writeStat(procRoot, 310, "RobloxPlayerBeta", 900, 500, 250);
+    assert(processCpuTicks(procRoot.string(), 310) == 750);
+}
+
+void test_cpu_ticks_survive_a_comm_with_spaces(const fs::path& procRoot) {
+    writeStat(procRoot, 311, "Roblox Player Beta (x64)", 900, 40, 2);
+    assert(processCpuTicks(procRoot.string(), 311) == 42);
+}
+
+void test_cpu_ticks_are_zero_for_a_missing_pid(const fs::path& procRoot) {
+    assert(processCpuTicks(procRoot.string(), 99999) == 0);
 }
 
 void test_resident_bytes_from_statm(const fs::path& procRoot) {
@@ -116,6 +133,9 @@ int main() {
     test_start_time_is_boot_plus_field_22(procRoot);
     test_start_time_survives_a_comm_with_spaces(procRoot);
     test_start_time_is_zero_for_a_missing_pid(procRoot);
+    test_cpu_ticks_add_user_and_system(procRoot);
+    test_cpu_ticks_survive_a_comm_with_spaces(procRoot);
+    test_cpu_ticks_are_zero_for_a_missing_pid(procRoot);
     test_resident_bytes_from_statm(procRoot);
     test_resident_bytes_is_zero_for_a_missing_pid(procRoot);
     test_uptime_formats();

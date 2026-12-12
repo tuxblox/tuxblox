@@ -19,6 +19,7 @@
 #include <cassert>
 #include <vector>
 #include <filesystem>
+#include <fstream>
 #include <cstdio>
 #include <optional>
 #include <string>
@@ -28,7 +29,6 @@ namespace fs = std::filesystem;
 int main() {
     using namespace tuxblox;
 
-    // With a drive on disk, the paths follow the account folder that is in it.
     {
         const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_account";
         fs::remove_all(base);
@@ -41,7 +41,6 @@ int main() {
     assert(robloxVersionsDir("/home/a/.tuxblox") ==
            "/home/a/.tuxblox/runtime/pfx/drive_c/users/user/AppData/Local/Roblox/Versions");
 
-    // The setting is now the only thing that decides: the program it runs is this one.
     {
         Settings on;
         on.autoUpdateRoblox = true;
@@ -50,12 +49,10 @@ int main() {
         assert(shouldRunUpdateCheck(on));
         assert(!shouldRunUpdateCheck(off));
 
-        // Resolution is /proc/self/exe and nothing else; a readable one is this test binary.
         assert(ownExePath().has_value());
         assert(!ownExePath()->empty());
         assert(ownExePath()->front() == '/');
 
-        // An unresolvable executable skips the check rather than blocking the launch.
         const std::optional<std::string> none;
         const std::optional<std::string> some{"/usr/bin/true"};
         assert(canRunUpdateCheck(on, some));
@@ -64,8 +61,6 @@ int main() {
         assert(!canRunUpdateCheck(off, none));
     }
 
-    // The environment handed to the child names the app being launched, so
-    // --update-roblox resolves the right binaryType.
     {
         const auto player = updateEnvironment("/home/a/.tuxblox", LaunchTarget::Player);
         bool sawApp = false, sawDir = false;
@@ -84,7 +79,26 @@ int main() {
         assert(sawStudio);
     }
 
-    // removeSupersededVersions() deletes the other builds of ONE app, and nothing else.
+    {
+        const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_first";
+        fs::remove_all(base);
+        const fs::path versions = fs::path(robloxVersionsDir(base.string()));
+        fs::create_directories(versions);
+
+        assert(robloxInstallerDoesFirstInstall(base.string(), LaunchTarget::Studio));
+        assert(robloxInstallerDoesFirstInstall(base.string(), LaunchTarget::Player));
+
+        fs::create_directories(versions / "version-studio");
+        FILE* f = fopen((versions / "version-studio" / "RobloxStudioBeta.exe").string().c_str(), "w");
+        assert(f);
+        fclose(f);
+
+        assert(!robloxInstallerDoesFirstInstall(base.string(), LaunchTarget::Studio));
+        // one app being installed says nothing about the other.
+        assert(robloxInstallerDoesFirstInstall(base.string(), LaunchTarget::Player));
+        fs::remove_all(base);
+    }
+
     {
         const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_prune";
         fs::remove_all(base);
@@ -117,8 +131,6 @@ int main() {
         assert(fs::exists(versions / "version-studio"));        // the other app is never touched
         assert(fs::exists(versions / "version-studio.zip"));
 
-        // An update that installed nothing must not delete anything: the active version is then
-        // one the user chose on purpose.
         makeVersion("version-second", "RobloxPlayerBeta.exe");
         removeSupersededVersions(base.string(), LaunchTarget::Player, "");
         assert(fs::exists(versions / "version-keep"));
@@ -128,72 +140,28 @@ int main() {
     }
 
 
-    // The auto-update may tidy away a build it installed itself. It may NOT tidy away
-    // one somebody picked on purpose -- that is how installing an earlier build to get
-    // away from a broken one would silently put the broken one back on the next launch.
     {
-        const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_chosen";
+        const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_collect";
         fs::remove_all(base);
         const fs::path versions = fs::path(robloxVersionsDir(base.string()));
         fs::create_directories(versions);
-
         auto makeVersion = [&](const char* hash) {
             fs::create_directories(versions / hash);
             FILE* f = fopen((versions / hash / "RobloxPlayerBeta.exe").string().c_str(), "w");
             assert(f);
             fclose(f);
         };
-        auto seed = [&](const char* active, std::vector<InstalledVersion> installed) {
-            VersionsManifest m;
-            m.player.activeHash = active;
-            m.player.installed = std::move(installed);
-            saveVersionsManifest(base.string(), m);
-        };
 
         makeVersion("version-latest");
-        makeVersion("version-next");
         makeVersion("version-stale");
-        seed("version-latest", {
-            {"version-latest", "live", "", "", "latest"},
-            {"version-next", "zbeta", "", "", "next"},
-            {"version-stale", "live", "", "", "auto"},
-        });
 
         removeSupersededVersions(base.string(), LaunchTarget::Player, "version-latest");
 
-        assert(fs::exists(versions / "version-latest"));  // just installed, and active
-        assert(fs::exists(versions / "version-next"));    // chosen on purpose -- not the updater's to remove
-        assert(!fs::exists(versions / "version-stale")); // ordinary superseded build, still collected
+        assert(fs::exists(versions / "version-latest"));
+        assert(!fs::exists(versions / "version-stale"));
         fs::remove_all(base);
     }
 
-    // The rule is "the latest build, the pending build, or the one currently active" --
-    // and nothing wider. An earlier build installed on purpose and then switched away
-    // from is an ordinary superseded build again, or a fortnight of debugging leaves
-    // several gigabytes nothing will ever collect.
-    {
-        const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_narrow";
-        fs::remove_all(base);
-        const fs::path versions = fs::path(robloxVersionsDir(base.string()));
-        fs::create_directories(versions);
-        for (const char* hash : {"version-latest", "version-oldpick"}) {
-            fs::create_directories(versions / hash);
-            FILE* f = fopen((versions / hash / "RobloxPlayerBeta.exe").string().c_str(), "w");
-            assert(f);
-            fclose(f);
-        }
-        VersionsManifest m;
-        m.player.activeHash = "version-latest";
-        m.player.installed = {{"version-latest", "live", "", "", "latest"},
-                              {"version-oldpick", "live", "", "", "previous"}};
-        saveVersionsManifest(base.string(), m);
-
-        removeSupersededVersions(base.string(), LaunchTarget::Player, "version-latest");
-        assert(!fs::exists(versions / "version-oldpick"));
-        fs::remove_all(base);
-    }
-
-    // The build that is active is kept even when the updater just installed another.
     {
         const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_keepactive";
         fs::remove_all(base);
@@ -205,54 +173,47 @@ int main() {
             assert(f);
             fclose(f);
         }
-        VersionsManifest m;
-        m.player.activeHash = "version-active";
-        m.player.installed = {{"version-latest", "live", "", "", "latest"},
-                              {"version-active", "live", "", "", "previous"}};
-        saveVersionsManifest(base.string(), m);
+        fs::create_directories(base / "runtime" / "pfx");
+        {
+            std::ofstream reg(base / "runtime" / "pfx" / "user.reg");
+            reg << "WINE REGISTRY Version 2\n\n"
+                << "[Software\\\\ROBLOX Corporation\\\\Environments\\\\roblox-player] 1794745963\n"
+                << "\"version\"=\"version-active\"\n";
+        }
 
         removeSupersededVersions(base.string(), LaunchTarget::Player, "version-latest");
         assert(fs::exists(versions / "version-active"));
         fs::remove_all(base);
     }
 
-    // activateNewlyUpdatedVersion(): the pin follows the update only when the update
-    // is what put the active build there. Without this half, protecting the active
-    // build from deletion protects nothing -- it stops being active on this launch and
-    // is an ordinary superseded build by the next one.
     {
-        const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_pin";
+        const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_noop";
         fs::remove_all(base);
         const fs::path versions = fs::path(robloxVersionsDir(base.string()));
-        fs::create_directories(versions);
-        auto makeVersion = [&](const char* hash) {
-            fs::create_directories(versions / hash);
-            FILE* f = fopen((versions / hash / "RobloxPlayerBeta.exe").string().c_str(), "w");
-            assert(f);
-            fclose(f);
-        };
+        fs::create_directories(versions / "version-only");
+        FILE* f = fopen((versions / "version-only" / "RobloxPlayerBeta.exe").string().c_str(), "w");
+        assert(f);
+        fclose(f);
 
-        // Chosen on purpose: the newly installed build does not take the pin.
-        makeVersion("version-chosen");
-        VersionsManifest m;
-        m.player.activeHash = "version-chosen";
-        m.player.installed = {{"version-chosen", "live", "", "", "previous"}};
-        saveVersionsManifest(base.string(), m);
-        const std::vector<std::string> before = scanPrefixVersions(base.string(), LaunchTarget::Player);
-        makeVersion("version-fresh");
-        activateNewlyUpdatedVersion(base.string(), LaunchTarget::Player, before);
-        assert(loadInstalledVersions(base.string()).player.activeHash == "version-chosen");
+        removeSupersededVersions(base.string(), LaunchTarget::Player, "");
+        assert(fs::exists(versions / "version-only"));
+        fs::remove_all(base);
+    }
 
-        // The updater's own build: the pin follows, exactly as it does today.
-        VersionsManifest auto_m;
-        auto_m.player.activeHash = "version-chosen";
-        auto_m.player.installed = {{"version-chosen", "live", "", "", "auto"},
-                                   {"version-fresh", "live", "", "", "auto"}};
-        saveVersionsManifest(base.string(), auto_m);
-        makeVersion("version-newer");
-        const std::vector<std::string> before2 = {"version-chosen", "version-fresh"};
-        activateNewlyUpdatedVersion(base.string(), LaunchTarget::Player, before2);
-        assert(loadInstalledVersions(base.string()).player.activeHash == "version-newer");
+
+    {
+        const fs::path base = fs::temp_directory_path() / "tuxblox_test_autoupdate_macplayer";
+        fs::remove_all(base);
+        const fs::path versions = fs::path(robloxVersionsDir(base.string()));
+        fs::create_directories(versions / "version-leftover");
+        FILE* f = fopen((versions / "version-leftover" / "RobloxPlayerBeta.exe").string().c_str(), "w");
+        assert(f);
+        fclose(f);
+
+        Settings settings;
+        settings.autoUpdateRoblox = true;
+        runRobloxUpdateCheck(base.string(), LaunchTarget::Player, settings);
+        assert(fs::exists(versions / "version-leftover"));
         fs::remove_all(base);
     }
 

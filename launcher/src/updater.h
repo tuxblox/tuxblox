@@ -34,9 +34,6 @@ enum class UpdatePhase {
     // update itself, it delegates that entirely to TuxBloxInstaller (which
     // shows its own "Upgrading Proton"/"Upgrading TuxBlox" progress).
     PreparingUpdater,
-    // Fetching the layer itself, which only a Flatpak does: it ships no installer to hand off to,
-    // and the layer is the one component that cannot live in a read-only /app.
-    FetchingCompat,
     UpToDate,
     Error
 };
@@ -97,23 +94,25 @@ struct EnsureInstallerResult {
     std::string errorMessage;   // valid iff !ok
 };
 
-// Puts the layer at <dir>/compat, downloading and unpacking it when what is there is not already
-// the release's own copy. Only a Flatpak calls this: every other install has an installer to hand
-// the whole job to, and only a Flatpak has a /app it cannot write the layer into.
+// Replaces the running AppImage's own file with the one `release` publishes, verified against the
+// sha256 the release names. A rename rather than a write in place: the running process has the
+// squashfs mounted from that inode, so overwriting its bytes would corrupt the live mount.
 //
-// Returns false with errorMessage set on anything that leaves no usable layer. A cancelled download
-// returns false with an empty message, the same shape ensureInstallerBinary() uses.
-struct EnsureCompatResult {
+// unwritable is set, with ok false and no message, when there is nothing this can do rather than
+// anything going wrong: no $APPIMAGE to replace, or a directory the user cannot write. The caller
+// shows the same "an update is available" notice a Flatpak shows. An empty message with both false
+// means cancelled, the shape ensureInstallerBinary() uses.
+struct ReplaceAppImageResult {
     bool ok = false;
-    std::string errorMessage;  // empty and !ok means cancelled
+    bool unwritable = false;
+    std::string errorMessage;
 };
-EnsureCompatResult ensureCompatInstalled(const ReleaseFile& release, const std::string& baseUrl,
-                                          const std::string& dir,
-                                          const std::atomic<bool>* cancel,
-                                          const UpdateProgressFn& onProgress);
+ReplaceAppImageResult replaceRunningAppImage(const ReleaseFile& release, const std::string& baseUrl,
+                                              const std::atomic<bool>* cancel,
+                                              const UpdateProgressFn& onProgress);
 
 // Whether the parts a Flatpak carries inside its read-only /app are older than the ones `release`
-// names, which is the one update TuxBlox cannot apply itself and has to ask flatpak for.
+// names, which is the one update a Flatpak cannot apply itself and has to ask flatpak for.
 //
 // Judged on each part's OWN version, never on the release: a Flatpak bundle is an OSTree delta and
 // cannot be stamped, so the release it reports is whatever it was compiled with and would differ
@@ -123,13 +122,6 @@ EnsureCompatResult ensureCompatInstalled(const ReleaseFile& release, const std::
 // run `flatpak update` would send them after something that does not exist. A part that cannot be
 // asked its version is no evidence either way and is passed over.
 bool flatpakBundleBehind(const ReleaseFile& release, const std::string& installDir);
-
-// A behind bundle pairs with its own release's layer, never the channel's newer one.
-std::string flatpakLayerRelease(bool bundleBehind, const std::string& ownRelease,
-                                 const std::string& channelRelease);
-
-// True only if the release that answered is the one asked for, so no other layer is installed by accident.
-bool flatpakLayerResolved(const ReleaseFile& answered, const std::string& wanted);
 
 // Ensures a verified copy of the installer binary is present at <dir>/TuxBloxInstaller, fetching a
 // fresh one first if it's missing or its checksum no longer matches the one `release` names. Shared

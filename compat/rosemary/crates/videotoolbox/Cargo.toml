@@ -1,0 +1,16 @@
+[package]
+name = "videotoolbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+exports.workspace = true
+avcodec.workspace = true
+corefoundation.workspace = true
+coremedia.workspace = true
+objc.workspace = true
+corevideo.workspace = true
+
+[lints]
+workspace = true

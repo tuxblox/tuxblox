@@ -1951,6 +1951,58 @@ static void test_compute_screen_bounds(void)
     FreeLibrary(mod);
 }
 
+static void test_screen_to_root_bounds(void)
+{
+    HMODULE mod;
+    void (WINAPI *pToRoot)(const RECT *, const POINT *, RECT *);
+    RECT screen = { 110, 70, 310, 270 };
+    POINT origin;
+    RECT out;
+
+    mod = LoadLibraryA("webview2loader.dll");
+    ok(mod != NULL, "LoadLibraryA failed\n");
+    if (!mod) return;
+
+    pToRoot = (void *)GetProcAddress(mod, "__wine_test_webview2loader_screen_to_root_bounds");
+    ok(pToRoot != NULL, "missing __wine_test_webview2loader_screen_to_root_bounds export\n");
+    if (pToRoot)
+    {
+        origin.x = 0;
+        origin.y = 0;
+        ZeroMemory(&out, sizeof(out));
+        pToRoot(&screen, &origin, &out);
+        ok(out.left == 110 && out.top == 70 && out.right == 310 && out.bottom == 270,
+           "one monitor, or the primary one already top left, must not move the rect: got {%ld,%ld,%ld,%ld}\n",
+           out.left, out.top, out.right, out.bottom);
+
+        origin.x = -1920;
+        origin.y = 0;
+        ZeroMemory(&out, sizeof(out));
+        pToRoot(&screen, &origin, &out);
+        ok(out.left == 2030 && out.top == 70 && out.right == 2230 && out.bottom == 270,
+           "a 1920 wide monitor left of the primary one shifts the rect right: expected {2030,70,2230,270}, "
+           "got {%ld,%ld,%ld,%ld}\n", out.left, out.top, out.right, out.bottom);
+
+        origin.x = 0;
+        origin.y = -1080;
+        ZeroMemory(&out, sizeof(out));
+        pToRoot(&screen, &origin, &out);
+        ok(out.left == 110 && out.top == 1150 && out.right == 310 && out.bottom == 1350,
+           "a monitor above the primary one shifts the rect down: expected {110,1150,310,1350}, "
+           "got {%ld,%ld,%ld,%ld}\n", out.left, out.top, out.right, out.bottom);
+
+        origin.x = -1920;
+        origin.y = -1080;
+        ZeroMemory(&out, sizeof(out));
+        pToRoot(&screen, &origin, &out);
+        ok(out.right - out.left == 200 && out.bottom - out.top == 200,
+           "the rect keeps its size whatever the origin: expected 200x200, got %ldx%ld\n",
+           out.right - out.left, out.bottom - out.top);
+    }
+
+    FreeLibrary(mod);
+}
+
 /* Plan 3 Task 4, layer 3 (integration): put_Bounds/put_IsVisible must
  * really reach the native window now, verified via Task 3's test-support
  * geometry getter. Uses a real parent HWND to exercise the actual geometry
@@ -2080,6 +2132,7 @@ START_TEST(webview2loader)
     test_suspend_thread_after_webview();
     test_sync_window_geometry();
     test_compute_screen_bounds();
+    test_screen_to_root_bounds();
     test_put_bounds_syncs_native_window();
     test_runtime_version_is_shared();
 }

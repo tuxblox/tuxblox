@@ -78,6 +78,7 @@ typedef struct tagWND
     int                clip_clients;  /* Has client surfaces that needs to be clipped out */
     int                cbWndExtra;    /* class cbWndExtra at window creation */
     DWORD_PTR          userdata;      /* User private data */
+    UINT               corner_radius; /* rounded corner radius, 0 for a square window */
     DWORD              wExtra[1];     /* Window extra bytes */
 } WND;
 

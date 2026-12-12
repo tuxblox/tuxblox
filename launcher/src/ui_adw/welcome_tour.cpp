@@ -18,6 +18,7 @@
 #include "adw_look.h"
 #include "app.h"
 #include "i18n.h"
+#include "packaged_form.h"
 #include "version.h"
 #include "open_url.h"
 #include "tuxblox_logo_png.h"
@@ -28,7 +29,7 @@
 #include <string>
 #include <vector>
 
-// Third Parties
+// third Parties
 #include <adwaita.h>
 
 namespace tuxblox {
@@ -41,8 +42,6 @@ struct ThemeChoice {
     const char *pSwatchClass;
 };
 
-// Same four the Settings page offers, in the same order. System has no colours of its own: it
-// previews whichever of dark or light the desktop is actually asking for.
 const ThemeChoice Themes[] = {
     {"system", "System", nullptr},
     {"dark", "Dark", "theme-swatch-dark"},
@@ -61,30 +60,23 @@ struct SwitchChoice {
     bool Settings::*pField;
 };
 
-// Titles and descriptions are the Settings page's own, so the two screens cannot disagree.
 const SwitchChoice Switches[] = {
-    {"Automatic updates", "Install TuxBlox updates without asking.", &Settings::autoUpdate},
-    {"Always send crash reports",
-     "Send the session log and your versions when Roblox crashes. See tuxblox.net/privacy",
+    {"Always send crash reports", "Send the session log and your versions when Roblox crashes",
      &Settings::sendCrashReports},
-    {"Enable Discord Rich Presence", "", &Settings::discordRpc},
-    {"Notify server location",
-     "Sends a notification about the server's location whenever you join a game server or a Team Create server",
+    {"Discord Rich Presence", "Show what you're playing or editing on your Discord profile",
+     &Settings::discordRpc},
+    {"Notify server location", "Show the region of each server you join",
      &Settings::serverRegionNotify},
 };
 
 struct Tour {
     App *pApp = nullptr;
     GtkWindow *pWindow = nullptr;
-    // Set when Get started closes the window, so the close handler can tell it from somebody shutting it.
     bool finished = false;
     AdwCarousel *pCarousel = nullptr;
     GtkWidget *pBack = nullptr;
     GtkWidget *pSkip = nullptr;
     GtkButton *pNext = nullptr;
-    GtkLabel *pRuntimeStatus = nullptr;
-    GtkButton *pRuntimeButton = nullptr;
-    GtkWidget *pRuntimeBar = nullptr;
     GtkLabel *pStudioMeta = nullptr;
     GtkButton *pStudioButton = nullptr;
     GtkWidget *pStudioBar = nullptr;
@@ -128,7 +120,6 @@ GtkWidget *tourLogo(int size) {
         pImage = gtk_image_new_from_paintable(pLogo);
         g_object_unref(pLogo);
     } else {
-        // A machine that cannot decode the logo gets the desktop's copy rather than a hole.
         pImage = gtk_image_new_from_icon_name("tuxblox");
     }
     gtk_image_set_pixel_size(GTK_IMAGE(pImage), size);
@@ -144,7 +135,6 @@ GtkWidget *pageBox() {
     return pBox;
 }
 
-// The tour fills the window now, so each page is held to a readable width and centred in it.
 GtkWidget *clampedPage(GtkWidget *pBox) {
     gtk_widget_set_valign(pBox, GTK_ALIGN_CENTER);
     GtkWidget *pClamp = adw_clamp_new();
@@ -179,7 +169,6 @@ void onLinkPressed(GtkButton *pButton, gpointer) {
 
 gboolean onPolicyLink(GtkLabel *, const char *pUri, gpointer) {
     openUrl(pUri);
-    // Handled here, so GTK does not also hand it to its own default opener.
     return TRUE;
 }
 
@@ -188,64 +177,6 @@ void onDownloadStudio(GtkButton *, gpointer data) {
     pTour->pApp->requestInstallVersion(LaunchTarget::Studio, VersionSelectMode::Latest, "live", "");
 }
 
-void onRuntimeInstall(GtkButton *, gpointer data) {
-    static_cast<Tour *>(data)->pApp->requestRuntimeInstall();
-}
-
-// A Flatpak carries no compatibility layer: it is fetched on first run, and nothing can launch
-// until it is there, so the tour will not move past this page until it succeeds.
-void appendRuntimeCard(Tour &tour, GtkWidget *pBox) {
-    GtkWidget *pCaption = caption(i18n::tr("Runtime"));
-    gtk_widget_set_margin_top(pCaption, 22);
-    gtk_widget_set_margin_bottom(pCaption, 9);
-    gtk_box_append(GTK_BOX(pBox), pCaption);
-
-    GtkWidget *pName = gtk_label_new(i18n::tr("TuxBlox runtime"));
-    gtk_label_set_xalign(GTK_LABEL(pName), 0.0f);
-
-    GtkWidget *pStatus = bodyLabel("", "caption");
-    gtk_widget_add_css_class(pStatus, "dim-label");
-    tour.pRuntimeStatus = GTK_LABEL(pStatus);
-
-    tour.pRuntimeBar = gtk_progress_bar_new();
-    gtk_widget_set_margin_top(tour.pRuntimeBar, 6);
-    gtk_widget_set_visible(tour.pRuntimeBar, FALSE);
-
-    GtkWidget *pText = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
-    gtk_widget_set_hexpand(pText, TRUE);
-    gtk_box_append(GTK_BOX(pText), pName);
-    gtk_box_append(GTK_BOX(pText), pStatus);
-    gtk_box_append(GTK_BOX(pText), tour.pRuntimeBar);
-
-    GtkWidget *pInstall = gtk_button_new_with_label(i18n::tr("Install"));
-    gtk_widget_add_css_class(pInstall, "suggested-action");
-    gtk_widget_set_valign(pInstall, GTK_ALIGN_CENTER);
-    tour.pRuntimeButton = GTK_BUTTON(pInstall);
-    g_signal_connect(pInstall, "clicked", G_CALLBACK(onRuntimeInstall), &tour);
-
-    GtkWidget *pRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
-    gtk_widget_set_margin_start(pRow, 14);
-    gtk_widget_set_margin_end(pRow, 14);
-    gtk_widget_set_margin_top(pRow, 12);
-    gtk_widget_set_margin_bottom(pRow, 12);
-    gtk_box_append(GTK_BOX(pRow), pText);
-    gtk_box_append(GTK_BOX(pRow), pInstall);
-
-    GtkWidget *pCard = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(pCard, "card");
-    gtk_box_append(GTK_BOX(pCard), pRow);
-    gtk_box_append(GTK_BOX(pBox), pCard);
-
-    GtkWidget *pHelp = bodyLabel(
-        i18n::tr("TuxBlox needs its compatibility layer before it can start Roblox. It is "
-                 "downloaded once and kept up to date for you."), "caption");
-    gtk_widget_add_css_class(pHelp, "dim-label");
-    gtk_widget_set_margin_top(pHelp, 10);
-    gtk_box_append(GTK_BOX(pBox), pHelp);
-}
-
-// Page 1: who TuxBlox is, the runtime a Flatpak still needs, the launcher's colours, and an offer
-// to fetch Studio.
 GtkWidget *buildWelcomePage(Tour &tour) {
     GtkWidget *pBox = pageBox();
 
@@ -305,7 +236,6 @@ GtkWidget *buildWelcomePage(Tour &tour) {
     }
     gtk_box_append(GTK_BOX(pBox), pTiles);
 
-    if constexpr (kFlatpakBuild) appendRuntimeCard(tour, pBox);
 
     GtkWidget *pStudioCaption = caption("Roblox Studio");
     gtk_widget_set_margin_top(pStudioCaption, 22);
@@ -354,22 +284,25 @@ GtkWidget *buildWelcomePage(Tour &tour) {
     return pBox;
 }
 
-// Page 2: the four settings that send something outside this machine.
 GtkWidget *buildOptionalPage(Tour &tour) {
     GtkWidget *pBox = pageBox();
 
-    GtkWidget *pHeading = gtk_label_new("Optional extras");
+    GtkWidget *pHeading = gtk_label_new(i18n::tr("Privacy"));
     gtk_label_set_xalign(GTK_LABEL(pHeading), 0.0f);
     gtk_widget_add_css_class(pHeading, "title-2");
     gtk_box_append(GTK_BOX(pBox), pHeading);
 
-    // Not "all four are off": every existing install sees this tour once, and theirs may already be on.
-    GtkWidget *pBody = bodyLabel("Each of these sends something off your machine. None is required.", "dim-label");
+    const Settings settings = tour.pApp->snapshot().settings;
+    bool anyOn = false;
+    for (const SwitchChoice &choice : Switches) anyOn = anyOn || settings.*choice.pField;
+
+    GtkWidget *pBody = bodyLabel(anyOn ? i18n::tr("None of these is required.")
+                                       : i18n::tr("Everything here starts off."),
+                                 "dim-label");
     gtk_widget_set_margin_top(pBody, 4);
     gtk_widget_set_margin_bottom(pBody, 12);
     gtk_box_append(GTK_BOX(pBox), pBody);
 
-    const Settings settings = tour.pApp->snapshot().settings;
     GtkWidget *pList = gtk_list_box_new();
     gtk_list_box_set_selection_mode(GTK_LIST_BOX(pList), GTK_SELECTION_NONE);
     gtk_widget_add_css_class(pList, "boxed-list");
@@ -385,9 +318,11 @@ GtkWidget *buildOptionalPage(Tour &tour) {
     }
     gtk_box_append(GTK_BOX(pBox), pList);
 
-    GtkWidget *pPolicy = gtk_label_new(
-        "TuxBlox's <a href=\"https://tuxblox.net/privacy\">Privacy Policy</a> and "
-        "<a href=\"https://tuxblox.net/terms\">Terms of Use</a> apply to these features.");
+    const std::string policy =
+        i18n::trf("You can change these later in {0}.", {i18n::tr("Settings")}) +
+        " <a href=\"https://tuxblox.net/privacy\">" + i18n::tr("Privacy Policy") + "</a> \xC2\xB7 " +
+        "<a href=\"https://tuxblox.net/terms\">" + i18n::tr("Terms of Use") + "</a>";
+    GtkWidget *pPolicy = gtk_label_new(policy.c_str());
     gtk_label_set_use_markup(GTK_LABEL(pPolicy), TRUE);
     gtk_label_set_xalign(GTK_LABEL(pPolicy), 0.0f);
     gtk_label_set_wrap(GTK_LABEL(pPolicy), TRUE);
@@ -399,7 +334,7 @@ GtkWidget *buildOptionalPage(Tour &tour) {
     return pBox;
 }
 
-// Page 3: the same links the About page carries.
+// page 3: the same links the About page carries.
 GtkWidget *buildFinishPage(Tour &) {
     GtkWidget *pBox = pageBox();
 
@@ -446,39 +381,11 @@ void scrollTo(Tour &tour, int index) {
     if (pPage != nullptr) adw_carousel_scroll_to(tour.pCarousel, pPage, TRUE);
 }
 
-// Keeps the runtime card honest about what is happening, and is what re-enables Next once the
-// layer is there. Called from the tour's own tick, so it follows the fetch without a signal.
-void applyRuntime(Tour &tour) {
-    if (tour.pRuntimeStatus == nullptr) return;
-    const AppSnapshot snap = tour.pApp->snapshot();
-    const bool fetching = snap.update.phase == UpdatePhase::FetchingCompat;
-    gtk_widget_set_visible(tour.pRuntimeBar, fetching);
-    if (fetching) {
-        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(tour.pRuntimeBar), snap.update.fraction);
-    }
-    // Hidden, not just greyed: there is nothing to click while the fetch is running.
-    gtk_widget_set_visible(GTK_WIDGET(tour.pRuntimeButton), !fetching);
-    if (fetching) {
-        setLabelText(tour.pRuntimeStatus, i18n::tr("Downloading…"));
-    } else if (snap.runtimeMissing) {
-        setLabelText(tour.pRuntimeStatus, snap.update.errorMessage.empty()
-                                              ? i18n::tr("Not installed yet")
-                                              : snap.update.errorMessage);
-        setButtonLabel(tour.pRuntimeButton, "Try again");
-    } else {
-        setLabelText(tour.pRuntimeStatus, i18n::tr("Installed"));
-        gtk_widget_set_visible(GTK_WIDGET(tour.pRuntimeButton), FALSE);
-    }
-}
-
 void applyFooter(Tour &tour) {
     const int at = currentPage(tour);
     const bool last = at >= tourSkipTarget();
     gtk_widget_set_visible(tour.pBack, at > 0);
-    // Skip would otherwise walk straight past the one page that has to be finished.
-    const bool mayAdvance = tourMayAdvance(tourPageAt(at), tour.pApp->snapshot().runtimeMissing);
-    gtk_widget_set_visible(tour.pSkip, !last && mayAdvance);
-    gtk_widget_set_sensitive(GTK_WIDGET(tour.pNext), mayAdvance);
+    gtk_widget_set_visible(tour.pSkip, !last);
     setButtonLabel(tour.pNext, last ? "Get started" : "Next");
 }
 
@@ -496,7 +403,6 @@ void onSkip(GtkButton *, gpointer data) {
     scrollTo(*pTour, tourSkipTarget());
 }
 
-// One cleanup path, however the window goes: Get started, the close button, or the desktop.
 void onTourDestroyed(GtkWidget *, gpointer data) {
     auto *pTour = static_cast<Tour *>(data);
     if (pTour->tickId != 0) {
@@ -519,12 +425,9 @@ void onNext(GtkButton *, gpointer data) {
     scrollTo(*pTour, currentPage(*pTour) + 1);
 }
 
-// The Studio row is the one part that moves on its own, so it is polled while the tour is open.
 gboolean onTourTick(gpointer data) {
     auto *pTour = static_cast<Tour *>(data);
     const AppSnapshot snap = pTour->pApp->snapshot();
-    // The runtime card and the footer follow the fetch, which nothing else signals.
-    applyRuntime(*pTour);
     applyFooter(*pTour);
     const bool installed = !snap.versions.studio.activeHash.empty();
     const bool busy = snap.versionInstall.target == LaunchTarget::Studio &&
@@ -567,7 +470,6 @@ void presentWelcomeTour(App &app, GtkApplication *pGtkApp, std::function<void(bo
 
     GtkWidget *pCarousel = adw_carousel_new();
     pTour->pCarousel = ADW_CAROUSEL(pCarousel);
-    // Off, or a scroll over the switch list would change the page under the pointer.
     adw_carousel_set_allow_scroll_wheel(pTour->pCarousel, FALSE);
     adw_carousel_append(pTour->pCarousel, clampedPage(buildWelcomePage(*pTour)));
     adw_carousel_append(pTour->pCarousel, clampedPage(buildOptionalPage(*pTour)));
@@ -598,7 +500,6 @@ void presentWelcomeTour(App &app, GtkApplication *pGtkApp, std::function<void(bo
     gtk_box_append(GTK_BOX(pFooterBar), pTour->pBack);
     gtk_box_append(GTK_BOX(pFooterBar), pNext);
 
-    // Held to the same width as the pages, so the buttons line up with the content above them.
     GtkWidget *pFooterClamp = adw_clamp_new();
     adw_clamp_set_maximum_size(ADW_CLAMP(pFooterClamp), 560);
     adw_clamp_set_child(ADW_CLAMP(pFooterClamp), pFooterBar);
@@ -611,7 +512,6 @@ void presentWelcomeTour(App &app, GtkApplication *pGtkApp, std::function<void(bo
     gtk_box_append(GTK_BOX(pOuter), pCarousel);
     gtk_box_append(GTK_BOX(pOuter), pFooterClamp);
 
-    // Bare: no title, and only a close button, so nothing competes with the tour itself.
     GtkWidget *pHeader = adw_header_bar_new();
     adw_header_bar_set_show_title(ADW_HEADER_BAR(pHeader), FALSE);
     adw_header_bar_set_decoration_layout(ADW_HEADER_BAR(pHeader), ":close");
@@ -623,8 +523,6 @@ void presentWelcomeTour(App &app, GtkApplication *pGtkApp, std::function<void(bo
     GtkWidget *pTourWindow = adw_application_window_new(pGtkApp);
     pTour->pWindow = GTK_WINDOW(pTourWindow);
     gtk_window_set_title(pTour->pWindow, "Welcome to TuxBlox");
-    // Fixed width, and a height that follows the tallest page: no dead space, and no clipping on a
-    // system whose text is larger than this one's.
     gtk_window_set_default_size(pTour->pWindow, 620, -1);
     gtk_window_set_resizable(pTour->pWindow, FALSE);
     adw_application_window_set_content(ADW_APPLICATION_WINDOW(pTourWindow), pView);
@@ -634,6 +532,7 @@ void presentWelcomeTour(App &app, GtkApplication *pGtkApp, std::function<void(bo
     onTourTick(pTour);
     pTour->tickId = g_timeout_add(250, onTourTick, pTour);
 
+    usePointerCursorOnControls(GTK_WIDGET(pTour->pWindow));
     gtk_window_present(pTour->pWindow);
     gtk_widget_grab_focus(pNext);
 }

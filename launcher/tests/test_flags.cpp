@@ -20,6 +20,7 @@
 #include "release_file.h"
 #include "launch_paths.h"
 #include <cassert>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -41,8 +42,17 @@ std::string rootWith(const char* name, const char* contents) {
 
 } // namespace
 
-int main() {
+int main(int argc, char**) {
     using namespace tuxblox;
+
+    if (argc > 1) {
+        setenv("TUXBLOX_PACKAGED_CHANNEL", "stable", 1);
+        Settings settings;
+        settings.channel = "canary";
+        assert(flagChannelFor(settings, true, "") == "canary");
+        return 0;
+    }
+    setenv("TUXBLOX_PACKAGED_FORM", "flatpak", 1);
 
     // The release is deliberately absent: one set per channel and architecture.
     {
@@ -237,6 +247,22 @@ int main() {
 
         // A binary carrying no channel was never published, and is not an answer.
         assert(flagChannelFor(settings, false, "") == "experimental");
+    }
+
+    // A Flatpak's baked channel wins, and an empty or unset one falls through to the setting.
+    {
+        Settings settings;
+        settings.channel = "canary";
+
+        setenv("TUXBLOX_PACKAGED_CHANNEL", "stable", 1);
+        assert(flagChannelFor(settings, true, "") == "stable");
+
+        setenv("TUXBLOX_PACKAGED_CHANNEL", "", 1);
+        assert(flagChannelFor(settings, true, "") == "canary");
+
+        unsetenv("TUXBLOX_PACKAGED_CHANNEL");
+        assert(flagChannelFor(settings, true, "") == "canary");
+        assert(!flagChannelFor(settings, false, "").empty());
     }
 
     // What the launcher hands the layer. The layer has no settings and no release file

@@ -20,6 +20,7 @@ set -euo pipefail
 
 BinaryPath="${1:-build/TuxBloxLauncher}"
 StackPath="${2:-}"
+ModulePath="${3:-build/libtuxbloxui.so}"
 Image="${TUXBLOX_SMOKE_IMAGE:-debian:11}"
 
 if [[ ! -f "$BinaryPath" ]]; then
@@ -27,12 +28,13 @@ if [[ ! -f "$BinaryPath" ]]; then
     exit 1
 fi
 if [[ -z "$StackPath" || ! -f "$StackPath" ]]; then
-    printf 'usage: %s <launcher> <ui-stack.tar.zst>\n' "$0" >&2
+    printf 'usage: %s <launcher> <ui-stack.tar.zst> <libtuxbloxui.so>\n' "$0" >&2
     exit 2
 fi
 
 BinaryPath="$(realpath "$BinaryPath")"
 StackPath="$(realpath "$StackPath")"
+ModulePath="$(realpath "$ModulePath")"
 
 read -r -d '' InnerScript <<'INNER' || true
 set -eu
@@ -69,17 +71,39 @@ install -d -o tester "$root"
 install -o tester -m 0755 /TuxBloxLauncher "$root/TuxBloxLauncher"
 install -d -o tester "$root/libtuxblox"
 tar --zstd -xf /ui-stack.tar.zst -C "$root/libtuxblox"
+install -m 0755 /libtuxbloxui.so "$root/libtuxblox/lib/x86_64-linux-gnu/libtuxbloxui.so"
 chown -R tester "$root/libtuxblox"
 run() { runuser -u tester -- env HOME="$home" "$@"; }
 
-# Case A: without its libraries the launcher must fail to load, and say why.
+# Case A: nothing but the platform is a link-time dependency, so it must still run and say what is wrong.
+deps="$(LD_TRACE_LOADED_OBJECTS=1 "$root/TuxBloxLauncher" 2>/dev/null)"
+test -n "$deps" || fail 'the loader listed no dependencies, so this check proves nothing'
+for forbidden in libgtk-4 libadwaita-1 libglib-2.0 libgobject-2.0 libgdk_pixbuf-2.0 libgraphene-1.0 libgio-2.0 libX11; do
+    if printf '%s' "$deps" | grep -q "$forbidden"; then
+        fail "the launcher links $forbidden, so it cannot start without the interface stack"
+    fi
+done
+printf 'OK: the launcher links nothing from the interface stack\n'
+
 mv "$root/libtuxblox" "$root/libtuxblox.gone"
+chmod 555 "$root"
 status=0
-run "$root/TuxBloxLauncher" --version >/tmp/missing.txt 2>&1 || status=$?
+run env HOME=/nonexistent "$root/TuxBloxLauncher" --version >/tmp/missing.txt 2>&1 || status=$?
+run env HOME=/nonexistent "$root/TuxBloxLauncher" --message-box title message >/tmp/noui.txt 2>&1 || true
+chmod 755 "$root"
 mv "$root/libtuxblox.gone" "$root/libtuxblox"
-test "$status" -ne 0 || fail 'it ran without its interface libraries'
-grep -q 'error while loading shared libraries' /tmp/missing.txt || { cat /tmp/missing.txt; fail 'the failure does not name the loader'; }
-printf 'OK: a missing libtuxblox folder fails to load (exit %s)\n' "$status"
+test "$status" -eq 0 || { cat /tmp/missing.txt; fail 'it did not run without its interface libraries'; }
+printf 'OK: it still runs with no libtuxblox folder at all\n'
+grep -q 'interface is unavailable' /tmp/noui.txt || { cat /tmp/noui.txt; fail 'a missing interface is not reported'; }
+printf 'OK: a missing interface is reported rather than crashing\n'
+
+# Case A2: with nowhere to look but its own payload, the launcher places the interface libraries itself.
+mv "$root/libtuxblox" "$root/libtuxblox.gone"
+run "$root/TuxBloxLauncher" --version >/dev/null 2>&1
+test -f "$root/libtuxblox/lib/x86_64-linux-gnu/libtuxbloxui.so" || fail 'the launcher did not place its interface libraries'
+rm -rf "$root/libtuxblox"
+mv "$root/libtuxblox.gone" "$root/libtuxblox"
+printf 'OK: a launcher with no libtuxblox folder places its own\n'
 
 # Case B: with them, a bare numeric version and no channel, because one component build serves every
 # channel and which channel an install follows is the install's setting. Three fields or four: the
@@ -177,7 +201,8 @@ grep -qE '"TuxBlox( \(Internal\))?".*[0-9]+x[0-9]+\+' /tmp/rbxtree.txt || { cat 
 printf 'OK: the Roblox progress window is on the display (pid %s)\n' "$pid"
 pkill -u tester -f 'preview-rbxinstaller' || true
 
-ldd "$root/TuxBloxLauncher" | tee /tmp/deps.txt
+# The interface module is what links the stack now, so its resolution is the one that matters.
+ldd "$root/libtuxblox/lib/x86_64-linux-gnu/libtuxbloxui.so" | tee /tmp/deps.txt
 if grep -q 'not found' /tmp/deps.txt; then fail 'unresolved libraries'; fi
 
 # Every resolved library must sit in the stack or be a known host library: libcurl and libarchive and the X11 client libraries with what they pull in, and the C and C++ runtimes.
@@ -209,14 +234,14 @@ printf 'OK: no GLib-GIO criticals\n'
 # Fontconfig writes a cache of every directory it scanned, so a cache naming the bundled font proves the bundled configuration was found.
 fontFound=""
 for _ in $(seq 1 20); do
-    if grep -qa 'Adwaita Sans' "$home"/.cache/tuxblox/fontconfig/*.cache-* 2>/dev/null; then fontFound=1; break; fi
+    if grep -qa 'Inter' "$home"/.cache/tuxblox/fontconfig/*.cache-* 2>/dev/null; then fontFound=1; break; fi
     sleep 1
 done
 test -n "$fontFound" || fail 'fontconfig never scanned the bundled font'
-printf 'OK: Adwaita Sans is in the fontconfig cache\n'
+printf 'OK: Inter is in the fontconfig cache\n'
 
 pkill -u tester -f "^$root/TuxBloxLauncher" || true
 printf 'SMOKE OK\n'
 INNER
 
-podman run --rm --init -v "$BinaryPath:/TuxBloxLauncher:ro" -v "$StackPath:/ui-stack.tar.zst:ro" "$Image" bash -c "$InnerScript"
+podman run --rm --init -v "$BinaryPath:/TuxBloxLauncher:ro" -v "$StackPath:/ui-stack.tar.zst:ro" -v "$ModulePath:/libtuxbloxui.so:ro" "$Image" bash -c "$InnerScript"

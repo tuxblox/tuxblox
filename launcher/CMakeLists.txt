@@ -21,9 +21,6 @@ project(TuxBloxLauncher CXX)
 # see setupBaseUrl() for why an environment variable that redirects downloads must not exist there.
 option(TUXBLOX_TEST_SETUP_URL "Honour $TUXBLOX_SETUP_URL (testing only)" OFF)
 
-# Builds the Flatpak variant, which cannot update or uninstall itself from a read-only /app and leaves both to flatpak.
-option(TUXBLOX_FLATPAK "Build the Flatpak variant" OFF)
-
 # The Flatpak runtime already carries these
 option(TUXBLOX_SYSTEM_LIBS "Link the system curl, archive, zstd, zlib and openssl" OFF)
 option(TUXBLOX_SYSTEM_UI "Find GTK and libadwaita with pkg-config, shipping no stack" OFF)
@@ -46,6 +43,13 @@ endif()
 
 # Still needed by the interface stack's UiStack.cmake, which finds GTK and libadwaita through pkg-config.
 find_package(PkgConfig REQUIRED)
+# Prefer the mounted stack's gdk-pixbuf and glib: the build image's copy is older than the stack's
+# GTK and cannot resolve the symbols it was built against.
+if(TUXBLOX_UI_STACK_DEV)
+    set(ENV{PKG_CONFIG_PATH}
+        "${TUXBLOX_UI_STACK_DEV}/lib/pkgconfig:${TUXBLOX_UI_STACK_DEV}/lib/x86_64-linux-gnu/pkgconfig")
+endif()
+pkg_check_modules(GDK_PIXBUF REQUIRED IMPORTED_TARGET gdk-pixbuf-2.0)
 
 # TuxBlox's own code that uses those libraries, mounted read-only into the build container.
 if(NOT TUXBLOX_SHARED_CRYPTO)
@@ -129,19 +133,6 @@ else()
     set(TUXBLOX_LAUNCHER_VERSION "0.0.0-dev")
 endif()
 message(STATUS "TuxBlox launcher version: ${TUXBLOX_LAUNCHER_VERSION}")
-# A Flatpak build bakes the channel its branch publishes, since it has no setting to carry one.
-if(TUXBLOX_FLATPAK)
-    set(TUXBLOX_FLATPAK_BOOL "true")
-    if(NOT "$ENV{TUXBLOX_CHANNEL}" STREQUAL "")
-        set(TUXBLOX_BUILD_CHANNEL "$ENV{TUXBLOX_CHANNEL}")
-    else()
-        set(TUXBLOX_BUILD_CHANNEL "experimental")
-    endif()
-    message(STATUS "TuxBlox Flatpak variant, channel: ${TUXBLOX_BUILD_CHANNEL}")
-else()
-    set(TUXBLOX_FLATPAK_BOOL "false")
-    set(TUXBLOX_BUILD_CHANNEL "")
-endif()
 
 configure_file(${CMAKE_SOURCE_DIR}/cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
 
@@ -191,15 +182,17 @@ add_library(launcher_core STATIC
     src/manifest.cpp
     src/lnk_resolver.cpp
     src/launch_paths.cpp
+    src/mac_client.cpp
+    src/mac_signature.cpp
     src/process_launcher.cpp
     src/updater.cpp
     src/headless_launch.cpp
     src/desktop_integration.cpp
     src/desktop_notify.cpp
-    src/copyright_file.cpp
     src/license_file.cpp
     src/settings.cpp
     src/fastflag_file.cpp
+    src/engine_settings.cpp
     src/fastflag_import.cpp
     src/versions_manifest.cpp
     src/crash_report.cpp
@@ -207,6 +200,7 @@ add_library(launcher_core STATIC
     src/single_instance.cpp
     src/prefix_session.cpp
     src/app_scope.cpp
+    src/packaged_form.cpp
     src/system_info.cpp
     src/pe_version.cpp
     src/process_name.cpp
@@ -214,6 +208,9 @@ add_library(launcher_core STATIC
     src/roblox_log_capture.cpp
     src/roblox_deploy.cpp
     src/roblox_autoupdate.cpp
+    src/image_fetch.cpp
+    src/markdown.cpp
+    src/roblox_registry.cpp
     src/prefix_file_bridge.cpp
     src/wine_shortcut_export.cpp
     src/open_url.cpp
@@ -225,16 +222,19 @@ add_library(launcher_core STATIC
     ${TUXBLOX_UI_SRC}/adw_env.cpp
     ${TUXBLOX_UI_SRC}/svg_raster.cpp
     ${TUXBLOX_UI_SRC}/palette.cpp
+    ${TUXBLOX_UI_SRC}/ui_payload.cpp
     ${TUXBLOX_UI_SRC}/seasonal.cpp
     src/session_facts.cpp
     src/session_list.cpp
     src/session_log_match.cpp
     src/log_entry.cpp
     src/session_log_reader.cpp
+    src/session_history.cpp
+    src/client_cache.cpp
+    src/ui_module.cpp
+    src/atomic_dir.cpp
+    src/ui_stack.cpp
 )
-if(TUXBLOX_LIBADWAITA_COMMIT)
-    target_compile_definitions(launcher_core PRIVATE TUXBLOX_LIBADWAITA_COMMIT="${TUXBLOX_LIBADWAITA_COMMIT}")
-endif()
 
 include(${TUXBLOX_SHARED_CRYPTO}/EmbedCaBundle.cmake)
 
@@ -268,10 +268,21 @@ target_link_options(launcher_core PUBLIC -static-libstdc++ -static-libgcc)
 include(cmake/FetchLogo.cmake)
 include(cmake/FetchWindowIcon.cmake)
 
-include(cmake/FetchFont.cmake)
-include(cmake/EmbedThirdPartyLicenses.cmake)
 include(cmake/EmbedLicense.cmake)
 include(cmake/EmbedAssets.cmake)
+
+# Pinned rather than taken from the machine's trust store: the client bundle is checked against
+# this certificate and nothing else.
+set(APPLE_ROOT_CA_SRC "${CMAKE_CURRENT_SOURCE_DIR}/resources/apple-root-ca.cer")
+set(APPLE_ROOT_CA_HEADER "${CMAKE_BINARY_DIR}/generated/apple_root_ca.h")
+add_custom_command(
+    OUTPUT ${APPLE_ROOT_CA_HEADER}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${APPLE_ROOT_CA_SRC} -DOUTPUT=${APPLE_ROOT_CA_HEADER}
+            -DSYMBOL=kAppleRootCaDer -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/BinToHeader.cmake
+    DEPENDS ${APPLE_ROOT_CA_SRC}
+    COMMENT "Embedding the pinned Apple root certificate"
+    VERBATIM)
+add_custom_target(generate_apple_root_ca_header DEPENDS ${APPLE_ROOT_CA_HEADER})
 
 # launcher_core's own sources need these generated headers regardless of
 # which downstream target (TuxBloxLauncher or launcher_ui_adw) triggers its
@@ -280,7 +291,7 @@ include(cmake/EmbedAssets.cmake)
 # and copyright_file.cpp/license_file.cpp embed license text. Declared here
 # on launcher_core itself, not duplicated on every consumer, since these
 # are launcher_core's own compile-time requirements.
-add_dependencies(launcher_core generate_ca_bundle_header generate_logo_header generate_font_header generate_thirdparty_license_headers generate_license_header generate_i18n_header generate_default_flags_header)
+add_dependencies(launcher_core generate_ca_bundle_header generate_apple_root_ca_header generate_logo_header generate_license_header generate_i18n_header generate_default_flags_header)
 
 # The window needs the interface stack's development tree, which only exists once the Makefile's $(UI) rule has run; without it only launcher_core and its tests build, and the Makefile refuses to finish.
 if(TUXBLOX_UI_STACK_DEV OR TUXBLOX_SYSTEM_UI)
@@ -291,21 +302,21 @@ if(TUXBLOX_UI_STACK_DEV OR TUXBLOX_SYSTEM_UI)
     endif()
 
     add_library(launcher_ui_adw STATIC
+        src/ui_adw/icons.cpp
+        src/ui_exports.cpp
         src/ui_adw/widgets.cpp
         src/ui_adw/dialog.cpp
         src/ui_adw/message_box.cpp
         src/ui_adw/launcher_window.cpp
         src/ui_adw/page_home.cpp
         src/ui_adw/page_settings.cpp
-        src/ui_adw/page_versions.cpp
-        src/ui_adw/page_fastflags.cpp
+        src/ui_adw/page_engine.cpp
+        src/ui_adw/markdown_view.cpp
         src/ui_adw/page_about.cpp
-        src/ui_adw/versions_tab_state.cpp
         src/ui_adw/home_card_state.cpp
         src/ui_adw/sessions_page_state.cpp
         src/ui_adw/welcome_tour_state.cpp
         src/ui_adw/welcome_tour.cpp
-        src/ui_adw/fastflags_page_state.cpp
         src/ui_adw/page_sessions.cpp
         src/ui_adw/snow.cpp
         src/bootstrap/ui_adw.cpp
@@ -320,7 +331,18 @@ if(TUXBLOX_UI_STACK_DEV OR TUXBLOX_SYSTEM_UI)
     target_include_directories(launcher_ui_adw PUBLIC
         src src/ui_adw ${CMAKE_BINARY_DIR}/generated ${ADWAITA_INCLUDE_DIRS} ${X11_INCLUDE_DIRS})
     target_compile_options(launcher_ui_adw PUBLIC ${ADWAITA_CFLAGS_OTHER})
-    target_link_libraries(launcher_ui_adw PUBLIC launcher_core ${ADWAITA_LINK_LIBRARIES} ${X11_LINK_LIBRARIES})
+    target_link_libraries(launcher_ui_adw PUBLIC ${ADWAITA_LINK_LIBRARIES} ${X11_LINK_LIBRARIES})
+    target_include_directories(launcher_ui_adw PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
+        $<TARGET_PROPERTY:launcher_core,INTERFACE_INCLUDE_DIRECTORIES>)
+    set_target_properties(launcher_ui_adw PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+    add_library(tuxbloxui MODULE $<TARGET_OBJECTS:launcher_ui_adw>)
+    set_target_properties(tuxbloxui PROPERTIES
+        PREFIX "lib" OUTPUT_NAME "tuxbloxui"
+        BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
+    target_link_libraries(tuxbloxui PRIVATE ${ADWAITA_LINK_LIBRARIES} ${X11_LINK_LIBRARIES} PkgConfig::GDK_PIXBUF)
+    # Without this the module's calls bind to the shim in the executable, which calls back.
+    target_link_options(tuxbloxui PRIVATE -Wl,-Bsymbolic-functions)
     add_dependencies(launcher_ui_adw generate_asset_headers generate_logo_header)
 
     add_executable(TuxBloxLauncher
@@ -328,14 +350,21 @@ if(TUXBLOX_UI_STACK_DEV OR TUXBLOX_SYSTEM_UI)
         src/watch_launch.cpp
     )
     target_include_directories(TuxBloxLauncher PRIVATE ${CMAKE_BINARY_DIR}/generated)
-    target_link_libraries(TuxBloxLauncher PRIVATE launcher_core launcher_ui_adw ${CMAKE_DL_LIBS} Threads::Threads)
+    target_link_libraries(TuxBloxLauncher PRIVATE
+        -Wl,--whole-archive launcher_core -Wl,--no-whole-archive
+        ${CMAKE_DL_LIBS} Threads::Threads)
+    set_target_properties(TuxBloxLauncher PROPERTIES ENABLE_EXPORTS TRUE)
+    add_dependencies(TuxBloxLauncher tuxbloxui)
     # The interface libraries are installed in the libtuxblox folder beside this binary
     if(NOT TUXBLOX_SYSTEM_UI)
         set_target_properties(TuxBloxLauncher PROPERTIES
             BUILD_WITH_INSTALL_RPATH TRUE
             INSTALL_RPATH "$ORIGIN/libtuxblox/lib/x86_64-linux-gnu:$ORIGIN/libtuxblox/lib")
+        set(PAYLOAD_TARGET TuxBloxLauncher)
+        set(PAYLOAD_SECOND_TARGET tuxbloxui)
+        include(${TUXBLOX_SHARED_CMAKE}/EmbedUiPayload.cmake)
     endif()
-    add_dependencies(TuxBloxLauncher generate_thirdparty_license_headers generate_license_header generate_font_header)
+    add_dependencies(TuxBloxLauncher generate_license_header)
 endif()
 
 enable_testing()

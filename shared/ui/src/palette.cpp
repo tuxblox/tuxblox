@@ -25,7 +25,6 @@ namespace tuxblox {
 
 namespace {
 
-// The colours of tuxblox.net, so the launcher and the website read as one product rather than two
 const char DarkPalette[] =
     "@define-color window_bg_color #0a0c11;\n"
     "@define-color window_fg_color #e9ecf1;\n"
@@ -67,7 +66,6 @@ const char DarkPalette[] =
     "@define-color destructive_bg_color #dc2626;\n"
     "@define-color destructive_fg_color #ffffff;\n";
 
-// The dark palette taken deeper, with every raised surface made see-through so the snow drawn behind the window shows through it
 const char ChristmasPalette[] =
     "@define-color window_bg_color #05070b;\n"
     "@define-color window_fg_color #e9ecf1;\n"
@@ -92,7 +90,6 @@ const char ChristmasPalette[] =
     "@define-color card_bg_color rgba(13, 18, 28, 0.44);\n"
     "@define-color card_fg_color #e9ecf1;\n"
     "@define-color card_shade_color rgba(255, 255, 255, 0.14);\n"
-    // A dialog sits over the snow and has to stay readable, so it is the one surface that is nearly solid
     "@define-color dialog_bg_color rgba(19, 23, 31, 0.97);\n"
     "@define-color dialog_fg_color #e9ecf1;\n"
     "@define-color popover_bg_color rgba(26, 31, 41, 0.97);\n"
@@ -151,21 +148,16 @@ const char LightPalette[] =
     "@define-color destructive_bg_color #dc2626;\n"
     "@define-color destructive_fg_color #ffffff;\n";
 
-// A flat hairline in place of libadwaita's drop shadow, the way the website draws the same surfaces
 const char PaletteStyles[] =
     ".card, list.boxed-list, list.boxed-list-separate > row { box-shadow: 0 0 0 1px @card_shade_color; }\n"
-    // The interface picks a grey out of the text colour for the page you are on; this is the website's own raised surface instead, so the sidebar reads as one family with the cards beside it
     "list.navigation-sidebar row:selected { background-color: @sidebar_selected_color; }\n"
-    // How many sessions are open, beside the row that leads to them
-    "label.session-count { background: @success_bg_color; color: @success_fg_color; border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: 700; }\n";
+    "label.session-count { background: @success_bg_color; color: @success_fg_color; border-radius: 99px; padding: 0px; min-width: 16px; min-height: 16px; font-size: 10px; font-weight: 600; }\n";
 
-// One channel of a colour, straightened out of the curve a screen applies to it, which is what the eye's reading of brightness is built from.
 double linearChannel(int value) {
     const double part = value / 255.0;
     return part <= 0.03928 ? part / 12.92 : std::pow((part + 0.055) / 1.055, 2.4);
 }
 
-// -1 for anything that is not a six-digit hex colour, including the three-digit shorthand and the non-hex forms libadwaita also accepts.
 double relativeLuminance(const std::string& hex) {
     if (hex.size() != 7 || hex[0] != '#') return -1.0;
     int channel[3] = {0, 0, 0};
@@ -198,7 +190,6 @@ const char* paletteStylesCss() {
 
 std::string paletteColour(const char* pCss, const char* pName) {
     if (pCss == nullptr || pName == nullptr) return "";
-    // The trailing space keeps a name from matching one it is only the beginning of.
     const std::string needle = std::string("@define-color ") + pName + " ";
     const std::string css(pCss);
     const size_t at = css.find(needle);

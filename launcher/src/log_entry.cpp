@@ -33,7 +33,6 @@ bool digits(const std::string& line, size_t from, size_t count) {
     return true;
 }
 
-// "2026-10-22T18:30:08" at the start, which is how Roblox opens every message it writes.
 bool hasRobloxStamp(const std::string& line) {
     if (line.size() < 19) return false;
     return digits(line, 0, 4) && line[4] == '-' && digits(line, 5, 2) && line[7] == '-' &&
@@ -41,11 +40,8 @@ bool hasRobloxStamp(const std::string& line) {
            digits(line, 14, 2) && line[16] == ':' && digits(line, 17, 2);
 }
 
-// The compatibility layer's own output: either TuxBlox saying something itself, or Wine's channel form "002c:fixme:ntdll:...".
 bool isOurOwnLine(const std::string& line) {
     if (line.rfind("TuxBlox:", 0) == 0) return true;
-    // The layer writes its lines the way Roblox writes its own, naming itself where Roblox names a
-    // category. The older unstamped form is above and still understood, for logs already written.
     if (hasRobloxStamp(line)) {
         const size_t message = line.find(' ');
         if (message != std::string::npos && line.compare(message + 1, 8, "TuxBlox:") == 0) return true;
@@ -69,18 +65,15 @@ std::string lowered(const std::string& text) {
     return out;
 }
 
-// How many bytes the sequence opening with `lead` should run to, or 0 when it opens nothing valid.
 int sequenceLength(unsigned char lead) {
     if (lead < 0x80) return 1;
-    // C0 and C1 could only ever spell something already spellable in one byte.
     if (lead >= 0xC2 && lead <= 0xDF) return 2;
     if (lead >= 0xE0 && lead <= 0xEF) return 3;
-    // Past F4 is beyond the last code point there is.
+    // past F4 is beyond the last code point there is.
     if (lead >= 0xF0 && lead <= 0xF4) return 4;
     return 0;
 }
 
-// The second byte is what separates a sequence that is merely the right shape from one that means anything: a shorter spelling of a character that already has one, half of a surrogate pair, or a number past the last code point.
 bool secondByteIsInRange(unsigned char lead, unsigned char second) {
     if (lead == 0xE0) return second >= 0xA0 && second <= 0xBF;
     if (lead == 0xED) return second >= 0x80 && second <= 0x9F;
@@ -89,7 +82,6 @@ bool secondByteIsInRange(unsigned char lead, unsigned char second) {
     return second >= 0x80 && second <= 0xBF;
 }
 
-// A game's own print(), warn() and error() reach the log under these three categories; everything else Roblox writes is the engine talking about the game rather than the game talking.
 bool isGameOutput(const std::string& line) {
     return line.find(" [FLog::CreatorOutput]") != std::string::npos ||
            line.find(" [FLog::CreatorWarning]") != std::string::npos ||
@@ -112,12 +104,17 @@ LogLevel levelOf(const std::string& line) {
         }
         return LogLevel::Plain;
     }
-    // Roblox writes the level as its own comma-separated field, just before the category.
     const size_t category = line.find(" [");
     const std::string head = line.substr(0, category == std::string::npos ? line.size() : category);
     if (head.size() > 6 && head.compare(head.size() - 6, 6, ",Error") == 0) return LogLevel::Error;
     if (head.size() > 8 && head.compare(head.size() - 8, 8, ",Warning") == 0) return LogLevel::Warning;
     return LogLevel::Plain;
+}
+
+bool echoesTheEntry(const LogEntry& entry, const std::string& line) {
+    if (line.empty() || entry.time.empty() || !entry.continuation.empty()) return false;
+    return entry.text.size() > line.size() &&
+           entry.text.compare(entry.text.size() - line.size(), line.size(), line) == 0;
 }
 
 } // namespace
@@ -144,9 +141,6 @@ bool LogFilter::shows(LogCategory category) const {
 
 std::string tidyLine(const std::string& line) {
     if (!hasRobloxStamp(line)) return line;
-    // Nothing before the message carries a space, in Roblox's lines or in ours, so the first one
-    // ends the head. The time of day is all of the stamp worth keeping: the date is the same for
-    // every line on screen.
     const size_t message = line.find(' ');
     if (message == std::string::npos) return line;
     return line.substr(11, 12) + line.substr(message);
@@ -181,6 +175,7 @@ std::vector<LogEntry> groupLogEntries(const std::vector<std::string>& lines) {
     for (const std::string& raw : lines) {
         const std::string line = toDisplayableText(raw);
         if (!entries.empty() && !opensAnEntry(line)) {
+            if (echoesTheEntry(entries.back(), line)) continue;
             entries.back().continuation.push_back(line);
             entries.back().rawContinuation.push_back(line);
             continue;
@@ -192,7 +187,6 @@ std::vector<LogEntry> groupLogEntries(const std::vector<std::string>& lines) {
         if (hasRobloxStamp(line)) entry.time = line.substr(11, 12);
         entry.raw = line;
         entry.text = tidyLine(line);
-        // The time is shown in its own column, so it is not repeated in the text beside it.
         if (!entry.time.empty() && entry.text.rfind(entry.time, 0) == 0) {
             entry.text = entry.text.substr(entry.time.size());
             while (!entry.text.empty() && entry.text.front() == ' ') entry.text.erase(0, 1);

@@ -16,6 +16,9 @@
 
 #include "widgets.h"
 
+#include "asset_chevron_down.h"
+#include "asset_theme_tokens.h"
+
 #include "flag_startup.h"
 #include "seasonal.h"
 #include "adw_look.h"
@@ -25,7 +28,7 @@
 #include <cstring>
 #include <utility>
 
-// Third Parties
+// third Parties
 #include <adwaita.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 
@@ -43,7 +46,6 @@ static void tb_symbolic_icon_snapshot_symbolic(GtkSymbolicPaintable *pPaintable,
     graphene_rect_t bounds;
     graphene_rect_init(&bounds, 0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
     GtkSnapshot *pGtkSnapshot = GTK_SNAPSHOT(pSnapshot);
-    // The PNG only decides where the icon is; its colour always comes from the text around it
     gtk_snapshot_push_mask(pGtkSnapshot, GSK_MASK_MODE_ALPHA);
     gtk_snapshot_append_scaled_texture(pGtkSnapshot, pSelf->pTexture, GSK_SCALING_FILTER_TRILINEAR, &bounds);
     gtk_snapshot_pop(pGtkSnapshot);
@@ -102,8 +104,11 @@ namespace tuxblox {
 
 namespace {
 
+std::string themeTokens() {
+    return std::string(reinterpret_cast<const char *>(kAssetThemeTokens), kAssetThemeTokensLen);
+}
+
 const char LauncherStyles[] =
-    // libadwaita puts a pencil on every editable row, from an icon theme TuxBlox does not ship, so it drew as a broken-image box
     ".editable-area > .edit-icon { -gtk-icon-size: 0; min-width: 0; min-height: 0; padding: 0; margin: 0; opacity: 0; }\n"
     "button.launch-green { background-color: @success_bg_color; color: @success_fg_color; }\n"
     "button.launch-green:hover { background-image: image(alpha(white, 0.1)); }\n"
@@ -114,10 +119,8 @@ const char LauncherStyles[] =
     "button.update-button { min-height: 0; min-width: 0; padding: 5px; background-color: @warning_bg_color; color: @warning_fg_color; }\n"
     "button.update-button:hover { background-image: image(alpha(white, 0.15)); }\n"
     "button.update-button:active { background-image: image(alpha(black, 0.1)); }\n"
-    // Deliberately not the monospace family: TuxBlox ships no monospace font, so that family is whatever the machine happens to have, and a version number needs no fixed width anyway
     "button.session-open { font-size: 0.8rem; min-height: 0; padding: 2px 11px; }\n"
     "label.version-meta { font-size: 0.75rem; line-height: 1.0; }\n"
-    // The welcome tour's theme previews: one element each, the sidebar's colour hard-stopped against the page's
     "box.theme-swatch { min-height: 34px; border-radius: 6px; box-shadow: inset 0 0 0 1px @card_shade_color; }\n"
     "box.theme-swatch-dark { background: linear-gradient(to right, #0e1117 0%, #0e1117 30%, #0a0c11 30%, #0a0c11 100%); }\n"
     "box.theme-swatch-grey { background: linear-gradient(to right, #303030 0%, #303030 30%, #242424 30%, #242424 100%); }\n"
@@ -125,13 +128,10 @@ const char LauncherStyles[] =
     "button.theme-tile { padding: 6px; }\n"
     "button.theme-tile:checked { box-shadow: inset 0 0 0 2px @accent_bg_color; }\n";
 
-// The structural panes paint the window colour over the whole area, which would bury the snow drawn behind them. Only the panes are cleared; every surface that carries content keeps the see-through colour the palette gives it.
 const char ChristmasStyles[] =
     "navigation-split-view, navigation-split-view > page, toolbarview, toolbarview > box, stack { background-color: transparent; }\n"
     "navigation-split-view > page > toolbarview > box > stack { background-color: transparent; }\n"
-    // The window is the only solid surface left, so the depth every pane is tinted over comes from here
     "window.background { background-image: radial-gradient(ellipse at 18% -12%, #131f36 0%, rgba(19, 31, 54, 0) 55%), linear-gradient(160deg, #080d18 0%, #04060a 55%, #0a1019 100%); }\n"
-    // What makes a pane read as glass rather than as a darker box: a sheen down its face, a lit top edge and a brighter rim
     ".card, list.boxed-list, list.boxed-list-separate > row { background-image: linear-gradient(rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(255, 255, 255, 0.13); }\n";
 
 } // namespace
@@ -148,6 +148,40 @@ GtkWidget *iconImage(const unsigned char *pPng, size_t length, int pixelSize) {
     g_object_unref(pIcon);
     gtk_image_set_pixel_size(GTK_IMAGE(pImage), pixelSize);
     return pImage;
+}
+
+static GtkWidget *arrowNodeIn(GtkWidget *pWidget) {
+    if (g_strcmp0(gtk_widget_get_css_name(pWidget), "arrow") == 0) return pWidget;
+    for (GtkWidget *pChild = gtk_widget_get_first_child(pWidget); pChild != nullptr;
+         pChild = gtk_widget_get_next_sibling(pChild)) {
+        GtkWidget *pFound = arrowNodeIn(pChild);
+        if (pFound != nullptr) return pFound;
+    }
+    return nullptr;
+}
+
+bool takesAClick(GtkWidget *pWidget) {
+    if (GTK_IS_BUTTON(pWidget) || GTK_IS_SWITCH(pWidget)) return true;
+    return GTK_IS_LIST_BOX_ROW(pWidget) && gtk_list_box_row_get_activatable(GTK_LIST_BOX_ROW(pWidget));
+}
+
+void usePointerCursorOnControls(GtkWidget *pRoot) {
+    if (takesAClick(pRoot) && gtk_widget_get_cursor(pRoot) == nullptr) {
+        gtk_widget_set_cursor_from_name(pRoot, "pointer");
+    }
+    for (GtkWidget *pChild = gtk_widget_get_first_child(pRoot); pChild != nullptr;
+         pChild = gtk_widget_get_next_sibling(pChild)) {
+        usePointerCursorOnControls(pChild);
+    }
+}
+
+void useBundledDropdownArrow(GtkWidget *pDropDown) {
+    GtkWidget *pArrow = arrowNodeIn(pDropDown);
+    if (pArrow == nullptr) return;
+    GtkWidget *pParent = gtk_widget_get_parent(pArrow);
+    if (!GTK_IS_BOX(pParent)) return;
+    gtk_widget_set_visible(pArrow, FALSE);
+    gtk_box_append(GTK_BOX(pParent), iconImage(kAssetChevronDown, kAssetChevronDownLen, 14));
 }
 
 GtkWidget *plainActionRow(const std::string &title, const std::string &subtitle) {
@@ -198,7 +232,6 @@ bool SystemDark = false;
 } // namespace
 
 void captureSystemColourScheme() {
-    // Read while the scheme is still the desktop's, so forcing one later cannot overwrite the answer.
     SystemDark = adw_style_manager_get_dark(adw_style_manager_get_default()) != FALSE;
 }
 
@@ -215,10 +248,15 @@ void applyLauncherTheme(const std::string &wanted) {
     const std::string theme = launcherThemeFor(wanted);
     applyTheme(theme);
 
-    // The buttons are the launcher's own and are the same in every theme, so they are loaded once and left alone
     static bool installed = false;
     if (!installed) {
         installed = true;
+        GtkCssProvider *pTokens = gtk_css_provider_new();
+        gtk_css_provider_load_from_string(pTokens, themeTokens().c_str());
+        gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(pTokens),
+                                                   GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(pTokens);
+
         GtkCssProvider *pProvider = gtk_css_provider_new();
         gtk_css_provider_load_from_string(pProvider, LauncherStyles);
         gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(pProvider),
@@ -226,7 +264,6 @@ void applyLauncherTheme(const std::string &wanted) {
         g_object_unref(pProvider);
     }
 
-    // Reloaded on every theme change rather than installed once, because it has to come back off again when the theme changes away from Christmas
     static GtkCssProvider *pSeasonal = nullptr;
     if (pSeasonal == nullptr) {
         pSeasonal = gtk_css_provider_new();
@@ -236,13 +273,42 @@ void applyLauncherTheme(const std::string &wanted) {
     gtk_css_provider_load_from_string(pSeasonal, theme == "christmas" ? ChristmasStyles : "");
 }
 
+GtkWidget *tbxCard() {
+    GtkWidget *pCard = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(pCard, "tbx-card");
+    gtk_widget_set_vexpand(pCard, FALSE);
+    return pCard;
+}
+
+GtkWidget *tbxRowSeparator() {
+    GtkWidget *pLine = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(pLine, "tbx-row-sep");
+    return pLine;
+}
+
+GtkWidget *tbxDot(int size, const char *pColourClass) {
+    GtkWidget *pDot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+    gtk_widget_add_css_class(pDot, "tbx-dot");
+    gtk_widget_add_css_class(pDot, pColourClass);
+    gtk_widget_set_size_request(pDot, size, size);
+    gtk_widget_set_halign(pDot, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(pDot, GTK_ALIGN_CENTER);
+    return pDot;
+}
+
+GtkWidget *tbxLabel(const std::string &text, const char *pStyleClass) {
+    GtkWidget *pLabel = gtk_label_new(text.c_str());
+    gtk_label_set_xalign(GTK_LABEL(pLabel), 0.0f);
+    if (pStyleClass != nullptr) gtk_widget_add_css_class(pLabel, pStyleClass);
+    return pLabel;
+}
+
 void showNotice(GtkWidget *pParent, const std::string &heading, const std::string &body) {
     adw_dialog_present(buildDialog(heading, body, {{i18n::tr("OK"), nullptr, nullptr}}), pParent);
 }
 
 void confirmDestructive(GtkWidget *pParent, const std::string &heading, const std::string &body,
                         const std::string &confirmLabel, std::function<void()> onConfirm) {
-    // Escape and the close both leave onConfirm unrun, which is what makes them count as cancelling.
     adw_dialog_present(buildDialog(heading, body,
                                    {{i18n::tr("Cancel"), nullptr, nullptr},
                                     {confirmLabel, "destructive-action", std::move(onConfirm)}}),

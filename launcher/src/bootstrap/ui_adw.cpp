@@ -20,6 +20,7 @@
 #include "config.h"
 #include "i18n.h"
 #include "install_paths.h"
+#include "ui_stack.h"
 #include "tuxblox_logo_png.h"
 
 #include <string>
@@ -162,16 +163,10 @@ void onActivate(GtkApplication *pGtkApp, gpointer data) {
     gtk_window_present(pUi->pWindow);
 }
 
-// The interface libraries are installed in the libtuxblox folder beside the binary.
-std::string stackRoot() {
-    const std::string self = selfExePath();
-    return self.substr(0, self.rfind('/')) + "/libtuxblox";
-}
-
 } // namespace
 
 bool runAdwProgress(App &app) {
-    useBundledEnvironment(stackRoot());
+    useBundledEnvironment(interfaceStackRoot());
 
     // GtkApplication starts GTK with gtk_init(), which exits the whole process when there is no display and would abandon the download with it.
     if (!gtk_init_check()) return false;

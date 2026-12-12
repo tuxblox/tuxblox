@@ -186,46 +186,6 @@ void SessionLogTail::pump(PresenceReader& reader) {
     pending_.erase(0, start);
 }
 
-std::string findSessionLog(const std::string& installDir, std::time_t sessionStart, bool player) {
-    const std::string dir = robloxLogsDir(installDir);
-    std::error_code error;
-    std::filesystem::directory_iterator entries(dir, error);
-    if (error) {
-        return std::string();
-    }
-
-    std::vector<std::pair<std::string, std::time_t>> candidates;
-    for (const std::filesystem::directory_entry& entry : entries) {
-        const std::string name = entry.path().filename().string();
-        if (name.find(player ? "_Player_" : "_Studio_") == std::string::npos) {
-            continue;
-        }
-        // stat(), not last_write_time(): the file clock's epoch is unspecified in C++17, and this has to compare against a real time_t. Matches how the session log capture already reads these.
-        struct stat status {};
-        if (::stat(entry.path().c_str(), &status) != 0) {
-            continue;
-        }
-        candidates.emplace_back(name, status.st_mtime);
-    }
-
-    // The newest, so a second Studio started in the same session does not pin presence to the first one's log.
-    std::string newest;
-    std::time_t newestTime = 0;
-    for (const auto& [name, written] : candidates) {
-        if (written < sessionStart) {
-            continue;
-        }
-        if (newest.empty() || written >= newestTime) {
-            newestTime = written;
-            newest = name;
-        }
-    }
-    if (newest.empty()) {
-        return std::string();
-    }
-    return dir + "/" + newest;
-}
-
 namespace {
 
 void applyRpcImage(nlohmann::json& activityObject, const std::string& slot, const RpcImage& image) {
@@ -354,10 +314,6 @@ std::string activityJson(const PresenceActivity& activity, std::time_t startedAt
 
     // A name Roblox wrote in something other than UTF-8 would otherwise throw, and nothing above this catches it.
     return activityObject.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-}
-
-std::string findStudioSessionLog(const std::string& installDir, std::time_t sessionStart) {
-    return findSessionLog(installDir, sessionStart, false);
 }
 
 bool rpcAllowsSend(std::vector<std::time_t>& recentSends, std::time_t now) {

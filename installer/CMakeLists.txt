@@ -22,7 +22,6 @@ project(TuxBloxInstaller CXX)
 option(TUXBLOX_TEST_SETUP_URL "Honour $TUXBLOX_SETUP_URL (testing only)" OFF)
 
 # Builds the AppImage variant, which takes its interface stack from the mounted AppDir instead of unpacking its own.
-option(TUXBLOX_APPIMAGE "Build the AppImage variant" OFF)
 
 
 set(CMAKE_CXX_STANDARD 17)
@@ -31,6 +30,10 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # The interface sources shared with the other programs live outside this directory. The build container mounts them and passes the path; a bare host cmake run finds them beside it.
 if(NOT TUXBLOX_UI_SRC)
     set(TUXBLOX_UI_SRC "${CMAKE_SOURCE_DIR}/../shared/ui/src")
+endif()
+
+if(NOT TUXBLOX_UI_PAYLOAD_SRC)
+    set(TUXBLOX_UI_PAYLOAD_SRC "${CMAKE_SOURCE_DIR}/../shared/ui/src")
 endif()
 
 if(NOT EXISTS "${CMAKE_SOURCE_DIR}/third_party/json.hpp")
@@ -115,8 +118,10 @@ add_library(installer_core STATIC
     src/manifest.cpp
     src/downloader.cpp
     src/tar_extract.cpp
+    src/license_tree.cpp
+    src/atomic_dir.cpp
     src/checksum.cpp
-    src/ui_payload.cpp
+    ${TUXBLOX_UI_PAYLOAD_SRC}/ui_payload.cpp
     src/ui_cache.cpp
     src/ui_extract.cpp
     src/install_paths.cpp
@@ -128,7 +133,7 @@ add_library(installer_core STATIC
 include(${TUXBLOX_SHARED_CRYPTO}/EmbedCaBundle.cmake)
 
 target_include_directories(installer_core PUBLIC
-    src third_party ${TUXBLOX_I18N_DIR}/src ${TUXBLOX_SHARED_INCLUDE} ${TUXBLOX_SHARED_CRYPTO} ${TUXBLOX_SHARED_RELEASE} ${TUXBLOX_SHARED_FLAGS} ${CMAKE_BINARY_DIR}/generated)
+    src third_party ${TUXBLOX_UI_PAYLOAD_SRC} ${TUXBLOX_I18N_DIR}/src ${TUXBLOX_SHARED_INCLUDE} ${TUXBLOX_SHARED_CRYPTO} ${TUXBLOX_SHARED_RELEASE} ${TUXBLOX_SHARED_FLAGS} ${CMAKE_BINARY_DIR}/generated)
 if(TUXBLOX_TEST_SETUP_URL)
     target_compile_definitions(installer_core PUBLIC TUXBLOX_TEST_SETUP_URL)
 endif()
@@ -147,6 +152,18 @@ target_link_options(installer_core PUBLIC
 # These would otherwise make every machine need a C++ runtime at least as new as this builder's, for no gain. The interface stack TuxBlox loads is all C, so nothing throws across a library boundary.
 target_link_options(installer_core PUBLIC -static-libstdc++ -static-libgcc)
 add_dependencies(installer_core generate_ca_bundle_header generate_i18n_header generate_default_flags_header)
+
+if(NOT TUXBLOX_SHARED_CMAKE)
+    set(TUXBLOX_SHARED_CMAKE "${CMAKE_SOURCE_DIR}/../shared/cmake")
+endif()
+if(NOT TUXBLOX_PACK_LICENSES)
+    set(TUXBLOX_PACK_LICENSES "${CMAKE_SOURCE_DIR}/../shared/tools/pack-licenses.py")
+endif()
+if(NOT TUXBLOX_LICENSES_DIR)
+    set(TUXBLOX_LICENSES_DIR "${CMAKE_SOURCE_DIR}/../third_party_licenses")
+endif()
+include(${TUXBLOX_SHARED_CMAKE}/EmbedLicenses.cmake)
+tuxblox_embed_licenses(installer_core "${TUXBLOX_LICENSES_DIR}")
 
 # Same version resolution as launcher/CMakeLists.txt: TUXBLOX_BUILD_VERSION wins, and
 # The Makefile sets it from installer/VERSION on the host, because cmake runs inside a
@@ -168,12 +185,6 @@ endif()
 # TODO: the installer still defaults to installing its own component version as though it were a
 # release, which it is not -- the client plan makes "latest" the default.
 message(STATUS "TuxBlox installer version: ${TUXBLOX_INSTALLER_VERSION}")
-if(TUXBLOX_APPIMAGE)
-    set(TUXBLOX_APPIMAGE_BOOL "true")
-    message(STATUS "TuxBlox AppImage variant")
-else()
-    set(TUXBLOX_APPIMAGE_BOOL "false")
-endif()
 configure_file(${CMAKE_SOURCE_DIR}/cmake/version.h.in ${CMAKE_BINARY_DIR}/generated/version.h @ONLY)
 # installer_core compiles cli.cpp, which needs the generated version/channel.
 # PUBLIC so TuxBloxInstaller inherits it, and placed after configure_file so the
@@ -181,22 +192,17 @@ configure_file(${CMAKE_SOURCE_DIR}/cmake/version.h.in ${CMAKE_BINARY_DIR}/genera
 target_include_directories(installer_core PUBLIC ${CMAKE_BINARY_DIR}/generated)
 
 include(cmake/FetchLogo.cmake)
-include(cmake/FetchFont.cmake)
-include(cmake/EmbedThirdPartyLicenses.cmake)
+include(cmake/EmbedTheme.cmake)
 
 add_executable(TuxBloxInstaller
     src/main.cpp
     src/app.cpp
     src/console_ui.cpp
     src/desktop_shortcut.cpp
-    src/copyright_file.cpp
 )
 target_include_directories(TuxBloxInstaller PRIVATE ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(TuxBloxInstaller PRIVATE installer_core ${CMAKE_DL_LIBS} Threads::Threads)
-add_dependencies(TuxBloxInstaller generate_logo_header generate_font_header generate_thirdparty_license_headers)
-if(TUXBLOX_LIBADWAITA_COMMIT)
-    target_compile_definitions(TuxBloxInstaller PRIVATE TUXBLOX_LIBADWAITA_COMMIT="${TUXBLOX_LIBADWAITA_COMMIT}")
-endif()
+add_dependencies(TuxBloxInstaller generate_logo_header)
 
 # The interface binary, which lives inside the appended payload rather than
 # beside the installer, so its libraries are found relative to itself.
@@ -209,8 +215,7 @@ if(TUXBLOX_UI_STACK_DEV)
         src/ui_adw.cpp
         src/console_ui.cpp
         src/desktop_shortcut.cpp
-        src/copyright_file.cpp
-        ${TUXBLOX_UI_SRC}/adw_env.cpp
+            ${TUXBLOX_UI_SRC}/adw_env.cpp
         ${TUXBLOX_UI_SRC}/adw_look.cpp
         ${TUXBLOX_UI_SRC}/host_icons.cpp
         ${TUXBLOX_UI_SRC}/svg_raster.cpp
@@ -225,11 +230,12 @@ if(TUXBLOX_UI_STACK_DEV)
     set_target_properties(TuxBloxInstaller-ui PROPERTIES
         BUILD_WITH_INSTALL_RPATH TRUE
         INSTALL_RPATH "$ORIGIN/lib/x86_64-linux-gnu:$ORIGIN/lib")
-    add_dependencies(TuxBloxInstaller-ui generate_logo_header generate_font_header generate_thirdparty_license_headers)
-    if(TUXBLOX_LIBADWAITA_COMMIT)
-        target_compile_definitions(TuxBloxInstaller-ui PRIVATE TUXBLOX_LIBADWAITA_COMMIT="${TUXBLOX_LIBADWAITA_COMMIT}")
+    add_dependencies(TuxBloxInstaller-ui generate_logo_header generate_theme_header)
     endif()
-endif()
+
+set(PAYLOAD_TARGET TuxBloxInstaller)
+set(PAYLOAD_SECOND_TARGET TuxBloxInstaller-ui)
+include(${TUXBLOX_SHARED_CMAKE}/EmbedUiPayload.cmake)
 
 enable_testing()
 add_subdirectory(tests)

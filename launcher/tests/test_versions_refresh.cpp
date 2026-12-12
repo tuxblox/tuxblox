@@ -86,17 +86,43 @@ int main() {
     assert(waitForVersionCount(app, 1));
     printf("  after an outside removal: 1 version\n");
 
-    // Once a version is recorded as chosen, a third install must not move it.
+    // Roblox's own record outranks the newest directory, and the launcher follows it without
+    // being told: the file is written from outside this process, exactly as its installer does.
     {
-        tuxblox::VersionsManifest chosen = tuxblox::loadInstalledVersions(installDir.string());
-        chosen.studio.activeHash = "version-first";
-        tuxblox::saveVersionsManifest(installDir.string(), chosen);
+        fs::create_directories(installDir / "runtime" / "pfx");
+        std::ofstream reg(installDir / "runtime" / "pfx" / "user.reg");
+        reg << "WINE REGISTRY Version 2\n\n"
+            << "[Software\\\\ROBLOX Corporation\\\\Environments\\\\roblox-studio] 1794745963\n"
+            << "\"version\"=\"version-first\"\n";
+        reg.close();
 
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
         installVersion(installDir, "version-third");
         assert(waitForVersionCount(app, 2));
         assert(app.snapshot().versions.studio.activeHash == "version-first");
-        printf("  a recorded choice survives a later outside install\n");
+        printf("  the launcher followed Roblox's own record over the newer directory\n");
+    }
+
+    // Removing the Player takes the macOS client away, which is where the Player that launches
+    // lives. Deleting out of the drive would leave it installed and claim it was gone.
+    {
+        const fs::path macInstall = work / "mac";
+        const fs::path root = macInstall / "runtime" / "prefix" / "root" / "Applications";
+        const fs::path contents = root / "Roblox.app" / "Contents";
+        fs::create_directories(contents / "MacOS");
+        std::ofstream(contents / "MacOS" / "RobloxPlayer") << "not a mach-o";
+        std::ofstream(contents / "Info.plist")
+            << "<plist><dict>\n\t<key>CFBundleShortVersionString</key>\n"
+            << "\t<string>0.749.0.7491426</string>\n</dict></plist>\n";
+
+        tuxblox::App macApp(macInstall.string(), (work / "launcher").string());
+        assert(macApp.snapshot().versions.player.installed.size() == 1);
+        assert(macApp.snapshot().versions.player.activeHash == "0.749.0.7491426");
+
+        macApp.requestDeleteVersion(tuxblox::LaunchTarget::Player, "0.749.0.7491426");
+        assert(macApp.snapshot().versions.player.installed.empty());
+        assert(!fs::exists(root / "Roblox.app"));
+        printf("  removing the Player reached the macOS client\n");
     }
 
     fs::remove_all(work);

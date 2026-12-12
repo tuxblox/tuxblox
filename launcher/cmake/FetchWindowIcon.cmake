@@ -22,7 +22,7 @@
 if(NOT DEFINED TUXBLOX_ASSETS_BUILD)
     set(TUXBLOX_ASSETS_BUILD "${CMAKE_SOURCE_DIR}/../build/assets")
 endif()
-# Rendered from assets/tuxblox.svg by `make assets`.
+# Rendered from assets/images/tuxblox.svg by `make assets`.
 set(WINDOW_ICON_PNG_PATH "${TUXBLOX_ASSETS_BUILD}/tuxblox/512x512.png")
 set(GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 set(WINDOW_ICON_HEADER_PATH "${GENERATED_DIR}/tuxblox_window_icon_png.h")

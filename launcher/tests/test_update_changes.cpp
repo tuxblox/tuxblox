@@ -31,7 +31,7 @@ namespace {
 
 const std::map<std::string, std::string> kInstalled = {
     {"launcher", "3.5.0"}, {"installer", "3.1.0"}, {"studio-mcp", "2.0.1"},
-    {"compat", "3.3.0"}, {"libtuxblox", "3.1.0"},
+    {"compat", "3.3.0"},
 };
 
 std::map<std::string, std::string> with(std::map<std::string, std::string> base,
@@ -71,7 +71,7 @@ void test_a_release_in_which_nothing_moved_lists_nothing() {
 // new rather than as unchanged -- which is what the dialog should say, since all of them arrive.
 void test_an_install_with_no_record_lists_everything_the_release_names() {
     const auto changes = updateChanges({}, kInstalled);
-    assert(changes.size() == 5);
+    assert(changes.size() == 4);
     for (const ComponentChange& change : changes) assert(change.from.empty());
     printf("  an install with no record lists everything the release names\n");
 }

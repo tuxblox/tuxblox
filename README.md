@@ -72,7 +72,7 @@ chmod +x TuxBloxInstaller
 ```
 Then run the installer.
 
-We also distribute the `.AppImage` variant of the installer. The steps to download and run are the exact same.
+We also distribute `TuxBlox.AppImage`, which is the whole of TuxBlox in one file rather than an installer: the compatibility layer is already inside it, so there is nothing to install. Set `chmod +x` on it and run it. It keeps itself up to date by replacing its own file, and it adds itself to your application menu the first time it opens.
 
 ### 2. Install from the command line
 

@@ -20,6 +20,7 @@
 #include "dialog.h"
 #include "i18n.h"
 #include "install_paths.h"
+#include "ui_stack.h"
 #include "widgets.h"
 
 #include <cerrno>
@@ -30,11 +31,11 @@
 
 #include <unistd.h>
 
-// Third Parties
+// third Parties
 #include <gdk/x11/gdkx.h>
 #include <X11/Xatom.h>
 
-// Third Parties
+// third Parties
 #include <adwaita.h>
 
 namespace tuxblox {
@@ -45,19 +46,15 @@ void onClosed(AdwDialog *, gpointer data) {
     g_main_loop_quit(static_cast<GMainLoop *>(data));
 }
 
-// Brings the interface up for a process that has no window yet, and says whether there is a display to draw on. True with *pStarted false when somebody else started it already.
 bool startInterface(bool *pStarted) {
-    // GTK cannot be started again after it failed to find a display, so the second message goes straight to stderr
     static bool noDisplay = false;
     i18n::ensureInitialized();
 
     *pStarted = false;
     if (noDisplay) return false;
-    // GTK already running means the launcher window set the bundled environment up, and it is not this function's to undo
     if (gtk_is_initialized()) return true;
 
     useBundledEnvironment(interfaceStackRoot());
-    // gtk_init() would exit the whole process when there is no display, taking the caller's remaining work with it
     if (!gtk_init_check()) {
         restoreBundledEnvironment();
         noDisplay = true;
@@ -65,13 +62,11 @@ bool startInterface(bool *pStarted) {
     }
     adw_init();
     applyLook();
-    // A dialog shown before the window exists has no settings to read, so it takes the default look
     applyLauncherTheme("system");
     *pStarted = true;
     return true;
 }
 
-// The icon another program handed over, as the interface wants it. Null when there is nothing there or it does not describe an icon.
 GdkTexture *readIconFd(int fd) {
     if (fd < 0) return nullptr;
 
@@ -81,7 +76,6 @@ GdkTexture *readIconFd(int fd) {
         const ssize_t got = read(fd, buffer, sizeof(buffer));
         if (got > 0) contents.append(buffer, static_cast<size_t>(got));
         else if (got == 0 || errno != EINTR) break;
-        // An icon is a few kilobytes, so a file that keeps coming is not one
         if (contents.size() > 4u * 1024 * 1024) { contents.clear(); break; }
     }
     close(fd);
@@ -97,7 +91,6 @@ GdkTexture *readIconFd(int fd) {
     if (length > 8) {
         const gsize width = read32(0);
         const gsize height = read32(4);
-        // Guards a width and height that came from another program's resources against describing more than was handed over
         if (width > 0 && height > 0 && width <= 512 && height <= 512 && length - 8 >= width * height * 4) {
             GBytes *pRows = g_bytes_new(contents.data() + 8, width * height * 4);
             pTexture = gdk_memory_texture_new(static_cast<int>(width), static_cast<int>(height),
@@ -108,18 +101,8 @@ GdkTexture *readIconFd(int fd) {
     return pTexture;
 }
 
-// Shows the dialog and returns once it is closed, however it was closed.
-// A window in the desktop's list can close between it being read and being asked about, and the
-// default answer to that is to end this program. Nothing here is worth that, so it is ignored.
 int ignoreXError(Display *, XErrorEvent *) { return 0; }
 
-// The window of the program that asked for this box. It started us, so its process id is this
-// process's parent, and the desktop's own list of windows says which window is its.
-//
-// The stacking list is asked for first, and the match taken from the top of it, because a program
-// asking a question usually has more than one window open and the box belongs to the one in front.
-// Parenting it to the first window the desktop happens to list puts the box behind the file dialog
-// that asked the question, where it waits unseen and the program looks like it has stopped.
 Window findParentAppWindow(Display *pDisplay) {
     const unsigned long parent = static_cast<unsigned long>(getppid());
     Atom clientList = XInternAtom(pDisplay, "_NET_CLIENT_LIST_STACKING", True);
@@ -141,8 +124,6 @@ Window findParentAppWindow(Display *pDisplay) {
 
     Window found = None;
     const Window *pWindows = reinterpret_cast<const Window *>(pBytes);
-    // Stacking order runs bottom to top, so the last match is the frontmost window and the loop
-    // keeps going; an unordered list has no frontmost, so there the first match stands.
     for (unsigned long at = 0; pWindows != nullptr && at < count && (stacked || found == None); ++at) {
         unsigned char *pPid = nullptr;
         unsigned long pidCount = 0;
@@ -159,8 +140,6 @@ Window findParentAppWindow(Display *pDisplay) {
     return found;
 }
 
-// Looked up before the interface starts, because the box has to be on the same display server as
-// the program that asked for it before the desktop will treat it as that program's own window.
 Window parentAppWindowForBox() {
     Display *pDisplay = XOpenDisplay(nullptr);
     if (pDisplay == nullptr) return None;
@@ -171,16 +150,10 @@ Window parentAppWindowForBox() {
     XSetErrorHandler(previous);
     XCloseDisplay(pDisplay);
 
-    // Drawn on X11 whether or not the owner was found. The program that asked is an X11 window, and
-    // a box on the other display server is one the desktop will not put in front of it; drawn there
-    // with no owner to belong to, it was never presented at all and the program waited on a box
-    // nobody could see. Reaching here at all means there is an X display to draw it on.
     setenv("GDK_BACKEND", "x11", 1);
     return parent;
 }
 
-// Says the box belongs to the window that asked for it, so the desktop keeps the two together and
-// brings the box up in front of it rather than leaving it behind, unfocused and easily missed.
 void markAsDialogOf(AdwDialog *pDialog, Window parent) {
     if (parent == None) return;
 
@@ -193,16 +166,6 @@ void markAsDialogOf(AdwDialog *pDialog, Window parent) {
 
     XSetTransientForHint(pDisplay, box, parent);
 
-    // Belonging to the window is not the same as blocking it, and the desktop only does the second
-    // when it is told. Without this the box is an ordinary sibling: clicking the window it came from
-    // raises that window over the box instead of bringing the box forward, and closing the box
-    // returns the focus to whatever the desktop feels like rather than to the program waiting on it.
-    // libadwaita sets this itself only for a parent in its own process, which an owner from another
-    // program is not.
-    //
-    // Asked for by message rather than written onto the window: the window is already on screen by
-    // now, and from then on the state belongs to the desktop, which ignores a window that writes its
-    // own. Writing it as well covers the case where this runs before the window is up.
     const Atom state = XInternAtom(pDisplay, "_NET_WM_STATE", False);
     const Atom modal = XInternAtom(pDisplay, "_NET_WM_STATE_MODAL", False);
     if (state != None && modal != None) {
@@ -229,12 +192,10 @@ void runDialog(AdwDialog *pDialog, GdkTexture *pIcon, Window parent = None) {
     GMainLoop *pLoop = g_main_loop_new(nullptr, FALSE);
 
     g_signal_connect(pDialog, "closed", G_CALLBACK(onClosed), pLoop);
-    // With no parent, libadwaita gives the dialog a small window of its own
     adw_dialog_present(pDialog, nullptr);
 
     markAsDialogOf(pDialog, parent);
 
-    // Only once it is on screen does the window exist to carry an icon. A desktop that has no way to show one ignores it.
     if (pIcon != nullptr) {
         GtkRoot *pRoot = gtk_widget_get_root(GTK_WIDGET(pDialog));
         GdkSurface *pSurface = GTK_IS_NATIVE(pRoot) ? gtk_native_get_surface(GTK_NATIVE(pRoot)) : nullptr;
@@ -250,6 +211,15 @@ void runDialog(AdwDialog *pDialog, GdkTexture *pIcon, Window parent = None) {
 }
 
 } // namespace
+
+void showChangelogsBox(const std::string &version, const std::string &markdown) {
+    bool startedGtk = false;
+    if (!startInterface(&startedGtk)) return;
+
+    runDialog(buildChangelogsDialog(i18n::tr("What's new"), version, markdown), nullptr);
+
+    if (startedGtk) restoreBundledEnvironment();
+}
 
 bool showErrorMessageBoxWithAction(const std::string &title, const std::string &message, const std::string &actionLabel) {
     bool startedGtk = false;
@@ -303,13 +273,11 @@ MessageBoxOutcome showRequestedMessageBox(const std::string &title, const std::s
                                           int iconFd) {
     MessageBoxOutcome outcome;
 
-    // Looked up before the interface starts, because finding it decides which display server the box is drawn on.
     const Window parent = parentAppWindowForBox();
 
     bool startedGtk = false;
     if (!startInterface(&startedGtk)) return outcome;
 
-    // The caller sent them in the order they are to be read, so the one that carries on with whatever the message is about is the rightmost, as it is everywhere else in TuxBlox
     std::vector<std::string> labels;
     for (size_t at = 0; at <= buttons.size();) {
         const size_t comma = buttons.find(',', at);

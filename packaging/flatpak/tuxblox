@@ -3,10 +3,21 @@ set -e
 
 TUXBLOX_ROOT="${XDG_DATA_HOME:-$HOME/.var/app/net.tuxblox.TuxBlox/data}/tuxblox"
 export TUXBLOX_ROOT
+TUXBLOX_PACKAGED_FORM=flatpak
+TUXBLOX_PACKAGED_CHANNEL=
+export TUXBLOX_PACKAGED_FORM TUXBLOX_PACKAGED_CHANNEL
 mkdir -p "$TUXBLOX_ROOT"
 
-for part in TuxBloxLauncher studio-mcp; do
+for part in TuxBloxLauncher compat libtuxblox; do
+    [ -L "$TUXBLOX_ROOT/$part" ] || rm -rf "$TUXBLOX_ROOT/$part"
     ln -sfn "/app/tuxblox/$part" "$TUXBLOX_ROOT/$part"
 done
+
+# A real copy, not a link: a link into /app resolves nowhere outside the sandbox. Compared by
+# content, because OSTree gives every file in /app an mtime of 0 and no newer test ever fires.
+cmp -s /app/tuxblox/studio-mcp "$TUXBLOX_ROOT/studio-mcp" \
+    || cp -f /app/tuxblox/studio-mcp "$TUXBLOX_ROOT/studio-mcp" 2>/dev/null || :
+
+[ -d "$TUXBLOX_ROOT/licenses" ] || cp -a /app/share/licenses/net.tuxblox.TuxBlox "$TUXBLOX_ROOT/licenses" || :
 
 exec /app/tuxblox/TuxBloxLauncher "$@"

@@ -25,9 +25,14 @@
 # outside this directory's scope).
 add_compile_options(-UNDEBUG)
 
+add_executable(test_packaged_form test_packaged_form.cpp)
+target_link_libraries(test_packaged_form PRIVATE launcher_core)
+add_test(NAME packaged_form COMMAND test_packaged_form)
+
 add_executable(test_install_paths test_install_paths.cpp)
 target_link_libraries(test_install_paths PRIVATE launcher_core)
 add_test(NAME install_paths COMMAND test_install_paths)
+add_test(NAME install_paths_packaged COMMAND test_install_paths packaged)
 
 add_executable(test_checksum test_checksum.cpp)
 target_link_libraries(test_checksum PRIVATE launcher_core)
@@ -44,6 +49,18 @@ add_test(NAME tar_extract COMMAND test_tar_extract)
 add_executable(test_lnk_resolver test_lnk_resolver.cpp)
 target_link_libraries(test_lnk_resolver PRIVATE launcher_core)
 add_test(NAME lnk_resolver COMMAND test_lnk_resolver)
+
+add_executable(test_image_fetch test_image_fetch.cpp)
+target_link_libraries(test_image_fetch PRIVATE launcher_core)
+add_test(NAME image_fetch COMMAND test_image_fetch)
+
+add_executable(test_markdown test_markdown.cpp)
+target_link_libraries(test_markdown PRIVATE launcher_core)
+add_test(NAME markdown COMMAND test_markdown)
+
+add_executable(test_roblox_registry test_roblox_registry.cpp)
+target_link_libraries(test_roblox_registry PRIVATE launcher_core)
+add_test(NAME roblox_registry COMMAND test_roblox_registry)
 
 add_executable(test_process_launcher test_process_launcher.cpp)
 target_link_libraries(test_process_launcher PRIVATE launcher_core)
@@ -65,22 +82,8 @@ add_executable(test_update_changes test_update_changes.cpp)
 target_link_libraries(test_update_changes PRIVATE launcher_core)
 add_test(NAME update_changes COMMAND test_update_changes)
 
-# The interface stack answers through a library rather than a file, so a fixture install needs a
-# real one. Built from the same two sources the shipped stack is, which is what makes it a fixture
-# and not a stand-in: if the exports or the stamp move, this stops matching and the test says so.
-add_library(test_stack_version MODULE
-    ${TUXBLOX_SHARED_RELEASE}/stack_version.cpp
-    ${TUXBLOX_SHARED_RELEASE}/release_stamp.cpp)
-target_include_directories(test_stack_version PRIVATE ${TUXBLOX_SHARED_RELEASE})
-target_compile_definitions(test_stack_version PRIVATE
-    TUXBLOX_COMPONENT_VERSION="3.1.0" TUXBLOX_RELEASE="3.6.0.0")
-set_target_properties(test_stack_version PROPERTIES PREFIX "" OUTPUT_NAME "version")
-
 add_executable(test_updater test_updater.cpp)
 target_link_libraries(test_updater PRIVATE launcher_core)
-add_dependencies(test_updater test_stack_version)
-target_compile_definitions(test_updater PRIVATE
-    TUXBLOX_TEST_STACK_LIBRARY="$<TARGET_FILE:test_stack_version>")
 add_test(NAME updater COMMAND test_updater)
 
 add_executable(test_settings test_settings.cpp)
@@ -126,6 +129,7 @@ add_test(NAME system_requirements COMMAND test_system_requirements)
 add_executable(test_desktop_integration test_desktop_integration.cpp)
 target_link_libraries(test_desktop_integration PRIVATE launcher_core)
 add_test(NAME desktop_integration COMMAND test_desktop_integration)
+add_test(NAME desktop_integration_appimage COMMAND test_desktop_integration appimage)
 
 add_executable(test_process_name test_process_name.cpp)
 target_link_libraries(test_process_name PRIVATE launcher_core)
@@ -146,6 +150,7 @@ add_test(NAME versions_manifest COMMAND test_versions_manifest)
 add_executable(test_flags test_flags.cpp)
 target_link_libraries(test_flags PRIVATE launcher_core)
 add_test(NAME flags COMMAND test_flags)
+add_test(NAME flags_native COMMAND test_flags native)
 
 add_executable(test_flag_table test_flag_table.cpp)
 target_link_libraries(test_flag_table PRIVATE launcher_core)
@@ -159,9 +164,6 @@ add_executable(test_roblox_deploy test_roblox_deploy.cpp)
 target_link_libraries(test_roblox_deploy PRIVATE launcher_core)
 add_test(NAME roblox_deploy COMMAND test_roblox_deploy)
 
-add_executable(test_versions_tab_state test_versions_tab_state.cpp ../src/ui_adw/versions_tab_state.cpp)
-target_link_libraries(test_versions_tab_state PRIVATE launcher_core)
-add_test(NAME versions_tab_state COMMAND test_versions_tab_state)
 
 add_executable(test_home_card_state test_home_card_state.cpp ../src/ui_adw/home_card_state.cpp)
 target_link_libraries(test_home_card_state PRIVATE launcher_core)
@@ -170,10 +172,6 @@ add_test(NAME home_card_state COMMAND test_home_card_state)
 add_executable(test_welcome_tour_state test_welcome_tour_state.cpp ../src/ui_adw/welcome_tour_state.cpp)
 target_link_libraries(test_welcome_tour_state PRIVATE launcher_core)
 add_test(NAME welcome_tour_state COMMAND test_welcome_tour_state)
-
-add_executable(test_fastflags_page_state test_fastflags_page_state.cpp ../src/ui_adw/fastflags_page_state.cpp)
-target_link_libraries(test_fastflags_page_state PRIVATE launcher_core)
-add_test(NAME fastflags_page_state COMMAND test_fastflags_page_state)
 
 add_executable(test_prefix_session test_prefix_session.cpp)
 target_link_libraries(test_prefix_session PRIVATE launcher_core)
@@ -226,13 +224,13 @@ add_test(NAME child_environment COMMAND test_child_environment)
 # These need the interface stack, which only the container build with TUXBLOX_UI_STACK_DEV provides
 if(TARGET launcher_ui_adw)
     add_executable(test_widgets test_widgets.cpp)
-    target_link_libraries(test_widgets PRIVATE launcher_ui_adw)
+    target_link_libraries(test_widgets PRIVATE launcher_ui_adw launcher_core)
     target_include_directories(test_widgets PRIVATE ${CMAKE_BINARY_DIR}/generated)
     add_dependencies(test_widgets generate_asset_headers)
     add_test(NAME widgets COMMAND test_widgets)
 
     add_executable(test_message_box test_message_box.cpp)
-    target_link_libraries(test_message_box PRIVATE launcher_ui_adw)
+    target_link_libraries(test_message_box PRIVATE launcher_ui_adw launcher_core)
     add_test(NAME message_box COMMAND test_message_box)
 endif()
 
@@ -334,6 +332,14 @@ add_executable(test_session_facts test_session_facts.cpp)
 target_link_libraries(test_session_facts PRIVATE launcher_core)
 add_test(NAME session_facts COMMAND test_session_facts)
 
+add_executable(test_client_cache test_client_cache.cpp)
+target_link_libraries(test_client_cache PRIVATE launcher_core)
+add_test(NAME client_cache COMMAND test_client_cache)
+
+add_executable(test_session_history test_session_history.cpp)
+target_link_libraries(test_session_history PRIVATE launcher_core)
+add_test(NAME session_history COMMAND test_session_history)
+
 add_executable(test_session_list test_session_list.cpp)
 target_link_libraries(test_session_list PRIVATE launcher_core)
 add_test(NAME session_list COMMAND test_session_list)
@@ -350,6 +356,10 @@ add_executable(test_session_log_reader test_session_log_reader.cpp)
 target_link_libraries(test_session_log_reader PRIVATE launcher_core)
 add_test(NAME session_log_reader COMMAND test_session_log_reader)
 
+add_executable(test_engine_settings test_engine_settings.cpp ../src/engine_settings.cpp)
+target_link_libraries(test_engine_settings PRIVATE launcher_core)
+add_test(NAME engine_settings COMMAND test_engine_settings)
+
 add_executable(test_sessions_page_state test_sessions_page_state.cpp ../src/ui_adw/sessions_page_state.cpp)
 target_link_libraries(test_sessions_page_state PRIVATE launcher_core)
 add_test(NAME sessions_page_state COMMAND test_sessions_page_state)
@@ -357,6 +367,22 @@ add_test(NAME sessions_page_state COMMAND test_sessions_page_state)
 add_executable(test_launch_follow_up test_launch_follow_up.cpp)
 target_link_libraries(test_launch_follow_up PRIVATE launcher_core)
 add_test(NAME launch_follow_up COMMAND test_launch_follow_up)
+
+add_executable(test_mac_client test_mac_client.cpp)
+target_link_libraries(test_mac_client PRIVATE launcher_core)
+add_test(NAME mac_client COMMAND test_mac_client)
+
+add_executable(test_uninstall_roblox test_uninstall_roblox.cpp)
+target_link_libraries(test_uninstall_roblox PRIVATE launcher_core)
+add_test(NAME uninstall_roblox COMMAND test_uninstall_roblox)
+
+add_executable(test_versions_change_source test_versions_change_source.cpp)
+target_link_libraries(test_versions_change_source PRIVATE launcher_core)
+add_test(NAME versions_change_source COMMAND test_versions_change_source)
+
+add_executable(test_ui_stack test_ui_stack.cpp)
+target_link_libraries(test_ui_stack PRIVATE launcher_core)
+add_test(NAME ui_stack COMMAND test_ui_stack)
 
 add_executable(test_i18n ${TUXBLOX_I18N_DIR}/tests/test_i18n.cpp)
 target_link_libraries(test_i18n PRIVATE launcher_core)

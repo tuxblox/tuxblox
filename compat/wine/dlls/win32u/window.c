@@ -2016,13 +2016,29 @@ static NTSTATUS get_window_region( HWND hwnd, BOOL surface, HRGN *region, RECT *
     return status;
 }
 
+/* A window the desktop puts a frame around keeps the frame's own corners. This mirrors the driver's
+ * get_mwm_decorations: a program drawing its own title bar leaves less room above its content. */
+static BOOL window_is_decorated( const WND *win )
+{
+    RECT rect = {0};
+
+    if (win->dwExStyle & (WS_EX_TOOLWINDOW | WS_EX_LAYERED)) return FALSE;
+    if ((win->dwStyle & WS_CAPTION) != WS_CAPTION) return FALSE;
+    if (EqualRect( &win->rects.window, &win->rects.visible )) return FALSE;
+    if (NtUserAdjustWindowRect( &rect, win->dwStyle, FALSE, win->dwExStyle,
+                                get_dpi_for_window( win->handle ) ) &&
+        win->rects.client.top - win->rects.window.top < -rect.top)
+        return FALSE;
+    return TRUE;
+}
+
 /***********************************************************************
  *           update_surface_region
  */
 static void update_surface_region( HWND hwnd )
 {
     WND *win = get_win_ptr( hwnd );
-    HRGN region, shape = 0;
+    HRGN region, corners, square_top, shape = 0;
     RECT visible;
 
     if (!win || win == WND_DESKTOP || win == WND_OTHER_PROCESS) return;
@@ -2035,6 +2051,27 @@ static void update_surface_region( HWND hwnd )
         NtGdiCombineRgn( shape, shape, region, RGN_AND );
         if (win->dwExStyle & WS_EX_LAYOUTRTL) NtUserMirrorRgn( hwnd, shape );
         NtGdiDeleteObjectApp( region );
+    }
+    /* get_window_region only fills visible when the window has a region of its own, and
+     * NtGdiCreateRoundRectRgn drops the right and bottom edge, so ask it for one more of each */
+    if (win->corner_radius && !(win->dwStyle & WS_MINIMIZE) && !window_is_decorated( win ) &&
+        (corners = NtGdiCreateRoundRectRgn( 0, 0, win->rects.visible.right - win->rects.visible.left + 1,
+                                            win->rects.visible.bottom - win->rects.visible.top + 1,
+                                            win->corner_radius * 2, win->corner_radius * 2 )))
+    {
+        /* A program drawing its own title bar fills the top corners, so leave those square. */
+        if ((square_top = NtGdiCreateRectRgn( 0, 0, win->rects.visible.right - win->rects.visible.left + 1,
+                                              win->corner_radius )))
+        {
+            NtGdiCombineRgn( corners, corners, square_top, RGN_OR );
+            NtGdiDeleteObjectApp( square_top );
+        }
+        if (!shape) shape = corners;
+        else
+        {
+            NtGdiCombineRgn( shape, shape, corners, RGN_AND );
+            NtGdiDeleteObjectApp( corners );
+        }
     }
     window_surface_set_shape( win->surface, shape );
 
@@ -2051,6 +2088,34 @@ static void update_surface_region( HWND hwnd )
 done:
     if (shape) NtGdiDeleteObjectApp( shape );
     release_win_ptr( win );
+}
+
+
+W32KAPI UINT window_corner_radius( HWND hwnd )
+{
+    WND *win = get_win_ptr( hwnd );
+    UINT radius;
+
+    if (!win || win == WND_DESKTOP || win == WND_OTHER_PROCESS) return 0;
+    radius = win->corner_radius;
+    release_win_ptr( win );
+    return radius;
+}
+
+
+static BOOL set_window_corner_radius( HWND hwnd, UINT radius )
+{
+    WND *win = get_win_ptr( hwnd );
+    BOOL changed;
+
+    if (!win || win == WND_DESKTOP || win == WND_OTHER_PROCESS) return FALSE;
+    TRACE( "hwnd %p, radius %u\n", hwnd, radius );
+    changed = win->corner_radius != radius;
+    win->corner_radius = radius;
+    release_win_ptr( win );
+
+    if (changed) update_surface_region( hwnd );
+    return TRUE;
 }
 
 
@@ -6687,6 +6752,9 @@ ULONG_PTR WINAPI NtUserCallHwndParam( HWND hwnd, DWORD_PTR param, DWORD code )
         struct set_raw_window_pos_params *params = (void *)param;
         return set_raw_window_pos( hwnd, params->rect, params->flags, params->internal );
     }
+
+    case NtUserCallHwndParam_SetWindowCornerRadius:
+        return set_window_corner_radius( hwnd, param );
 
     default:
         FIXME( "invalid code %u\n", code );

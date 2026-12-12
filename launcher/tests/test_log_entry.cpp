@@ -25,8 +25,6 @@ using namespace tuxblox;
 
 namespace {
 
-// A real Lua traceback, as Roblox writes it. Only the first line carries a timestamp, and the
-// LAST line has no leading space -- so indentation cannot be what decides a continuation.
 const std::vector<std::string> kTraceback = {
     "2026-10-22T17:52:18.473Z,305.473083,03e8,6,Warning [FLog::CreatorWarning] Warning: <<< SERVER INFO >>>:  ServerScriptService.Control.PlayerHandlerLobby ",
     " ServerScriptService.Control.PlayerHandlerLobby:267: attempt to index nil with 'GetAttribute' ",
@@ -38,7 +36,6 @@ const std::vector<std::string> kTraceback = {
 const char kPlainRoblox[] =
     "2026-10-22T18:30:08.334Z,399.334290,e9d90000,12 [DFLog::HttpTraceError] CURLOPT_ERRORBUFFER: Connection timed out";
 const char kTuxBloxLine[] = "TuxBlox: Running TuxBlox version 3.5.0-stable";
-// The layer stamps its own lines the way Roblox stamps its, so they share one run of times.
 const char kStampedTuxBloxLine[] =
     "2026-11-15T00:45:46.559Z,0.559123,2e78,6,Info TuxBlox: Session ID is 4242";
 const char kWineFixme[] = "0b94:fixme:ntdll:RtlGetDeviceFamilyInfoEnum 000000000051D378: stub";
@@ -49,8 +46,6 @@ void test_a_timestamped_line_opens_an_entry() {
     assert(opensAnEntry(kTraceback[0]));
 }
 
-// Without this the whole captured file collapses into one entry: TuxBlox's and Wine's own lines
-// carry no timestamp, so they would all read as continuations of whatever came first.
 void test_a_line_of_ours_opens_an_entry() {
     assert(opensAnEntry(kTuxBloxLine));
     assert(opensAnEntry(kWineFixme));
@@ -68,13 +63,20 @@ void test_the_traceback_is_one_entry_of_four_lines() {
     assert(entries[0].continuation.size() == 3);
 }
 
+void test_a_stdout_echo_of_the_same_message_is_dropped() {
+    const std::vector<LogEntry> entries = groupLogEntries(
+        {"2026-12-04T20:42:17.190Z,254.190155,ebab0000,6,Info [FLog::CreatorOutput] Build: 25 Nov",
+         "Build: 25 Nov"});
+    assert(entries.size() == 1);
+    assert(entries[0].continuation.empty());
+}
+
 void test_the_next_timestamp_starts_a_new_entry() {
     const std::vector<LogEntry> entries = groupLogEntries(kTraceback);
     assert(entries[1].continuation.empty());
     assert(entries[1].text.find("next entry") != std::string::npos);
 }
 
-// The whole traceback is the warning, not just the line the level was written on.
 void test_the_level_covers_the_whole_entry() {
     const std::vector<LogEntry> entries = groupLogEntries(kTraceback);
     assert(entries[0].level == LogLevel::Warning);
@@ -94,13 +96,12 @@ void test_tidy_drops_the_uptime_and_thread_id() {
     assert(tidy.find("18:30:08.334") != std::string::npos);
     assert(tidy.find("[DFLog::HttpTraceError]") != std::string::npos);
     assert(tidy.find("Connection timed out") != std::string::npos);
-    // The machine columns are what Tidy exists to remove.
+    // the machine columns are what Tidy exists to remove.
     assert(tidy.find("399.334290") == std::string::npos);
     assert(tidy.find("e9d90000") == std::string::npos);
     assert(tidy.find("2026-10-22") == std::string::npos);
 }
 
-// Tidy is a view, not a transformation: the line as written has to survive for Raw to show it.
 void test_an_entry_keeps_the_line_as_written() {
     const std::vector<LogEntry> entries = groupLogEntries({kPlainRoblox});
     assert(entries[0].raw == kPlainRoblox);
@@ -129,14 +130,11 @@ void test_a_stamped_tuxblox_line_is_still_ours() {
     const std::vector<LogEntry> entries = groupLogEntries({kStampedTuxBloxLine});
     assert(entries.size() == 1);
     assert(entries[0].source == LogSource::TuxBlox);
-    // The stamp is read like Roblox's, so the line carries a time of its own.
     assert(entries[0].time == "00:45:46.559");
-    // And the date goes, leaving the message where every other line's message starts.
     assert(entries[0].text == "TuxBlox: Session ID is 4242");
 }
 
 void test_a_stamped_tuxblox_line_opens_its_own_entry() {
-    // Roblox's line first: without the stamp being understood, ours folded into it as a continuation.
     const std::vector<LogEntry> entries = groupLogEntries({kPlainRoblox, kStampedTuxBloxLine});
     assert(entries.size() == 2);
     assert(entries[1].source == LogSource::TuxBlox);
@@ -153,8 +151,6 @@ void test_a_roblox_line_is_tagged_as_roblox() {
     assert(entries[0].time == "18:30:08.334");
 }
 
-// Wine can emit raw bytes. A text widget silently refuses invalid UTF-8, so one bad byte would
-// blank the rest of the pane rather than showing one odd character.
 void test_invalid_utf8_becomes_replacement_characters() {
     const std::string bad = std::string("ok") + '\xFF' + '\xFE' + "end";
     const std::string shown = toDisplayableText(bad);
@@ -164,8 +160,6 @@ void test_invalid_utf8_becomes_replacement_characters() {
     assert(shown.find("\xEF\xBF\xBD") != std::string::npos);
 }
 
-// GTK validates with g_utf8_validate and refuses the whole insert, so anything it calls invalid has
-// to be replaced here. Lead-byte shape alone is not enough: these all have valid-looking shapes.
 void test_overlong_encodings_are_rejected() {
     const char* const overlong[] = {"\xC0\x80", "\xC1\xBF", "\xE0\x80\x80", "\xF0\x80\x80\x80"};
     for (const char* bad : overlong) {
@@ -204,7 +198,6 @@ void test_valid_utf8_is_untouched() {
 void test_find_counts_matches_across_continuations() {
     const std::vector<LogEntry> entries = groupLogEntries(kTraceback);
     const std::vector<LogMatch> hits = findInEntries(entries, "PlayerHandlerLobby");
-    // Once on the first line and once on each of the three continuations.
     assert(hits.size() == 4);
     assert(hits[0].entry == 0);
     assert(hits[0].line == 0);
@@ -235,7 +228,6 @@ void test_a_game_output_line_is_its_own_kind() {
 }
 
 void test_game_output_outranks_the_level_it_carries() {
-    // What a game printed belongs with the rest of that game's output, not among the engine's own warnings and errors.
     assert(categoryOf(kTraceback[0]) == LogCategory::GameOutput);
     assert(categoryOf("2026-10-22T17:52:19.001Z,306.001000,03e8,6,Error [FLog::CreatorError] boom") ==
            LogCategory::GameOutput);
@@ -316,6 +308,7 @@ int main() {
     test_an_ordinary_roblox_line_is_info();
     test_our_own_line_is_ours_whatever_it_says();
     test_an_entry_carries_its_category();
+    test_a_stdout_echo_of_the_same_message_is_dropped();
     test_the_filter_starts_hiding_nothing();
     test_turning_errors_off_leaves_warnings_alone();
     std::printf("log_entry: all tests passed\n");

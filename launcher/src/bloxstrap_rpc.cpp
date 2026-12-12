@@ -14,6 +14,9 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+// The message format this implements is BloxstrapRPC, as used by Corestrap, formerly Bloxstrap (MIT, Copyright (c) 2022 pizzaboxer, https://github.com/selvoxel/corestrap). 
+// Its notice is in third_party_licenses/corestrap/. This implementation of BloxstrapRPC matches the behavior of Corestrap.
+
 #include "bloxstrap_rpc.h"
 
 #include "json.hpp"
@@ -25,10 +28,10 @@ namespace tuxblox {
 namespace {
 
 const char Marker[] = "[BloxstrapRPC]";
-// A game writes these, so the line is bounded before anything parses it.
+
 const std::size_t MaxLineLength = 4 * 1024;
-// What Discord accepts in details and state.
 const std::size_t MaxTextLength = 128;
+
 const char ResetValue[] = "<reset>";
 const char AssetPrefix[] = "rbxassetid://";
 
@@ -44,7 +47,6 @@ bool allDigits(const std::string& text) {
     return true;
 }
 
-// Control characters would reach Discord verbatim, and the limit is in characters rather than bytes because that is what Discord counts -- a status written in anything but Latin script would otherwise lose most of itself.
 std::string cleanText(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -72,7 +74,6 @@ void readField(const nlohmann::json& data, const char *pName, RpcField& into) {
         into.state = RpcField::State::Reset;
         return;
     }
-    // The protocol's way of dropping a field, which is not the same as showing an empty one.
     if (text.empty()) {
         into.state = RpcField::State::Clear;
         return;
@@ -107,8 +108,6 @@ void readImage(const nlohmann::json& data, const char *pName, RpcImage& into) {
     }
     readField(image, "hoverText", into.hoverText);
 
-    // These two are commands, not state: acting on them once is what lets a game clear its art on
-    // leaving a stage and name new art on entering the next, which holding them as flags would not.
     if (image.contains("clear") && image["clear"].is_boolean() && image["clear"].get<bool>()) {
         into.assetId = RpcField{RpcField::State::Clear, std::string()};
         into.hoverText = RpcField{RpcField::State::Clear, std::string()};
@@ -154,7 +153,6 @@ bool applyBloxstrapRpcLine(const std::string& line, RpcOverride& into) {
 
     const nlohmann::json& data = message["data"];
 
-    // The other command carries what a join link should hand to the experience, and touches nothing that is on show.
     if (command == "SetLaunchData") {
         if (!data.contains("data") || !data["data"].is_string()) {
             return false;

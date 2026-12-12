@@ -44,11 +44,10 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <fnmatch.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-// Third Parties
+// third Parties
 #include "third_party/json.hpp"
 
 namespace fs = std::filesystem;
@@ -57,14 +56,6 @@ namespace tuxblox {
 
 namespace {
 
-// Files copied rather than symlinked into the prefix, so an installer that
-// overwrites one does not write through into the shared TuxBlox install.
-//
-// ntdll.dll is deliberately not in this list, though Proton copies it. The
-// loader maps ntdll straight out of the TuxBlox install, while \KnownDlls\ntdll.dll
-// is a section over the copy in system32; a copy makes those two different
-// files, and the section then describes an image that is nowhere in memory.
-// Linking it keeps them one file, which is what Windows has.
 const std::string DefaultDllCopyPatterns =
     "d3dcompiler_*.dll,d3dx*.dll,"
     "atl.dll,atl1*.dll,concrt*.dll,"
@@ -81,9 +72,6 @@ std::string envOrEmpty(const char *pName) {
     return pValue != nullptr ? std::string(pValue) : std::string();
 }
 
-// Runs a host program and returns its standard output. The loader environment
-// is stripped: a LD_LIBRARY_PATH pointing at bundled libraries makes host
-// binaries die on a version mismatch instead of answering.
 std::string runHostCmd(const std::vector<std::string>& command) {
     int pipeFds[2];
     if (::pipe(pipeFds) != 0) {
@@ -165,9 +153,6 @@ std::vector<std::string> splitCommas(const std::string& text) {
     return parts;
 }
 
-// Guards against a path bug writing outside the prefix. The template is full
-// of symlinks, and a mistake resolving one used to land whole directories of
-// DLLs beside the prefix instead of inside it.
 bool isInside(const fs::path& root, const fs::path& candidate) {
     const fs::path relative = candidate.lexically_relative(root);
     if (relative.empty() || relative == ".") {
@@ -197,9 +182,6 @@ std::string makeUuid() {
 } // namespace
 
 std::string detectHostColorScheme() {
-    // xdg-desktop-portal's org.freedesktop.appearance color-scheme is the
-    // cross-desktop standard (0 no preference, 1 dark, 2 light) that GNOME,
-    // KDE and the rest implement, so it comes first.
     const std::string portal = runHostCmd({"gdbus", "call", "--session",
             "--dest", "org.freedesktop.portal.Desktop",
             "--object-path", "/org/freedesktop/portal/desktop",
@@ -208,8 +190,6 @@ std::string detectHostColorScheme() {
 
     const size_t at = portal.find("uint32 ");
     if (at != std::string::npos) {
-        // Real output is "(<<uint32 1>>,)". Anchored on "uint32 " rather than
-        // the first run of digits, which would match the "32" in "uint32".
         const std::string rest = portal.substr(at + 7);
         const std::string value = trimmed(rest.substr(0, rest.find('>')));
         if (value == "1") {
@@ -218,8 +198,6 @@ std::string detectHostColorScheme() {
         if (value == "2") {
             return "light";
         }
-        // 0 falls through: some setups answer "no preference" from the portal
-        // while the desktop's own setting below is explicit.
     }
 
     const std::string gsettings =
@@ -234,7 +212,7 @@ std::string detectHostColorScheme() {
         }
     }
 
-    // Last resort for desktops running neither: GTK's own settings file.
+    // last resort for desktops running neither: GTK's own settings file.
     std::string configHome = envOrEmpty("XDG_CONFIG_HOME");
     if (configHome.empty()) {
         configHome = envOrEmpty("HOME") + "/.config";
@@ -276,8 +254,6 @@ Prefix::Prefix(Proton& protonDist, fs::path base, std::string version)
       trackedFilesFile(baseDir / "tracked_files"),
       creationGuard(prefixDir / "creation_sync_guard"),
       prefixLock(baseDir / "pfx.lock") {
-    // The lock lives here, so the directory has to exist before anything
-    // tries to take it. On a fresh install nothing has created it yet.
     makeDirs(baseDir);
 }
 
@@ -305,11 +281,6 @@ void Prefix::writeVersion() const {
     }
 }
 
-// The registry is the one thing the template hands over for good. Roblox's own
-// installers write to it, and so does anything the user changes, so by the time
-// an upgrade comes round it holds far more than TuxBlox put there. Replacing it
-// with the new template's copy would throw all of that away, which is exactly
-// what the old rebuild-everything upgrade did.
 static bool holdsAccumulatedState(const std::string& relative) {
     return relative == "system.reg" || relative == "user.reg" || relative == "userdef.reg";
 }
@@ -346,13 +317,12 @@ void Prefix::removeTrackedFiles(Removal removal) {
     }
     tracked.close();
 
-    // Deepest first, so a directory's children are gone before it is tried.
     std::sort(directories.begin(), directories.end(),
               [](const fs::path& a, const fs::path& b) {
                   return a.string().size() > b.string().size();
               });
     for (const fs::path& directory : directories) {
-        // Fails harmlessly when the user left something inside.
+        // fails harmlessly when the user left something inside.
         fs::remove(directory, error);
     }
 
@@ -362,7 +332,6 @@ void Prefix::removeTrackedFiles(Removal removal) {
     }
 }
 
-// Removing alone would gut the drive: setup() only relays the template when the version or the graphics settings changed.
 void Prefix::rebuildTrackedFiles() {
     FileLock::Guard held(prefixLock);
 
@@ -379,8 +348,6 @@ void Prefix::copyTemplateEntry(const fs::path& src, const fs::path& dst, bool dl
             return;
         }
         if (fileIsWineBuiltinDll(src) && target.is_relative()) {
-            // Point at the real file rather than copying a relative link that
-            // would resolve differently from inside the prefix.
             target = (src.parent_path() / target).lexically_normal();
         }
         if (dllCopy) {
@@ -410,8 +377,6 @@ void Prefix::copyTemplatePrefix() {
 
     makeDirs(prefixDir);
     for (const fs::directory_entry& entry : walk) {
-        // lexically_relative, not fs::relative: the latter resolves symlinks, so a
-        // linked builtin would report the path of its target instead of its own.
         const fs::path relative = entry.path().lexically_relative(templateDir);
         if (relative.empty()) {
             continue;
@@ -430,9 +395,6 @@ void Prefix::copyTemplatePrefix() {
             continue;
         }
         if (fileExists(destination, true)) {
-            // Ours even though it was left where it was: an upgrade keeps the
-            // registry instead of replacing it, and it has to stay on the list
-            // so a later removal still takes it.
             if (holdsAccumulatedState(relative.generic_string())) {
                 tracked << relative.string() << "\n";
             }
@@ -442,8 +404,6 @@ void Prefix::copyTemplatePrefix() {
         tracked << relative.string() << "\n";
     }
 
-    // Set .update-timestamp so Wine does not try to update the prefix itself,
-    // which it would whenever wine.inf's timestamp changed.
     std::ofstream stamp(prefixDir / ".update-timestamp");
     if (stamp) {
         stamp << getMtimeStr(proton.wineInf) << "\n";
@@ -475,8 +435,6 @@ void Prefix::updateBuiltinLibs(const std::string& copyPatterns) {
         if (entry.is_directory(error)) {
             continue;
         }
-        // lexically_relative, not fs::relative: the latter resolves symlinks, so a
-        // linked builtin would report the path of its target instead of its own.
         const fs::path relative = entry.path().lexically_relative(templateDir);
         if (relative.empty()) {
             continue;
@@ -493,7 +451,6 @@ void Prefix::updateBuiltinLibs(const std::string& copyPatterns) {
         if (fileIsWineBuiltinDll(destination)) {
             fs::remove(destination, error);
         } else if (fileExists(destination, false)) {
-            // The user or an installer replaced this builtin; leave it alone.
             continue;
         } else {
             makeDirs(destination.parent_path());
@@ -534,7 +491,6 @@ void Prefix::createFontSymlinks() {
     }
 }
 
-// Lays the chosen Direct3D libraries into the drive. Which ones those are is graphicsFiles()' answer, and asking Roblox to actually use them is Session::applyDllOverrides()' job -- that part is not drive state and has to happen on every launch, including the ones that never come through here.
 void Prefix::installGraphicsFiles(const GraphicsConfig& graphics) {
     const GraphicsFiles files = graphicsFiles(graphics);
 
@@ -571,68 +527,18 @@ void Prefix::installGraphicsFiles(const GraphicsConfig& graphics) {
     }
 }
 
-// Windows programs write their scratch files into AppData\\Local\\Temp, and every
-// one of them stays in the drive until something clears it out. Pointing it at a
-// folder of our own under the computer's temporary directory hands that job to
-// the system, which empties it on its own schedule.
-//
-// The folder is per user and per drive: a name everyone shares in a place
-// everyone can write is how one account ends up writing through another's link,
-// and two drives running at once must not share one scratch folder. Anything
-// already there that is not ours is left alone rather than replaced.
+// Windows programs fill Temp, and the drive never clears it.
 void Prefix::linkTempDir() {
-    struct stat info {};
-    if (::stat("/tmp", &info) != 0 || !S_ISDIR(info.st_mode)) {
-        return; // no temporary directory on this computer; leave the drive's own
+    const std::string cache = robloxCacheDir("studio", envOrEmpty("HOME"));
+    if (cache.empty()) {
+        return; // no home folder: the drive keeps its own
     }
 
-    const fs::path base = "/tmp/tuxblox-" + std::to_string(::getuid());
-    if (::mkdir(base.c_str(), 0700) != 0 && errno != EEXIST) {
-        return;
-    }
-    if (::lstat(base.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) || info.st_uid != ::getuid()) {
-        log("Not using " + base.string() + " for temporary files: it is not ours");
-        return;
-    }
-
-    struct stat prefixInfo {};
-    if (::stat(prefixDir.c_str(), &prefixInfo) != 0) {
-        return;
-    }
-    char leafName[64];
-    std::snprintf(leafName, sizeof(leafName), "%llx-%llx",
-                  static_cast<unsigned long long>(prefixInfo.st_dev),
-                  static_cast<unsigned long long>(prefixInfo.st_ino));
-    const fs::path leaf = base / leafName;
-    if (::mkdir(leaf.c_str(), 0700) != 0 && errno != EEXIST) {
-        return;
-    }
-    if (::lstat(leaf.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) || info.st_uid != ::getuid()) {
-        return;
-    }
-
-    std::error_code error;
     const fs::path temp = prefixDir / "drive_c/users" / accountFolder() / "AppData/Local/Temp";
-    if (isSymlink(temp)) {
-        if (fs::read_symlink(temp, error) == leaf) {
-            return; // already points at it
-        }
-        fs::remove(temp, error);
-    } else if (fileExists(temp, true)) {
-        if (!fs::is_empty(temp, error) || error) {
-            return; // someone's files are in there; not ours to move
-        }
-        fs::remove(temp, error);
-    }
-
     makeDirs(temp.parent_path());
-    fs::create_directory_symlink(leaf, temp, error);
-    if (error) {
-        log("Could not point the drive's temporary folder at " + leaf.string());
-    }
+    moveFolderAndLink(temp, cache);
 }
 
-// Points the drive's Desktop, Documents, Downloads, Music, Pictures and Videos at the matching folders in the user's home, so Roblox can open and save there directly instead of only seeing files handed to it one at a time.
 void Prefix::linkHostUserFolders() {
     const std::string home = envOrEmpty("HOME");
     if (home.empty()) {
@@ -641,7 +547,6 @@ void Prefix::linkHostUserFolders() {
 
     const fs::path account = prefixDir / "drive_c/users" / accountFolder();
 
-    // Before Documents starts pointing at the real one, or this would be carried into it.
     if (!removeLegacyBridgeRoot(account / "Documents")) {
         log("Could not remove the old \"TuxBlox Files\" folder; leaving it where it is.");
     }
@@ -664,11 +569,6 @@ void Prefix::linkHostUserFolders() {
     }
 }
 
-// Where Roblox's own data is kept. Normally a folder in the install folder, so that
-// rebuilding the virtual drive does not take a few gigabytes of installed Roblox down
-// with it. With the experimental Linux integration turned on it is the folder the
-// desktop names for application data instead, with the folders in robloxDataSplits()
-// carved out of it into the state and cache folders beside it.
 fs::path Prefix::robloxDataDir(const fs::path& installRoot) const {
     if (!flagBool("tbxFlagEnableExperimentalLinuxIntegration")) {
         return installRoot / "roblox";
@@ -680,9 +580,6 @@ fs::path Prefix::robloxDataDir(const fs::path& installRoot) const {
     return fs::path(data) / "roblox";
 }
 
-// Where the data is now, which is not always where it belongs: it moves when the
-// experimental Linux integration is switched either way, and a drive built before 3.10.0
-// kept it inside the drive. Empty when there is none yet.
 fs::path Prefix::currentRobloxDataDir(const fs::path& robloxData,
                                       const fs::path& installRoot) const {
     std::error_code error;
@@ -698,11 +595,6 @@ fs::path Prefix::currentRobloxDataDir(const fs::path& robloxData,
     return {};
 }
 
-// Moves a folder to where it belongs and leaves a link behind in its place. One rename
-// wherever that is possible, which is instant however large the folder is and keeps every
-// folder in it, the empty ones included; linkHostFolder() moves entry by entry otherwise,
-// which is needed only when there is already something on both sides to merge. False when
-// something had to stay behind, which the caller reports.
 bool Prefix::moveFolderAndLink(const fs::path& from, const fs::path& to) {
     std::error_code error;
     const bool spare = !fileExists(to, false) ||
@@ -713,13 +605,9 @@ bool Prefix::moveFolderAndLink(const fs::path& from, const fs::path& to) {
         fs::rename(from, to, error);
     }
     makeDirs(to);
-    // A rename above leaves nothing at `from`, so this only creates the link; without one it moves what is there across first.
     return linkHostFolder(from, to) != HostFolderLink::Kept;
 }
 
-// Points the carved-out folders at the desktop's state and cache folders, or puts them
-// back when the integration is switched off again -- which has to be done either way, or
-// a folder would go on being written somewhere TuxBlox no longer believes it is.
 void Prefix::splitRobloxDataFolders(const fs::path& dataDir) {
     const bool wanted = flagBool("tbxFlagEnableExperimentalLinuxIntegration");
     const std::string home = envOrEmpty("HOME");
@@ -740,7 +628,6 @@ void Prefix::splitRobloxDataFolders(const fs::path& dataDir) {
             continue;
         }
 
-        // Switched off: only a link this made is undone, and only back into the folder it came out of.
         if (!isSymlink(inData) || fs::read_symlink(inData, error) != outside || error) continue;
         fs::remove(inData, error);
         if (!moveFolderAndLink(outside, inData)) {
@@ -754,8 +641,6 @@ void Prefix::splitRobloxDataFolders(const fs::path& dataDir) {
 }
 
 void Prefix::linkRobloxData() {
-    // Roblox keeps its installed versions, settings and logs here. It is always
-    // present, even in a brand-new prefix, and Roblox fills it in on first launch.
     const fs::path robloxData =
         prefixDir / "drive_c/users" / accountFolder() / "AppData/Local/Roblox";
 
@@ -770,10 +655,7 @@ void Prefix::linkRobloxData() {
     const fs::path current = currentRobloxDataDir(robloxData, installRoot);
 
     if (!current.empty() && current != dataDir) {
-        // Put the folders back before the data moves, so they travel with it rather than
-        // being left behind pointing into the place it moved out of.
         splitRobloxDataFolders(current);
-        // The data belongs at this path now, and what is there is TuxBlox's own shortcut to where it used to be.
         if (dataDir == inInstall && isSymlink(inInstall)) fs::remove(inInstall, error);
 
         if (!moveFolderAndLink(current, dataDir)) {
@@ -800,22 +682,16 @@ void Prefix::linkRobloxData() {
         break;
     }
 
-    // Nothing of TuxBlox's own is left in the install folder when the data is kept in the
-    // desktop's folders instead: every program finds it by following the folder inside the
-    // drive, which robloxDataDir() is the one rule for, so a second way to the same place
-    // would only be another thing able to go stale.
     if (dataDir != inInstall && isSymlink(inInstall)) fs::remove(inInstall, error);
 
     splitRobloxDataFolders(dataDir);
 }
-// The account folder this drive uses. Whatever Wine created is the truth, and when the drive holds more than one the host's own name settles it -- that is the folder %USERPROFILE% names, so it is where Windows programs will actually be writing.
 std::string Prefix::accountFolder() const {
     const std::string wanted = accountName();
     const std::string found = prefixAccountName(prefixDir, wanted);
     return found.empty() ? wanted : found;
 }
 
-// Older drives were built with a folder called "user". Renaming it keeps the installed Roblox, the login and the settings that live inside it.
 void Prefix::migrateAccountFolder() {
     const std::string wanted = accountName();
     switch (tuxblox::migrateAccountFolder(prefixDir, wanted)) {
@@ -834,7 +710,6 @@ void Prefix::migrateAccountFolder() {
     }
 }
 
-// Microsoft mode deletes our runtime out of the drive, and the template prefix is only copied over again on an upgrade, so switching back has to put the files there itself.
 void Prefix::restoreWebViewRuntime() {
     const fs::path runtime = fs::path(WebView2ApplicationDir) / kWebView2RuntimeVersion;
     for (const std::string& relative : WebView2RuntimeDlls) {
@@ -855,15 +730,12 @@ void Prefix::syncWebViewVersionKeys(bool microsoft) {
     }
 }
 
-// Recorded in the drive for the same reason as the line below: the part of the runtime that turns a
-// Windows shortcut on the desktop into a desktop entry runs Windows-side.
 void Prefix::recordShortcutTranslation() {
     setRegKeyValues(prefixDir / "user.reg", "Software\\\\TuxBlox",
                     {{"TranslateWindowsShortcuts",
                       flagBool("tbxFlagTranslateWindowsShortcuts") ? "\"Y\"" : "\"N\""}});
 }
 
-// Recorded in the drive because the parts of the runtime that act on it are Windows-side, where TuxBlox's own environment variables are deliberately not visible.
 void Prefix::recordWebViewMode() {
     const bool microsoft = useMicrosoftWebView();
     setRegKeyValues(prefixDir / "user.reg", "Software\\\\TuxBlox",
@@ -875,7 +747,6 @@ void Prefix::recordWebViewMode() {
         return;
     }
 
-    // Dropping the entries that point at a runtime we did not put there would break somebody's real install, which is the one Microsoft mode is meant to hand over to.
     if (!removeFakeWebViewRuntime(prefixDir)) {
         log("Leaving the WebView2 runtime in the virtual drive alone: it is not the one TuxBlox put there.");
         return;
@@ -884,8 +755,6 @@ void Prefix::recordWebViewMode() {
 }
 
 void Prefix::migrateUserPaths() {
-    // Wine's own compatibility links: apps that still use the Windows XP
-    // folder names find the modern ones through these.
     const std::string account = "drive_c/users/" + accountFolder() + "/";
     const std::array<std::array<std::string, 2>, 3> links = {{
         {account + "Local Settings/Application Data", "../AppData/Local"},
@@ -911,9 +780,6 @@ void Prefix::migrateUserPaths() {
 }
 
 void Prefix::canonicaliseRegistryPaths() {
-    // Roblox builds its paths by pasting onto %LOCALAPPDATA%, so the drive is
-    // only as capitalised as the strings the registry hands out. The folders
-    // themselves stay lower case: this drive cannot open a capitalised name.
     bool changed = false;
     for (const char* file : {"user.reg", "system.reg", "userdef.reg"}) {
         changed |= canonicaliseRegFile(prefixDir / file);
@@ -924,8 +790,6 @@ void Prefix::canonicaliseRegistryPaths() {
     }
 }
 
-// PlayStation pads Wine routes to its own hidraw implementation. Sony's vendor
-// id with the pads Wine names in is_dualshock4_gamepad/is_dualsense_gamepad.
 const char *const kPlayStationPads[] = {
     "054C/05C4", // DualShock 4 [CUH-ZCT1x]
     "054C/09CC", // DualShock 4 [CUH-ZCT2x]
@@ -934,10 +798,6 @@ const char *const kPlayStationPads[] = {
     "054C/0DF2", // DualSense Edge
 };
 
-// The desktop's subpixel layout, as one of rgb, bgr, none or "" when the
-// desktop does not say. This is the same X resource the graphics driver reads
-// when it decides how to rasterise a glyph, so reading it here is what keeps
-// the drive's answer and the rasteriser's behaviour from disagreeing.
 std::string detectHostSubpixel() {
     const std::string resources = runHostCmd({"xrdb", "-query"});
     std::istringstream lines(resources);
@@ -950,14 +810,9 @@ std::string detectHostSubpixel() {
     return "";
 }
 
-// An unscaled desktop, in the units Windows counts interface scale in.
 constexpr int kUnscaledDpi = 96;
 
-// The desktop's interface scale as a DPI. 0 means the desktop never said, which
-// is not the same as 96: it leaves the drive's own default alone.
 int detectHostDpi() {
-    // Xft.dpi is what an X11 desktop writes when the user picks a scale, and it
-    // arrives in the same resource dump the subpixel layout is read from.
     const std::string resources = runHostCmd({"xrdb", "-query"});
     std::istringstream lines(resources);
     std::string line;
@@ -970,8 +825,6 @@ int detectHostDpi() {
         }
     }
 
-    // A Wayland session leaves the X resources alone, so ask GNOME itself. It
-    // keeps a multiple of the unscaled size rather than a DPI.
     const std::string factor = trimmed(runHostCmd({"gsettings", "get",
             "org.gnome.desktop.interface", "text-scaling-factor"}));
     if (!factor.empty()) {
@@ -981,7 +834,6 @@ int detectHostDpi() {
         }
     }
 
-    // A session that scales by whole numbers says so here and nowhere else.
     const char* gdkScale = std::getenv("GDK_SCALE");
     if (gdkScale != nullptr) {
         const int scale = std::atoi(gdkScale);
@@ -992,17 +844,9 @@ int detectHostDpi() {
     return 0;
 }
 
-// A LOGFONTW for the registry: five LONGs, eight bytes of flags, then the
-// face name as 32 UTF-16 characters. Wine reads these back for the fonts it
-// reports through SystemParametersInfo.
 std::string logFontValue(const std::string& family, int points) {
     std::array<unsigned char, 92> blob{};
 
-    // Negative asks for a character height rather than a cell height, which is
-    // what a point size means. Always at the unscaled size: Windows keeps these
-    // fonts normalised to 96 DPI and scales them to the live one as it hands
-    // them out, so writing the scaled height here is what made the menus and
-    // the title bars come out twice the size on a desktop at 200%.
     const int height = -((points * kUnscaledDpi + 36) / 72);
     const unsigned int cellHeight = static_cast<unsigned int>(height);
     const unsigned int weight = 400;
@@ -1031,16 +875,10 @@ std::string logFontValue(const std::string& family, int points) {
 void Prefix::syncHostDpi() {
     const int detected = detectHostDpi();
 
-    // An unscaled desktop, or one that never said: the drive's own 96 is already
-    // right, and writing it would only leave a value behind to go stale.
     if (detected <= kUnscaledDpi) {
         return;
     }
 
-    // Studio's Qt reads this once at startup and sizes its whole interface from
-    // it, so a drive left at 96 draws it a quarter of the area the same desktop
-    // gives everything else on a 4K screen. Clamped because a desktop can report
-    // a scale nothing would fit on.
     const int dpi = detected > 480 ? 480 : detected;
     char value[24];
     std::snprintf(value, sizeof(value), "dword:%08x", static_cast<unsigned int>(dpi));
@@ -1053,9 +891,6 @@ void Prefix::syncHostDpi() {
     }
 }
 
-// Studio's own interface font, which it ships and loads itself, so it draws here exactly
-// as it does on Windows. Windows reports Segoe UI for these, and naming that instead is
-// close but visibly not the same face -- Studio's menus are the one place it shows.
 constexpr const char* kStudioUiFont = "Source Sans Pro";
 constexpr int kStudioUiPoints = 9;
 
@@ -1063,15 +898,11 @@ void Prefix::syncHostFont() {
     const std::string font = logFontValue(kStudioUiFont, kStudioUiPoints);
     const fs::path userReg = prefixDir / "user.reg";
 
-    // All six, because Studio takes its menus from one, its docked panel titles from
-    // another and its dialogs from a third, and on Windows they are the same font.
     bool changed = setRegKeyValues(userReg,
             "Control Panel\\\\Desktop\\\\WindowMetrics",
             {{"MessageFont", font}, {"MenuFont", font}, {"StatusFont", font},
              {"CaptionFont", font}, {"SmCaptionFont", font}, {"IconFont", font}});
 
-    // A drive built before this sent that name to Times New Roman, so the interface
-    // came out in a serif. New drives get this from the layer's own setup script.
     changed |= setRegKeyValues(userReg, "Software\\\\TuxBlox\\\\Fonts\\\\Replacements",
             {{"Segoe UI", "\"Selawik\""}, {"Segoe UI Semibold", "\"Selawik Semibold\""}});
 
@@ -1083,13 +914,6 @@ void Prefix::syncHostFont() {
 void Prefix::syncFontSmoothing() {
     const std::string layout = detectHostSubpixel();
 
-    // Windows reports smoothing type 2 on every machine, and Studio's Qt reads
-    // it once at startup to pick between its two text paths. Answering 1 sent
-    // it down the grey path, where it flattens the colour-striped glyphs the
-    // rasteriser actually returns into one grey channel -- which is what made
-    // its text heavier and softer than the same Qt on Windows. A desktop with
-    // no stripe order, or a vertical one Windows cannot describe, keeps the
-    // grey path, because there the flattening is correct.
     const bool striped = layout.empty() || layout == "rgb" || layout == "bgr";
     const std::string type = striped ? "dword:00000002" : "dword:00000001";
     const std::string orientation = (layout == "bgr") ? "dword:00000000" : "dword:00000001";
@@ -1104,23 +928,6 @@ void Prefix::syncFontSmoothing() {
 }
 
 void Prefix::syncHaptics() {
-    // Roblox asks for vibration through XInput -- its binaries carry
-    // HapticService, SetMotor and XInputSetState, and no Windows.Gaming.Input
-    // force-feedback interface at all. A PlayStation pad is not an XInput
-    // device, so unless something presents it as one the motors cannot be
-    // reached, on Windows either.
-    //
-    // Wine hands these pads to its own hidraw implementation, which describes
-    // the pad more fully but has no vibration. Turning hidraw off for just
-    // these devices hands them to SDL instead, which winexinput.sys then wraps
-    // as an XInput device, and the motors answer. The cost is one button off
-    // the pad, which is why the launcher offers this as a setting.
-    //
-    // Per device rather than the PROTON_DISABLE_HIDRAW variable that does the
-    // same thing: that one is global, and winebus reads it out of the Windows
-    // environment block, which TuxBlox filters precisely so Roblox cannot read
-    // the host's environment. Passing it would put the string
-    // "PROTON_DISABLE_HIDRAW" in front of Roblox.
     const bool enabled = envOrEmpty("TUXBLOX_HAPTICS") != "0";
     const std::string hidraw = enabled ? "dword:00000000" : "dword:00000001";
 
@@ -1138,8 +945,6 @@ void Prefix::syncHaptics() {
 }
 
 void Prefix::syncHostTheme() {
-    // The palette is applied once and then left alone, so colours set by hand
-    // in the drive's registry are never written over on a later launch.
     if (!getRegValue(prefixDir / "user.reg", "Software\\\\TuxBlox\\\\Theme", "Applied").empty()) {
         return;
     }
@@ -1163,9 +968,6 @@ void Prefix::syncHostTheme() {
     const fs::path userReg = prefixDir / "user.reg";
     const std::string lightTheme = (scheme == "light") ? "dword:00000001" : "dword:00000000";
 
-    // Read by uxtheme's ShouldAppsUseDarkMode()/ShouldSystemUseDarkMode() and
-    // by windows.ui's UISettings, which is how Studio's Qt UI and WebView2
-    // pick a colour scheme.
     bool changed = setRegKeyValues(userReg,
             "Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Themes\\\\Personalize",
             {{"AppsUseLightTheme", lightTheme}, {"SystemUsesLightTheme", lightTheme}});
@@ -1175,21 +977,12 @@ void Prefix::syncHostTheme() {
         colorValues[name] = "\"" + value.get<std::string>() + "\"";
     }
 
-    // GetSysColor(), meaning everything Wine draws itself.
     changed |= setRegKeyValues(userReg, "Control Panel\\\\Colors", colorValues);
 
-    // uxtheme keeps a second copy under ThemeManager as the "colours from
-    // before a theme was applied" backup, and restores it over the live ones
-    // whenever theming is switched off at runtime. Keeping the backup in step
-    // stops that restore repainting the prefix in Wine's old classic beige.
     changed |= setRegKeyValues(userReg,
             "Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\ThemeManager\\\\Control Panel\\\\Colors",
             colorValues);
 
-    // The colours above only reach controls Wine draws classically: the
-    // msstyles theme the template prefix ships paints scrollbars, buttons and
-    // tabs from baked-in light bitmaps, and Wine has no dark theme to switch
-    // to. So dark mode turns theming off and light mode turns it back on.
     changed |= setRegKeyValues(userReg,
             "Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\ThemeManager",
             {{"ThemeActive", scheme == "light" ? "\"1\"" : "\"0\""}});
@@ -1206,12 +999,6 @@ void Prefix::setup(Session& session) {
 
     const std::string oldVersion = readVersion();
 
-    // An upgrade replaces what TuxBlox itself laid down and nothing else. The
-    // tracked list says exactly which files those are, so a stale one cannot
-    // survive, while installed Roblox versions, the registry and anything else
-    // the user or Roblox added are left where they are. Rebuilding the whole
-    // prefix instead, as this used to, threw away 225MB of Windows files and
-    // every registry key on every release.
     if (!oldVersion.empty() && oldVersion != prefixVersion) {
         log("Prefix was built by TuxBlox " + oldVersion + ", updating it for " + prefixVersion);
         removeTrackedFiles(Removal::KeepAccumulatedState);
@@ -1253,18 +1040,12 @@ void Prefix::setup(Session& session) {
         fs::create_symlink("../drive_c", driveC, error);
     }
 
-    // No Z: drive. Mapping the whole host root as a drive letter is one of the
-    // most common ways to detect Wine, and Roblox lives entirely under C:, so
-    // nothing legitimately needs it. Absolute unix paths still resolve through
-    // ntdll's drive-independent fallback.
 
     const std::string dllCopyPatterns = []() {
         const std::string override = envOrEmpty("TUXBLOX_DLL_COPY");
         return override.empty() ? DefaultDllCopyPatterns : override;
     }();
 
-    // Anything here changing means the builtin libraries have to be laid down
-    // again, so it is recorded and compared on the next launch.
     std::string configInfo = prefixVersion;
     configInfo += "\n" + proton.fontsDir.string();
     configInfo += "\n" + proton.libDir.string();
@@ -1293,7 +1074,6 @@ void Prefix::setup(Session& session) {
         }
     }
 
-    // Last, because copyTemplatePrefix() and updateBuiltinLibs() both lay the WebView2 runtime back down from the template whenever the drive is missing it.
     recordWebViewMode();
     recordShortcutTranslation();
 

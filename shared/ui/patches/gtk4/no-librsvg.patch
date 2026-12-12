@@ -1,0 +1,329 @@
+--- a/gtk/gdktextureutils.c
++++ b/gtk/gdktextureutils.c
+@@ -28,138 +28,20 @@
+ #include "gtk/gtkenums.h"
+ #include "gtk/gtkbitmaskprivate.h"
+ 
+-#include <librsvg/rsvg.h>
+ 
+ /* {{{ svg helpers */
+ 
+-static gboolean
+-gdk_texture_get_rsvg_handle_size (RsvgHandle *handle, gdouble *out_width, gdouble *out_height)
+-{
+-#if LIBRSVG_CHECK_VERSION (2,52,0)
+-  gboolean has_viewbox;
+-  RsvgRectangle viewbox;
+-
+-  if (rsvg_handle_get_intrinsic_size_in_pixels (handle, out_width, out_height))
+-    return TRUE;
+-
+-  rsvg_handle_get_intrinsic_dimensions (handle,
+-                                        NULL, NULL, NULL, NULL,
+-                                        &has_viewbox,
+-                                        &viewbox);
+-
+-  if (has_viewbox)
+-    {
+-      *out_width = viewbox.width;
+-      *out_height = viewbox.height;
+-      return TRUE;
+-    }
+ 
+-  return FALSE;
+-#else
+-  RsvgDimensionData dim;
+-  rsvg_handle_get_dimensions (handle, &dim);
+-  if (out_width)
+-    *out_width = dim.width;
+-  if (out_height)
+-    *out_height = dim.height;
+-  return TRUE;
+-#endif
+-}
+-
+-static GdkTexture *
+-gdk_texture_new_from_rsvg (RsvgHandle  *handle,
+-                           int          width,
+-                           int          height,
+-                           GError     **error)
+-{
+-  int stride;
+-  guchar *data;
+-  cairo_surface_t *surface;
+-  cairo_t *cr;
+-  GdkTexture *texture = NULL;
+-
+-  stride = width * 4;
+-  data = g_new0 (guchar, stride * height);
+-
+-  surface = cairo_image_surface_create_for_data (data,
+-                                                 CAIRO_FORMAT_ARGB32,
+-                                                 width, height,
+-                                                 stride);
+-
+-  cr = cairo_create (surface);
+-
+-#if !LIBRSVG_CHECK_VERSION (2,52,0)
+-  {
+-    RsvgDimensionData dim;
+-    gdouble sx,sy,s;
+-
+-    rsvg_handle_get_dimensions (handle, &dim);
+-    sx = (gdouble)width / dim.width;
+-    sy = (gdouble)height / dim.height;
+-    s = MIN (sx, sy);
+-
+-    cairo_scale (cr, s, s);
+-  }
+-
+-  if (!rsvg_handle_render_cairo (handle, cr))
+-    g_set_error (error, GDK_TEXTURE_ERROR, GDK_TEXTURE_ERROR_CORRUPT_IMAGE,
+-                 "Error rendering SVG document (%s)", cairo_status_to_string (cairo_status (cr)));
+-  else
+-#else
+-  if (rsvg_handle_render_document (handle, cr,
+-                                   &(RsvgRectangle) { 0, 0, width, height },
+-                                   error))
+-#endif
+-    {
+-      GBytes *bytes;
+-
+-      bytes = g_bytes_new (data, stride * height);
+-      texture = gdk_memory_texture_new (width, height,
+-                                        GDK_MEMORY_DEFAULT,
+-                                        bytes,
+-                                        stride);
+-      g_bytes_unref (bytes);
+-    }
+-
+-  cairo_destroy (cr);
+-  cairo_surface_destroy (surface);
+-  g_free (data);
+-
+-  return texture;
+-}
+ 
+ static GdkTexture *
+ gdk_texture_new_from_svg_bytes (GBytes  *bytes,
+                                 double   scale,
+                                 GError **error)
+ {
+-  const guchar *data;
+-  gsize len;
+-  RsvgHandle *handle;
+-  GdkTexture *texture;
+-  int width, height;
+-  double w, h;
+-
+-  data = g_bytes_get_data (bytes, &len);
+-  handle = rsvg_handle_new_from_data (data, len, error);
+-  if (!handle)
+-    return NULL;
+-
+-  if (!gdk_texture_get_rsvg_handle_size (handle, &w, &h))
+-    {
+-      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+-                           "Svg image has no intrinsic size; please set one");
+-      g_object_unref (handle);
+-      return NULL;
+-    }
++  g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
++                       "SVG loading is not available in this build");
++  return NULL;
+ 
+-  width = ceil (w * scale);
+-  height = ceil (h * scale);
+-
+-  texture = gdk_texture_new_from_rsvg (handle, width, height, error);
+-  g_object_unref (handle);
+-
+-  return texture;
+ }
+ 
+ /* }}} */
+@@ -201,34 +83,6 @@
+                       NULL);
+ }
+ 
+-static GdkTexture *
+-load_symbolic_svg (RsvgHandle  *handle,
+-                   int          width,
+-                   int          height,
+-                   const char  *fg_color,
+-                   const char  *success_color,
+-                   const char  *warning_color,
+-                   const char  *error_color,
+-                   GError     **error)
+-{
+-  GdkTexture *texture = NULL;
+-  char *stylesheet;
+-
+-  stylesheet = make_stylesheet (fg_color, success_color, warning_color, error_color);
+-
+-  if (!rsvg_handle_set_stylesheet (handle, (const guint8 *) stylesheet, strlen (stylesheet), error))
+-    {
+-      g_prefix_error (error, "Could not set stylesheet");
+-      goto out;
+-    }
+-
+-  texture = gdk_texture_new_from_rsvg (handle, width, height, error);
+-
+-out:
+-  g_free (stylesheet);
+-
+-  return texture;
+-}
+ 
+ static gboolean
+ extract_plane (GdkTexture *src,
+@@ -344,106 +198,13 @@
+                                      GError   **error)
+ 
+ {
+-  RsvgHandle *handle;
+-  double w, h;
+-  const char *r_string = "rgb(255,0,0)";
+-  const char *g_string = "rgb(0,255,0)";
+-  gboolean only_fg;
+-  guchar *data;
+-  GBytes *data_bytes;
+-  GdkTexture *texture;
+-
+-  handle = rsvg_handle_new_from_data (g_bytes_get_data (bytes, NULL),
+-                                      g_bytes_get_size (bytes),
+-                                      error);
+-
+-  if (width == 0 || height == 0)
+-    {
+-      /* Fetch size from the original icon */
+-      if (!gdk_texture_get_rsvg_handle_size (handle, &w, &h))
+-        {
+-          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+-                       "Symbolic icon has no intrinsic size; please set one in its SVG");
+-          g_object_unref (handle);
+-          return NULL;
+-        }
+-
+-      width = (int) ceil (w);
+-      height = (int) ceil (h);
+-    }
+-
+-  if (!svg_has_symbolic_classes (bytes))
+-    {
+-      texture = gdk_texture_new_from_rsvg (handle, width, height, error);
+-
+-      if (texture)
+-        texture = keep_alpha (texture);
+-
+-      if (out_only_fg)
+-        *out_only_fg = TRUE;
+-
+-      g_object_unref (handle);
+-
+-      return texture;
+-    }
+-
+-  only_fg = TRUE;
+-  texture = NULL;
+-
+-  data = NULL;
+-  data_bytes = NULL;
+-
+-  for (int plane = 0; plane < 3; plane++)
+-    {
+-      GdkTexture *loaded;
+-
+-      /* Here we render the svg with all colors solid, this should
+-       * always make the alpha channel the same and it should match
+-       * the final alpha channel for all possible renderings. We
+-       * Just use it as-is for final alpha.
+-       *
+-       * For the 3 non-fg colors, we render once each with that
+-       * color as red, and every other color as green. The resulting
+-       * red will describe the amount of that color is in the
+-       * opaque part of the color. We store these as the rgb
+-       * channels, with the color of the fg being implicitly
+-       * the "rest", as all color fractions should add up to 1.
+-       */
+-      loaded = load_symbolic_svg (handle, width, height,
+-                                  g_string,
+-                                  plane == 0 ? r_string : g_string,
+-                                  plane == 1 ? r_string : g_string,
+-                                  plane == 2 ? r_string : g_string,
+-                                  error);
+-      if (loaded == NULL)
+-        goto out;
+-
+-      if (plane == 0)
+-        {
+-          data = g_new0 (guchar, 4 * width * height);
+-          data_bytes = g_bytes_new_take (data, 4 * width * height);
+-
+-          extract_plane (loaded, data, width, height, 3, 3);
+-        }
+-
+-      only_fg &= extract_plane (loaded, data, width, height, 0, plane);
+-
+-      g_object_unref (loaded);
+-    }
+-
+-  texture = gdk_memory_texture_new (width, height,
+-                                    GDK_MEMORY_R8G8B8A8,
+-                                    data_bytes,
+-                                    4 * width);
+-
+-out:
+-  g_bytes_unref (data_bytes);
+-  g_object_unref (handle);
+-
+   if (out_only_fg)
+-    *out_only_fg = only_fg;
++    *out_only_fg = FALSE;
++
++  g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
++                       "SVG loading is not available in this build");
++  return NULL;
+ 
+-  return texture;
+ }
+ 
+ /* }}} */
+@@ -559,20 +320,13 @@
+                                       GCancellable  *cancellable,
+                                       GError       **error)
+ {
+-  RsvgHandle *handle;
+-  GdkTexture *texture;
+-
+   if (only_fg)
+     *only_fg = FALSE;
+ 
+-  handle = rsvg_handle_new_from_stream_sync (stream, NULL, RSVG_HANDLE_FLAGS_NONE, NULL, error);
+-  if (!handle)
+-    return NULL;
++  g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
++                       "SVG loading is not available in this build");
++  return NULL;
+ 
+-  texture = gdk_texture_new_from_rsvg (handle, width, height, error);
+-  g_object_unref (handle);
+-
+-  return texture;
+ }
+ 
+ GdkTexture *
+--- a/meson.build
++++ b/meson.build
+@@ -492,10 +492,7 @@
+ png_dep           = dependency('libpng', 'png')
+ tiff_dep          = dependency('libtiff-4', 'tiff')
+ jpeg_dep          = dependency('libjpeg', 'jpeg')
+-rsvg_dep          = dependency('librsvg-2.0', version: rsvg_req, required: false)
+-if not rsvg_dep.found()
+-  rsvg_dep        = dependency('librsvg-2.0', version: ['>= 2.40.23', '< 2.41'])
+-endif
++rsvg_dep          = dependency('', required: false)
+ epoxy_dep         = dependency('epoxy', version: epoxy_req)
+ xkbdep            = dependency('xkbcommon', version: xkbcommon_req, required: wayland_enabled)
+ graphene_dep      = dependency('graphene-gobject-1.0', version: graphene_req,

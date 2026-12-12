@@ -170,6 +170,16 @@ void extractTarZst(const std::string& archivePath, const std::string& destDir,
         "extractTarZst");
 }
 
+void extractTarGz(const std::string& archivePath, const std::string& destDir,
+                  const TarExtractProgressFn& onProgress) {
+    extractArchive(archivePath, destDir, onProgress,
+        [](struct archive* a) {
+            archive_read_support_filter_gzip(a);
+            archive_read_support_format_tar(a);
+        },
+        "extractTarGz");
+}
+
 void extractZip(const std::string& archivePath, const std::string& destDir,
                  const TarExtractProgressFn& onProgress) {
     extractArchive(archivePath, destDir, onProgress,

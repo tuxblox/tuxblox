@@ -31,20 +31,26 @@ TUXBLOX_RM_DIST ?=
 
 NODIST ?=
 
+CARGO_DIR ?= $(HOME)/.cargo-tuxblox
+
 BUILD := $(ROOT)/build
 ART := $(BUILD)/.artifacts
 PROTON := $(ART)/proton
-UI_DIST := $(ROOT)/shared/ui/dist
+GLSLANG_EXT := $(ROOT)/compat/submodules/glslang-externals
+UI_SUBMODULES := $(shell ls -d $(ROOT)/shared/ui/submodules/*/ 2>/dev/null | head -1)
+UI_REVS := $(shell git -C $(ROOT) ls-files --stage shared/ui/submodules 2>/dev/null | awk '{n=split($$4,p,"/"); print p[n]"="substr($$2,1,12)}' | tr '\n' ' ')
+UI_DIST := $(ART)/ui
 
 NATIVE := $(BUILD)/native
 LAUNCHER := $(NATIVE)/TuxBloxLauncher
 INSTALLER := $(NATIVE)/TuxBloxInstaller
 STUDIO_MCP := $(NATIVE)/studio-mcp
 COMPAT := $(NATIVE)/compat/main
-UI_STACK_VERSION := $(shell sed -n 's/^UI_STACK_VERSION=//p' shared/ui/versions.env)
-UI := $(UI_DIST)/ui-stack-$(UI_STACK_VERSION)-x86_64.tar.zst
+ROSEMARY := $(NATIVE)/compat/rosemary
+DARWIN_BUNDLE := $(NATIVE)/compat/minidarwin-x86_64.bundle
+UI := $(UI_DIST)/ui-stack-x86_64.tar.zst
 LIBS := $(ART)/shared/lib/libcurl.a
-PATCHES := $(ART)/.patches
+SUBMODULES := $(ART)/.submodules
 PODMAN := $(ART)/.podman
 
 COMPAT_VERSION := $(shell cat compat/VERSION 2>/dev/null)
@@ -56,13 +62,13 @@ CHANNEL_ENV := $(TUXBLOX_CHANNEL)
 RELEASE = $(or $(RELEASE_ENV),$(shell $(RELEASE_AWK) 2>/dev/null))
 CHANNEL = $(or $(CHANNEL_ENV),$(shell sed -n 3p VERSION 2>/dev/null | tr -d '[:space:]'))
 
+FONTS_SOURCE = $(shell cat $(ROOT)/shared/ui/fonts/*.ttf 2>/dev/null | sha256sum | cut -c1-12)
 LIBADWAITA_DIR := $(shell cd $(ROOT)/shared/ui 2>/dev/null && pwd -P)/libadwaita
 LIBADWAITA_HEAD = $(shell d=$(LIBADWAITA_DIR); [ "$$(git -C $$d rev-parse --show-toplevel 2>/dev/null)" = "$$d" ] || exit 0; printf '%s%s' "$$(git -C $$d rev-parse HEAD)" "$$([ -n "$$(git -C $$d status --porcelain)" ] && echo -dirty)")
 LIBADWAITA_SHORT = $(shell d=$(LIBADWAITA_DIR); [ "$$(git -C $$d rev-parse --show-toplevel 2>/dev/null)" = "$$d" ] || exit 0; printf '%s%s' "$$(git -C $$d rev-parse --short HEAD)" "$$([ -n "$$(git -C $$d status --porcelain)" ] && echo -dirty)")
-LIBADWAITA_COMMIT = $(shell for t in $(UI_DIST)/ui-stack-*.tar.zst; do [ -f "$$t" ] || continue; c=$$(zstd -dc "$$t" 2>/dev/null | tar -xO LIBADWAITA_COMMIT 2>/dev/null | tr -d '[:space:]'); if [ -n "$$c" ]; then printf '%s' "$$c"; exit 0; fi; done; printf '%s' "$(LIBADWAITA_HEAD)")
 CCACHE_DIR ?= $(HOME)/.ccache
 
-UI_MOUNTS := -v $(CURDIR)/shared/ui/src:/ui-src:ro -v $(CURDIR)/shared/ui/dist/dev:/ui-dev:ro
+UI_MOUNTS := -v $(CURDIR)/shared/ui/src:/ui-src:ro -v $(UI_DIST)/dev:/ui-dev:ro
 UI_ARGS := -DTUXBLOX_UI_STACK_DEV=/ui-dev -DTUXBLOX_UI_SRC=/ui-src
 ifdef TUXBLOX_HEADLESS_ONLY
 UI_MOUNTS :=
@@ -73,16 +79,18 @@ WEBVIEW := $(ROOT)/compat/webkitgtk/prebuilt/webkitgtk-$(WEBKITGTK_VERSION)-x86_
 
 FIND := find -L
 SHARED_SRC := $(shell $(FIND) shared -type f \
-	-not -path 'shared/ui/dist/*' -not -path 'shared/ui/sources/*' \
+	-not -path 'shared/ui/submodules/*' \
 	-not -path 'shared/ui/libadwaita/*' 2>/dev/null)
-LAUNCHER_SRC := $(shell $(FIND) launcher/src launcher/CMakeLists.txt -type f 2>/dev/null)
-INSTALLER_SRC := $(shell $(FIND) installer/src installer/CMakeLists.txt -type f 2>/dev/null)
+LAUNCHER_SRC := $(shell $(FIND) launcher/src launcher/cmake launcher/CMakeLists.txt -type f 2>/dev/null)
+INSTALLER_SRC := $(shell $(FIND) installer/src installer/cmake installer/CMakeLists.txt -type f 2>/dev/null)
 STUDIO_MCP_SRC := $(shell $(FIND) studio-mcp/src studio-mcp/CMakeLists.txt -type f 2>/dev/null)
 # third_party_licenses and LICENSE are staged into the layer below, so a licence that arrives or
 # leaves has to rebuild it: the layer ships its own copy and nothing else would notice.
-COMPAT_SRC := $(shell $(FIND) compat/tuxblox compat/wine/dlls compat/wine/programs compat/patches \
+COMPAT_SRC := $(shell $(FIND) compat/tuxblox compat/wine/dlls compat/wine/programs compat/wine/server compat/patches \
 	compat/Makefile.in compat/configure.sh compat/webkitgtk/prebuilt \
 	third_party_licenses LICENSE -type f 2>/dev/null)
+ROSEMARY_SRC := $(shell $(FIND) compat/rosemary/crates compat/rosemary/third_party \
+	compat/rosemary/Cargo.toml compat/rosemary/Cargo.lock -type f 2>/dev/null)
 
 export TUXBLOX_SKIP_DEPS := 1
 export TUXBLOX_MAKE_JOBS := $(JOBS)
@@ -120,55 +128,62 @@ installer: bump-build record-provenance $(INSTALLER)
 
 ASSETS_DIR := $(BUILD)/assets
 ASSET_SIZES := 1024 512 256 128 64 32
-ASSET_SVGS := $(wildcard assets/*.svg)
+ASSET_FILES := $(shell $(FIND) assets -type f 2>/dev/null)
 TUXBLOX_ICONS := $(foreach s,$(ASSET_SIZES),$(ASSETS_DIR)/tuxblox/$(s)x$(s).png)
 
 assets: $(TUXBLOX_ICONS)
 
-$(TUXBLOX_ICONS): $(ASSETS_DIR)/tuxblox/%.png: assets/tuxblox.svg
+$(TUXBLOX_ICONS): $(ASSETS_DIR)/tuxblox/%.png: assets/images/tuxblox.svg
 	@command -v rsvg-convert >/dev/null 2>&1 || { \
 	    printf '!! rsvg-convert not found, so the icons cannot be rendered. Install librsvg.\n' >&2; exit 1; }
 	@mkdir -p $(@D)
 	rsvg-convert -w $(firstword $(subst x, ,$*)) -h $(firstword $(subst x, ,$*)) $< -o $@
 
 APPIMAGE_DIR := $(BUILD)/appimage
-APPIMAGE_APPDIR := $(APPIMAGE_DIR)/TuxBloxInstaller.AppDir
-APPIMAGE := $(APPIMAGE_DIR)/TuxBloxInstaller.AppImage
+APPIMAGE_APPDIR := $(APPIMAGE_DIR)/TuxBlox.AppDir
+APPIMAGE := $(APPIMAGE_DIR)/TuxBlox.AppImage
+APPIMAGE_PARTS := compat libtuxblox TuxBloxLauncher studio-mcp
 
-appimage:
-	@mkdir -p $(APPIMAGE_DIR)
-	$(MAKE) --no-print-directory TUXBLOX_APPIMAGE=1 TUXBLOX_SKIP_SMOKE=1 INSTALLER=$(APPIMAGE_DIR)/TuxBloxInstaller installer
+appimage: $(TUXBLOX_ICONS)
+	@missing=''; \
+	for p in $(APPIMAGE_PARTS); do \
+	    [ -e '$(NATIVE)'/$$p ] || missing="$$missing $$p"; \
+	done; \
+	[ -z "$$missing" ] && exit 0; \
+	for p in $$missing; do \
+	    case $$p in compat) t=compat ;; studio-mcp) t=studio-mcp ;; *) t=launcher ;; esac; \
+	    printf '!! build/native/%s is missing, run: make %s\n' "$$p" "$$t" >&2; \
+	done; exit 1
 	@rm -rf $(APPIMAGE_APPDIR)
-	@mkdir -p $(APPIMAGE_APPDIR)/usr/bin $(APPIMAGE_APPDIR)/usr/share/licenses
-	tar --zstd -xf $(UI) -C $(APPIMAGE_APPDIR)/usr
-	cp $(ART)/installer/TuxBloxInstaller-ui $(APPIMAGE_APPDIR)/usr/TuxBloxInstaller-ui
-	cp $(APPIMAGE_DIR)/TuxBloxInstaller $(APPIMAGE_APPDIR)/usr/bin/TuxBloxInstaller
-	cp $(ASSETS_DIR)/tuxblox/256x256.png $(APPIMAGE_APPDIR)/tuxblox-installer.png
-	cp packaging/appimage/tuxblox-installer.desktop $(APPIMAGE_APPDIR)/tuxblox-installer.desktop
+	@mkdir -p $(APPIMAGE_APPDIR)/usr/tuxblox $(APPIMAGE_APPDIR)/usr/share/licenses
+	@# cp -a, because -L would flatten the layer's symlinks into gigabytes
+	for p in $(APPIMAGE_PARTS); do cp -a $(NATIVE)/$$p $(APPIMAGE_APPDIR)/usr/tuxblox/$$p; done
+	cp $(ASSETS_DIR)/tuxblox/256x256.png $(APPIMAGE_APPDIR)/net.tuxblox.TuxBlox.png
+	cp packaging/appimage/net.tuxblox.TuxBlox.desktop $(APPIMAGE_APPDIR)/net.tuxblox.TuxBlox.desktop
 	cp -a third_party_licenses/. $(APPIMAGE_APPDIR)/usr/share/licenses/
-	ln -sf usr/bin/TuxBloxInstaller $(APPIMAGE_APPDIR)/AppRun
+	install -Dm755 packaging/appimage/AppRun $(APPIMAGE_APPDIR)/AppRun
+	sed -i 's|^TUXBLOX_PACKAGED_CHANNEL=.*|TUXBLOX_PACKAGED_CHANNEL=$(CHANNEL)|' $(APPIMAGE_APPDIR)/AppRun
+	@# Staging reads this binary's compiled-in release
+	cp $(NATIVE)/TuxBloxLauncher $(APPIMAGE_DIR)/TuxBloxLauncher
+	@# A failed pack must leave no image behind, or the next deploy publishes the last one
+	rm -f $(APPIMAGE)
 	@if command -v appimagetool >/dev/null 2>&1; then \
 	    appimagetool $(APPIMAGE_APPDIR) $(APPIMAGE); \
 	else \
 	    printf '!! appimagetool was not found, so the AppDir was assembled but not packed\n' >&2; \
-	    printf '   it runs in place: APPDIR=%s %s/AppRun\n' '$(APPIMAGE_APPDIR)' '$(APPIMAGE_APPDIR)' >&2; \
+	    printf '   it runs in place: %s/AppRun\n' '$(APPIMAGE_APPDIR)' >&2; \
 	fi
-	@printf ':: the AppImage variant stays in %s, build/native/TuxBloxInstaller is untouched\n' '$(APPIMAGE_DIR)'
+	@printf ':: the AppImage variant stays in %s, build/native is untouched\n' '$(APPIMAGE_DIR)'
 
 FLATPAK_DIR := $(BUILD)/flatpak
 FLATPAK_BUNDLE := $(FLATPAK_DIR)/net.tuxblox.TuxBlox.flatpak
 FLATPAK_MANIFEST := packaging/flatpak/net.tuxblox.TuxBlox.yml
 FLATPAK_LOCAL_MANIFEST := $(FLATPAK_DIR)/net.tuxblox.TuxBlox.local.yml
 # Only a working tree holds these, so a published manifest cannot name them
-FLATPAK_LOCAL_SKIPS := .superpowers build build.log logs workspace shared/ui/dist shared/ui/sources
+FLATPAK_LOCAL_SKIPS := .superpowers build build.log logs workspace
 
-FLATPAK_CMAKE_ARGS = -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DTUXBLOX_SYSTEM_LIBS=ON -DTUXBLOX_SYSTEM_UI=ON -DTUXBLOX_FLATPAK=ON \
-    -DTUXBLOX_UI_SRC=$(ROOT)/shared/ui/src -DTUXBLOX_ASSETS=$(ROOT)/assets \
-    -DTUXBLOX_ASSETS_BUILD=$(ASSETS_DIR) -DTUXBLOX_SHARED_CRYPTO=$(ROOT)/shared/crypto/src \
-    -DTUXBLOX_SHARED_RELEASE=$(ROOT)/shared/release/src -DTUXBLOX_SHARED_FLAGS=$(ROOT)/shared/flags \
-    -DTUXBLOX_SHARED_PATHS=$(ROOT)/shared/paths/src -DTUXBLOX_I18N_DIR=$(ROOT)/shared/i18n \
-    -DTUXBLOX_TRANSLATIONS_DIR=$(ROOT)/shared/translations
+# Where the manifest places the already-built components inside the sandbox
+FLATPAK_PREBUILT := prebuilt
 
 FLATPAK_DESKTOP_FILES = net.tuxblox.TuxBlox net.tuxblox.TuxBlox.Player \
     net.tuxblox.TuxBlox.Studio net.tuxblox.TuxBlox.Place
@@ -176,21 +191,32 @@ FLATPAK_DESKTOP_FILES = net.tuxblox.TuxBlox net.tuxblox.TuxBlox.Player \
 # Only flatpak-builder sets FLATPAK_DEST
 ifdef FLATPAK_DEST
 flatpak: $(TUXBLOX_ICONS)
-	cmake -B $(FLATPAK_DIR)/launcher-build -S $(ROOT)/launcher $(FLATPAK_CMAKE_ARGS)
-	cmake --build $(FLATPAK_DIR)/launcher-build -j$(JOBS)
-	cmake -B $(FLATPAK_DIR)/studio-mcp-build -S $(ROOT)/studio-mcp -G Ninja -DCMAKE_BUILD_TYPE=Release \
-	    -DTUXBLOX_LAUNCHER_DIR=$(ROOT)/launcher -DTUXBLOX_SHARED_RELEASE=$(ROOT)/shared/release/src
-	cmake --build $(FLATPAK_DIR)/studio-mcp-build -j$(JOBS)
-	cd $(FLATPAK_DIR)/studio-mcp-build && ctest --output-on-failure
-	install -Dm755 $(FLATPAK_DIR)/launcher-build/TuxBloxLauncher $(FLATPAK_DEST)/tuxblox/TuxBloxLauncher
-	install -Dm755 $(FLATPAK_DIR)/studio-mcp-build/studio-mcp $(FLATPAK_DEST)/tuxblox/studio-mcp
+	@missing=''; \
+	for p in compat libtuxblox TuxBloxLauncher studio-mcp; do \
+	    [ -e '$(FLATPAK_PREBUILT)'/$$p ] || missing="$$missing $$p"; \
+	done; \
+	[ -z "$$missing" ] && exit 0; \
+	for p in $$missing; do \
+	    case $$p in compat) t=compat ;; studio-mcp) t=studio-mcp ;; *) t=launcher ;; esac; \
+	    printf '!! %s is missing, run: make %s\n' "build/native/$$p" "$$t" >&2; \
+	done; exit 1
+	install -Dm755 $(FLATPAK_PREBUILT)/TuxBloxLauncher $(FLATPAK_DEST)/tuxblox/TuxBloxLauncher
+	install -Dm755 $(FLATPAK_PREBUILT)/studio-mcp $(FLATPAK_DEST)/tuxblox/studio-mcp
+	@# cp -a, because -L would flatten the layer's symlinks into gigabytes
+	rm -rf $(FLATPAK_DEST)/tuxblox/compat $(FLATPAK_DEST)/tuxblox/libtuxblox
+	cp -a $(FLATPAK_PREBUILT)/compat $(FLATPAK_DEST)/tuxblox/compat
+	cp -a $(FLATPAK_PREBUILT)/libtuxblox $(FLATPAK_DEST)/tuxblox/libtuxblox
 	install -Dm755 packaging/flatpak/tuxblox $(FLATPAK_DEST)/bin/tuxblox
+	sed -i 's|^TUXBLOX_PACKAGED_CHANNEL=.*|TUXBLOX_PACKAGED_CHANNEL=$(CHANNEL)|' $(FLATPAK_DEST)/bin/tuxblox
 	install -Dm644 packaging/flatpak/ld.so.conf $(FLATPAK_DEST)/etc/ld.so.conf
 	for d in $(FLATPAK_DESKTOP_FILES); do \
 	    install -Dm644 packaging/flatpak/$$d.desktop $(FLATPAK_DEST)/share/applications/$$d.desktop; \
 	done
 	install -Dm644 packaging/flatpak/net.tuxblox.TuxBlox.metainfo.xml \
 	    $(FLATPAK_DEST)/share/metainfo/net.tuxblox.TuxBlox.metainfo.xml
+	@# Without this the place entry above names types no database defines, so no Roblox file matches it
+	install -Dm644 packaging/flatpak/net.tuxblox.TuxBlox.mime.xml \
+	    $(FLATPAK_DEST)/share/mime/packages/net.tuxblox.TuxBlox.xml
 	for s in 128 256 512; do \
 	    install -Dm644 $(ASSETS_DIR)/tuxblox/$${s}x$${s}.png \
 	        $(FLATPAK_DEST)/share/icons/hicolor/$${s}x$${s}/apps/net.tuxblox.TuxBlox.png; \
@@ -225,9 +251,9 @@ flatpak:
 	@# flatpak-builder --run nests a sandbox that bwrap refuses
 	@if [ -z "$$TUXBLOX_SKIP_SMOKE" ]; then \
 	    printf ':: Smoke testing the bundle\n'; \
-	    flatpak build $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher --version | grep -qE '^[0-9]+(\.[0-9]+)+$$' \
+	    flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher --version | grep -qE '^[0-9]+(\.[0-9]+)+$$' \
 	        || { printf '!! --version did not answer a bare version\n' >&2; exit 1; }; \
-	    env -u DISPLAY -u WAYLAND_DISPLAY flatpak build $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher \
+	    env -u DISPLAY -u WAYLAND_DISPLAY flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher \
 	        >/dev/null 2>$(FLATPAK_DIR)/smoke-nodisplay.txt; \
 	    [ $$? -eq 1 ] || { printf '!! a run with no display should exit 1\n' >&2; exit 1; }; \
 	    grep -q TuxBlox $(FLATPAK_DIR)/smoke-nodisplay.txt \
@@ -242,7 +268,7 @@ studio-mcp: bump-build record-provenance $(STUDIO_MCP)
 ifdef NODIST
 compat: bump-build record-provenance compat-build
 else
-compat: bump-build record-provenance $(COMPAT)
+compat: bump-build record-provenance $(COMPAT) $(ROSEMARY) $(DARWIN_BUNDLE)
 endif
 
 .PHONY: bump-build
@@ -290,9 +316,18 @@ $(PODMAN): Containerfile
 	podman build -t tuxblox-builder -f $(ROOT)/Containerfile $(ROOT)
 	@touch $@
 
-$(PATCHES): compat/Makefile.in $(wildcard compat/patches/*/*)
+$(SUBMODULES): .gitmodules
 	@mkdir -p $(dir $@)
-	$(ROOT)/compat/apply-patches.sh
+	@# FEX is 1.4GB and only builds for aarch64 targets, so x86_64 never needs it
+	@set -e; cd $(ROOT); \
+	if [ "$${TARGET_ARCH:-x86_64}" = arm64 ]; then \
+	    git submodule update --init --force -- compat; \
+	else \
+	    git config -f .gitmodules --get-regexp '^submodule\..*\.path$$' | awk '{print $$2}' | \
+	        grep '^compat/' | grep -v '/FEX$$' | \
+	        xargs -r git submodule update --init --force --; \
+	fi; \
+	git submodule update --init -- shared
 	@touch $@
 
 LIBS_SUBMODULES := shared/crypto/openssl:OPENSSL_COMMIT shared/network/libcurl:CURL_COMMIT \
@@ -313,13 +348,12 @@ $(LIBS): $(wildcard shared/tools/libs-*.sh) | $(PODMAN)
 define UI_BUILD
 set -euo pipefail
 
-source /src/ui/versions.env
 
 Prefix=/opt/tuxblox-ui
 LibDir="$$Prefix/lib/x86_64-linux-gnu"
 Markers="$$Prefix/.done"
 JOBS="$${JOBS:-$$(nproc)}"
-SourcesDir="$${TUXBLOX_SOURCES_DIR:-/sources}"
+SourcesDir="$${TUXBLOX_SOURCES_DIR:-/submodules}"
 mkdir -p "$$Prefix" "$$Markers" /build
 
 export PKG_CONFIG_PATH="$$LibDir/pkgconfig:$$Prefix/lib/pkgconfig:$$Prefix/share/pkgconfig"
@@ -329,17 +363,48 @@ export CFLAGS="-O2"
 export CXXFLAGS="-O2"
 export PATH="$$Prefix/bin:$$PATH"
 
-extractSource() {
-    local archive="$$1" destDir="$$2"
-    local path="$$SourcesDir/$$archive"
-    if [ ! -f "$$path" ]; then
-        printf 'ERROR: missing source archive: %s\n' "$$archive" >&2
-        printf '       run shared/ui/fetch-sources.sh to fill %s\n' "$$SourcesDir" >&2
+applyPatches() {
+    local name="$$1" dir="$$2" patchDir="/src/ui/patches/$$1"
+    [ -d "$$patchDir" ] || return 0
+    local found=0
+    for p in "$$patchDir"/*.patch; do
+        [ -e "$$p" ] || continue
+        found=1
+        if ! patch -p1 -d "$$dir" < "$$p"; then
+            printf 'ERROR: %s did not apply to %s\n' "$$p" "$$name" >&2
+            exit 1
+        fi
+    done
+    if [ "$$found" -eq 0 ]; then
+        printf 'ERROR: patches/%s holds no patch, so it would never be applied\n' "$$name" >&2
+        exit 1
+    fi
+}
+
+copySource() {
+    local name="$$1" destDir="$$2" sub="$${3:-}"
+    local path="$$SourcesDir/$$name"
+    [ -n "$$sub" ] && path="$$path/$$sub"
+    if [ -z "$$(ls -A "$$path" 2>/dev/null)" ]; then
+        printf 'ERROR: submodule %s is empty\n' "$$name" >&2
+        printf '       run: git submodule update --init --recursive shared/ui/submodules/%s\n' "$$name" >&2
         return 1
     fi
     rm -rf "$$destDir"
     mkdir -p "$$destDir"
-    tar -xf "$$path" -C "$$destDir" --strip-components=1
+    cp -a "$$path/." "$$destDir/"
+}
+
+bootstrapAutotools() {
+    local dir="$$1"
+    cd "$$dir"
+    [ -f configure ] && return 0
+    if [ ! -f configure.ac ] && [ ! -f configure.in ]; then
+        printf 'ERROR: %s carries no configure.ac\n' "$$dir" >&2
+        return 1
+    fi
+    # Preferred over a project's own autogen.sh, which need not run libtoolize.
+    if [ -d m4 ]; then autoreconf -fi -I m4; else autoreconf -fi; fi
 }
 
 mesonBuild() {
@@ -349,8 +414,16 @@ mesonBuild() {
     ninja -C "/build/$$name/_b" -j"$$JOBS" install
 }
 
+revOf() {
+    local want="$$1" pair=""
+    for pair in $$UI_REVS; do
+        case "$$pair" in "$$want="*) printf '%s' "$${pair#*=}"; return 0 ;; esac
+    done
+    printf 'unpinned'
+}
+
 runStep() {
-    local name="$$1" version="$$2" func="$$3" marker="$$Markers/$$1-$$2-stack$$UI_STACK_VERSION"
+    local name="$$1" version="$$2" func="$$3" marker="$$Markers/$$1-$$2"
     if [ -e "$$marker" ]; then
         printf ':: Skipping %s %s (already built)\n' "$$name" "$$version"
         return 0
@@ -361,7 +434,7 @@ runStep() {
 }
 
 buildZlib() {
-    extractSource "zlib-$${ZLIB_VERSION}.tar.gz" /build/zlib
+    copySource zlib /build/zlib
     cd /build/zlib
     ./configure --prefix="$$Prefix" --libdir="$$LibDir"
     make -j"$$JOBS"
@@ -371,7 +444,7 @@ buildZlib() {
 }
 
 buildPcre2() {
-    extractSource "pcre2-$${PCRE2_VERSION}.tar.bz2" /build/pcre2
+    copySource pcre2 /build/pcre2
     cd /build/pcre2
     ./configure --prefix="$$Prefix" --libdir="$$LibDir" --disable-static \
         --enable-pcre2-8 --disable-pcre2-16 --disable-pcre2-32 --enable-unicode
@@ -381,7 +454,8 @@ buildPcre2() {
 }
 
 buildExpat() {
-    extractSource "expat-$${EXPAT_VERSION}.tar.xz" /build/expat
+    copySource expat /build/expat expat
+    bootstrapAutotools /build/expat
     cd /build/expat
     ./configure --prefix="$$Prefix" --libdir="$$LibDir" --disable-static --without-docbook --without-examples --without-tests
     make -j"$$JOBS"
@@ -390,7 +464,7 @@ buildExpat() {
 }
 
 buildLibpng() {
-    extractSource "libpng-$${LIBPNG_VERSION}.tar.xz" /build/libpng
+    copySource libpng /build/libpng
     cd /build/libpng
     ./configure --prefix="$$Prefix" --libdir="$$LibDir" --disable-static
     make -j"$$JOBS"
@@ -400,7 +474,8 @@ buildLibpng() {
 }
 
 buildLibffi() {
-    extractSource "libffi-$${LIBFFI_VERSION}.tar.gz" /build/libffi
+    copySource libffi /build/libffi
+    bootstrapAutotools /build/libffi
     cd /build/libffi
     ./configure --prefix="$$Prefix" --libdir="$$LibDir" --disable-static --disable-docs
     make -j"$$JOBS"
@@ -412,18 +487,19 @@ buildLibffi() {
 }
 
 buildGlib() {
-    extractSource "glib-$${GLIB_VERSION}.tar.xz" /build/glib
+    copySource glib /build/glib
     mesonBuild glib -Dtests=false -Dselinux=disabled -Dlibmount=disabled
 }
 
 buildZstd() {
-    extractSource "zstd-$${ZSTD_VERSION}.tar.gz" /build/zstd
+    copySource zstd /build/zstd
     make -C /build/zstd/lib -j"$$JOBS" install PREFIX="$$Prefix" libdir="$$LibDir"
     make -C /build/zstd/programs -j"$$JOBS" install PREFIX="$$Prefix"
 }
 
 buildLibtiff() {
-    extractSource "tiff-$${TIFF_VERSION}.tar.gz" /build/libtiff
+    copySource libtiff /build/libtiff
+    bootstrapAutotools /build/libtiff
     cd /build/libtiff
     ./configure --prefix="$$Prefix" --libdir="$$LibDir" --disable-static --disable-jpeg --disable-old-jpeg --disable-jbig \
         --disable-lerc --disable-lzma --disable-zstd --disable-webp --disable-libdeflate --disable-cxx \
@@ -434,19 +510,19 @@ buildLibtiff() {
 }
 
 buildLibjpeg() {
-    extractSource "libjpeg-turbo-$${JPEG_TURBO_VERSION}.tar.gz" /build/libjpeg
+    copySource libjpeg-turbo /build/libjpeg
     cmake -S /build/libjpeg -B /build/libjpeg/_b -G Ninja -DCMAKE_INSTALL_PREFIX="$$Prefix" -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
         -DCMAKE_BUILD_TYPE=Release -DENABLE_STATIC=OFF -DWITH_TURBOJPEG=OFF -DWITH_JAVA=OFF
     ninja -C /build/libjpeg/_b -j"$$JOBS" install
 }
 
 buildPixman() {
-    extractSource "pixman-$${PIXMAN_VERSION}.tar.gz" /build/pixman
+    copySource pixman /build/pixman
     mesonBuild pixman -Dtests=disabled -Ddemos=disabled -Dgtk=disabled -Dlibpng=disabled
 }
 
 buildFribidi() {
-    extractSource "fribidi-$${FRIBIDI_VERSION}.tar.xz" /build/fribidi
+    copySource fribidi /build/fribidi
     mesonBuild fribidi -Ddocs=false -Dbin=false -Dtests=false
 }
 
@@ -454,60 +530,61 @@ buildFreetype() {
     local harfbuzz="disabled"
     [ "$$1" = "freetype-pass2" ] && harfbuzz="enabled"
     if [ ! -e /build/freetype/meson.build ]; then
-        extractSource "freetype-$${FREETYPE_VERSION}.tar.xz" /build/freetype
+        copySource freetype /build/freetype
     fi
     rm -rf /build/freetype/_b
     mesonBuild freetype -Dharfbuzz="$$harfbuzz" -Dbrotli=disabled -Dpng=enabled -Dzlib=system -Dbzip2=disabled
 }
 
 buildCairo() {
-    extractSource "cairo-$${CAIRO_VERSION}.tar.xz" /build/cairo
+    copySource cairo /build/cairo
     mesonBuild cairo -Dtests=disabled
 }
 
 buildHarfbuzz() {
-    extractSource "harfbuzz-$${HARFBUZZ_VERSION}.tar.xz" /build/harfbuzz
+    copySource harfbuzz /build/harfbuzz
     mesonBuild harfbuzz -Dicu=disabled -Dutilities=disabled -Dtests=disabled -Ddocs=disabled -Dintrospection=disabled
 }
 
 buildPango() {
-    extractSource "pango-$${PANGO_VERSION}.tar.xz" /build/pango
+    copySource pango /build/pango
     mesonBuild pango -Dintrospection=disabled -Dbuild-testsuite=false -Dbuild-examples=false -Dlibthai=disabled -Dxft=disabled
 }
 
 buildGdkPixbuf() {
-    extractSource "gdk-pixbuf-$${GDK_PIXBUF_VERSION}.tar.xz" /build/gdkpixbuf
+    copySource gdk-pixbuf /build/gdkpixbuf
     mesonBuild gdkpixbuf -Dbuiltin_loaders=png,jpeg -Dtiff=disabled -Dgif=disabled \
         -Dtests=false -Dman=false -Dintrospection=disabled -Dinstalled_tests=false
 }
 
 buildGraphene() {
-    extractSource "graphene-$${GRAPHENE_VERSION}.tar.gz" /build/graphene
+    copySource graphene /build/graphene
     mesonBuild graphene -Dtests=false -Dinstalled_tests=false -Dintrospection=disabled -Dgtk_doc=false
 }
 
 buildLibepoxy() {
-    extractSource "libepoxy-$${EPOXY_VERSION}.tar.gz" /build/libepoxy
+    copySource libepoxy /build/libepoxy
     mesonBuild libepoxy -Dtests=false -Ddocs=false
 }
 
 buildLibxkbcommon() {
-    extractSource "libxkbcommon-$${XKBCOMMON_VERSION}.tar.xz" /build/libxkbcommon
+    copySource libxkbcommon /build/libxkbcommon
     mesonBuild libxkbcommon -Denable-docs=false -Denable-tools=false -Denable-x11=false -Denable-wayland=false
 }
 
 buildWayland() {
-    extractSource "wayland-$${WAYLAND_VERSION}.tar.xz" /build/wayland
+    copySource wayland /build/wayland
     mesonBuild wayland -Ddocumentation=false -Dtests=false -Ddtd_validation=false
 }
 
 buildWaylandprotocols() {
-    extractSource "wayland-protocols-$${WAYLAND_PROTOCOLS_VERSION}.tar.xz" /build/wayland-protocols
+    copySource wayland-protocols /build/wayland-protocols
     mesonBuild wayland-protocols -Dtests=false
 }
 
 buildLibxml2() {
-    extractSource "libxml2-$${LIBXML2_VERSION}.tar.xz" /build/libxml2
+    copySource libxml2 /build/libxml2
+    bootstrapAutotools /build/libxml2
     cd /build/libxml2
     ./configure --prefix="$$Prefix" --libdir="$$LibDir" --disable-static --without-python --without-lzma --without-zlib --without-http --without-modules --without-readline
     make -j"$$JOBS"
@@ -515,7 +592,8 @@ buildLibxml2() {
     cd /build
 }
 buildGtk4() {
-    extractSource "gtk-$${GTK4_VERSION}.tar.xz" /build/gtk4
+    copySource gtk /build/gtk4
+    applyPatches gtk4 /build/gtk4
     mesonBuild gtk4 -Dx11-backend=true -Dwayland-backend=true -Dvulkan=disabled \
         -Dmedia-gstreamer=disabled -Dbuild-tests=false -Dbuild-demos=false \
         -Dbuild-examples=false -Dbuild-testsuite=false -Dintrospection=disabled \
@@ -530,51 +608,49 @@ buildLibadwaita() {
     mesonBuild libadwaita -Dintrospection=disabled -Dvapi=false -Dtests=false -Dexamples=false
 }
 
-buildAdwaitaFonts() {
-    extractSource "adwaita-fonts-$${ADWAITA_FONTS_VERSION}.tar.xz" /build/adwaita-fonts
+buildFonts() {
     mkdir -p "$$Prefix/fonts"
-    find /build/adwaita-fonts -name 'AdwaitaSans-*.ttf' -exec cp -f {} "$$Prefix/fonts/" \;
-    if ! ls "$$Prefix"/fonts/AdwaitaSans-*.ttf >/dev/null 2>&1; then
-        printf 'ERROR: no AdwaitaSans fonts in the adwaita-fonts archive\n' >&2
-        exit 1
-    fi
-    find /build/adwaita-fonts -name 'AdwaitaMono-*.ttf' -exec cp -f {} "$$Prefix/fonts/" \;
-    if ! ls "$$Prefix"/fonts/AdwaitaMono-*.ttf >/dev/null 2>&1; then
-        printf 'ERROR: no AdwaitaMono fonts in the adwaita-fonts archive\n' >&2
-        exit 1
-    fi
+    find "$$Prefix/fonts" -maxdepth 1 -name '*.ttf' -delete
+    cp -f /src/ui/fonts/*.ttf "$$Prefix/fonts/"
+    for face in Inter-Regular AdwaitaMono-Regular JetBrainsMono-Regular; do
+        if [ ! -f "$$Prefix/fonts/$$face.ttf" ]; then
+            printf 'ERROR: %s.ttf is missing from ui/fonts\n' "$$face" >&2
+            exit 1
+        fi
+    done
 }
 
-runStep zlib "$$ZLIB_VERSION" buildZlib
-runStep pcre2 "$$PCRE2_VERSION" buildPcre2
-runStep expat "$$EXPAT_VERSION" buildExpat
-runStep libpng "$$LIBPNG_VERSION" buildLibpng
-runStep libffi "$$LIBFFI_VERSION" buildLibffi
-runStep glib "$$GLIB_VERSION" buildGlib
-runStep zstd "$$ZSTD_VERSION" buildZstd
-runStep libtiff "$$TIFF_VERSION" buildLibtiff
-runStep libjpeg "$$JPEG_TURBO_VERSION" buildLibjpeg
-runStep pixman "$$PIXMAN_VERSION" buildPixman
-runStep fribidi "$$FRIBIDI_VERSION" buildFribidi
-runStep freetype-pass1 "$$FREETYPE_VERSION" buildFreetype
-runStep harfbuzz "$$HARFBUZZ_VERSION" buildHarfbuzz
-runStep freetype-pass2 "$$FREETYPE_VERSION" buildFreetype
-runStep cairo "$$CAIRO_VERSION" buildCairo
-runStep pango "$$PANGO_VERSION" buildPango
-runStep gdk-pixbuf "$$GDK_PIXBUF_VERSION" buildGdkPixbuf
-runStep graphene "$$GRAPHENE_VERSION" buildGraphene
-runStep libepoxy "$$EPOXY_VERSION" buildLibepoxy
-runStep libxkbcommon "$$XKBCOMMON_VERSION" buildLibxkbcommon
-runStep wayland "$$WAYLAND_VERSION" buildWayland
-runStep wayland-protocols "$$WAYLAND_PROTOCOLS_VERSION" buildWaylandprotocols
-runStep libxml2 "$$LIBXML2_VERSION" buildLibxml2
-runStep gtk4 "$$GTK4_VERSION" buildGtk4
+
+runStep zlib "$$(revOf zlib)" buildZlib
+runStep pcre2 "$$(revOf pcre2)" buildPcre2
+runStep expat "$$(revOf expat)" buildExpat
+runStep libpng "$$(revOf libpng)" buildLibpng
+runStep libffi "$$(revOf libffi)" buildLibffi
+runStep glib "$$(revOf glib)" buildGlib
+runStep zstd "$$(revOf zstd)" buildZstd
+runStep libtiff "$$(revOf libtiff)" buildLibtiff
+runStep libjpeg "$$(revOf libjpeg-turbo)" buildLibjpeg
+runStep pixman "$$(revOf pixman)" buildPixman
+runStep fribidi "$$(revOf fribidi)" buildFribidi
+runStep freetype-pass1 "$$(revOf freetype)" buildFreetype
+runStep harfbuzz "$$(revOf harfbuzz)" buildHarfbuzz
+runStep freetype-pass2 "$$(revOf freetype)" buildFreetype
+runStep cairo "$$(revOf cairo)" buildCairo
+runStep pango "$$(revOf pango)" buildPango
+runStep gdk-pixbuf "$$(revOf gdk-pixbuf)" buildGdkPixbuf
+runStep graphene "$$(revOf graphene)" buildGraphene
+runStep libepoxy "$$(revOf libepoxy)" buildLibepoxy
+runStep libxkbcommon "$$(revOf libxkbcommon)" buildLibxkbcommon
+runStep wayland "$$(revOf wayland)" buildWayland
+runStep wayland-protocols "$$(revOf wayland-protocols)" buildWaylandprotocols
+runStep libxml2 "$$(revOf libxml2)" buildLibxml2
+runStep gtk4 "$$(revOf gtk)" buildGtk4
 case "$${LIBADWAITA_SOURCE:?the Makefile passes the submodule commit}" in
     *-dirty) rm -f "$$Markers"/libadwaita-* ;;
     *) [ -e "$$Markers/libadwaita-$$LIBADWAITA_SOURCE" ] || rm -f "$$Markers"/libadwaita-* ;;
 esac
 runStep libadwaita "$$LIBADWAITA_SOURCE" buildLibadwaita
-runStep adwaita-fonts "$$ADWAITA_FONTS_VERSION" buildAdwaitaFonts
+runStep fonts "$$FONTS_SOURCE" buildFonts
 
 printf ':: Assembling the icon theme\n'
 themeDir="$$Prefix/share/icons/TuxBlox"
@@ -671,13 +747,12 @@ export UI_BUILD
 define UI_PACKAGE
 set -euo pipefail
 
-source /src/ui/versions.env
 
 Prefix=/opt/tuxblox-ui
 LibRel=lib/x86_64-linux-gnu
 StageDir=/tmp/ui-stack-stage
 OutDir=/out
-Tarball="ui-stack-$${UI_STACK_VERSION}-x86_64.tar.zst"
+Tarball="ui-stack-x86_64.tar.zst"
 export PATH="$$Prefix/bin:$$PATH"
 
 HostAllowList=(
@@ -732,8 +807,8 @@ FONTS
         printf 'ERROR: the icon theme is missing from the stack\n' >&2
         exit 1
     fi
-    if ! ls "$$StageDir"/fonts/AdwaitaSans-*.ttf >/dev/null 2>&1 || ! ls "$$StageDir"/fonts/AdwaitaMono-*.ttf >/dev/null 2>&1; then
-        printf 'ERROR: the stack is missing AdwaitaSans or AdwaitaMono\n' >&2
+    if ! ls "$$StageDir"/fonts/Inter-*.ttf >/dev/null 2>&1 || ! ls "$$StageDir"/fonts/AdwaitaMono-*.ttf >/dev/null 2>&1; then
+        printf 'ERROR: the stack is missing Inter or AdwaitaMono\n' >&2
         exit 1
     fi
     find "$$StageDir" \( -name '*.a' -o -name '*.la' \) -delete
@@ -812,7 +887,6 @@ stageVersionLibrary() {
     "$${CXX:-g++}" -std=c++20 -O2 -fPIC -shared -Wl,--no-undefined \
         -static-libstdc++ -static-libgcc \
         -I /src/release/src \
-        -DTUXBLOX_COMPONENT_VERSION="\"$${LIBTUXBLOX_VERSION:?shared/ui/versions.env sets the component version}\"" \
         -DTUXBLOX_RELEASE="\"$${TUXBLOX_RELEASE:-}\"" \
         -DTUXBLOX_CHANNEL="\"$${TUXBLOX_CHANNEL:-}\"" \
         -o "$$StageDir/version.so" \
@@ -823,10 +897,9 @@ writeTarball() {
     printf ':: Writing %s\n' "$$Tarball"
     mkdir -p "$$OutDir"
     printf '%s\n' "$${LIBADWAITA_COMMIT:?the Makefile passes the full submodule commit}" > "$$StageDir/LIBADWAITA_COMMIT"
-    printf '%s\n' "$${LIBTUXBLOX_VERSION:?shared/ui/versions.env sets the component version}" > "$$StageDir/VERSION"
     tar -C "$$StageDir" --sort=name --mtime="@$${SOURCE_DATE_EPOCH:?the Makefile exports the commit date}" \
         --owner=0 --group=0 --numeric-owner \
-        -cf - lib share fonts version.so LIBADWAITA_COMMIT VERSION | zstd -19 -T0 -q -o "$$OutDir/$$Tarball" -f
+        -cf - lib share fonts version.so LIBADWAITA_COMMIT | zstd -19 -T0 -q -o "$$OutDir/$$Tarball" -f
     python3 /src/tools/check-archive.py --epoch "$$SOURCE_DATE_EPOCH" "$$OutDir/$$Tarball"
 }
 
@@ -858,17 +931,17 @@ writeDevTree
 endef
 export UI_PACKAGE
 
-$(UI): shared/ui/versions.env shared/ui/sources.list Makefile | $(PODMAN)
+$(UI): $(UI_SUBMODULES) Makefile | $(PODMAN)
 	@if [ ! -e $(LIBADWAITA_DIR)/meson.build ]; then \
 	    echo "shared/ui/libadwaita is empty. Run: git submodule update --init shared/ui/libadwaita" >&2; \
 	    exit 1; \
 	fi
-	$(ROOT)/shared/ui/fetch-sources.sh
 	@mkdir -p $(UI_DIST)/prefix $(UI_DIST)/work $(UI_DIST)/out $(CCACHE_DIR)
 	printf '%s' "$$UI_BUILD" | podman run -i --rm --userns=keep-id --network=none \
-	    -v $(ROOT)/shared:/src:ro -v $(ROOT)/shared/ui/sources:/sources:ro \
+	    -v $(ROOT)/shared:/src:ro -v $(ROOT)/shared/ui/submodules:/submodules:ro \
 	    -v $(UI_DIST)/prefix:/opt/tuxblox-ui -v $(UI_DIST)/work:/build \
 	    -e JOBS="$(JOBS)" -e LIBADWAITA_SOURCE="$(LIBADWAITA_SHORT)" \
+	    -e FONTS_SOURCE="$(FONTS_SOURCE)" -e UI_REVS="$(UI_REVS)" \
 	    -e CC=gcc-14 -e CXX=g++-14 \
 	    -v $(CCACHE_DIR):/ccache:z -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=30G \
 	    tuxblox-builder bash -s
@@ -883,29 +956,28 @@ $(UI): shared/ui/versions.env shared/ui/sources.list Makefile | $(PODMAN)
 	mv $(UI_DIST)/out/ui-stack-*.tar.zst $(UI_DIST)/
 	rm -rf $(UI_DIST)/out
 
-$(INSTALLER): $(INSTALLER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(TUXBLOX_ICONS) | $(PODMAN)
+$(INSTALLER): $(INSTALLER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_FILES) $(TUXBLOX_ICONS) | $(PODMAN)
 	@cd installer && if [ -f build/CMakeCache.txt ] && ! grep -q '^CMAKE_CACHEFILE_DIR:INTERNAL=/src/build$$' build/CMakeCache.txt; then rm -rf build; fi
 	@mkdir -p $(CCACHE_DIR)
 	podman run --rm --userns=keep-id -e JOBS="$(JOBS)" \
 	    -e UI_STACK_ARG="$(UI_ARGS)" \
-	    -e LIBADWAITA_ARG="-DTUXBLOX_LIBADWAITA_COMMIT=$(LIBADWAITA_COMMIT)" \
-	    -e APPIMAGE_ARG="-DTUXBLOX_APPIMAGE=$(if $(TUXBLOX_APPIMAGE),ON,OFF)" \
 	    -e TUXBLOX_BUILD_VERSION="$(shell cat installer/VERSION 2>/dev/null)" \
 	    -e TUXBLOX_RELEASE="$(RELEASE)" -e TUXBLOX_CHANNEL="$(CHANNEL)" \
 	    -v $(ROOT)/installer:/src:Z -v $(ART)/shared:/shared:ro,z \
 	    -v $(ROOT)/assets:/assets:ro,z -v $(ASSETS_DIR):/assets-build:ro,z \
 	    -v $(ROOT)/shared/crypto:/shared-crypto:ro,z -v $(ROOT)/shared/release:/shared-release:ro,z \
 	    -v $(ROOT)/shared/flags:/shared-flags:ro,z -v $(ROOT)/shared/i18n:/shared-i18n:ro,z \
-	    -v $(ROOT)/shared/translations:/shared-translations:ro,z $(UI_MOUNTS) \
+	    -v $(ROOT)/shared/translations:/shared-translations:ro,z -v $(ROOT)/shared/cmake:/shared-cmake:ro,z -v $(ROOT)/shared/ui/src:/shared-ui-src:ro,z -v $(ROOT)/shared/tools:/shared-tools:ro,z -v $(ROOT)/third_party_licenses:/licenses:ro,z $(UI_MOUNTS) \
+	    -v $(UI):/ui-stack.tar.zst:ro,z \
 	    -v $(CCACHE_DIR):/ccache:z -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=30G -w /src \
 	    tuxblox-builder bash -c 'cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release \
 	        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+	        -DTUXBLOX_UI_STACK_TAR=/ui-stack.tar.zst \
 	        -DTUXBLOX_ASSETS=/assets -DTUXBLOX_ASSETS_BUILD=/assets-build -DTUXBLOX_SHARED_DIR=/shared -DTUXBLOX_SHARED_CRYPTO=/shared-crypto/src \
-	        -DTUXBLOX_SHARED_RELEASE=/shared-release/src -DTUXBLOX_SHARED_FLAGS=/shared-flags \
+	        -DTUXBLOX_SHARED_RELEASE=/shared-release/src -DTUXBLOX_SHARED_FLAGS=/shared-flags -DTUXBLOX_SHARED_CMAKE=/shared-cmake -DTUXBLOX_UI_PAYLOAD_SRC=/shared-ui-src -DTUXBLOX_PACK_LICENSES=/shared-tools/pack-licenses.py -DTUXBLOX_LICENSES_DIR=/licenses \
 	        -DTUXBLOX_I18N_DIR=/shared-i18n -DTUXBLOX_TRANSLATIONS_DIR=/shared-translations \
-	        $${UI_STACK_ARG:-} $${LIBADWAITA_ARG:-} $${APPIMAGE_ARG:-} && cmake --build build -j"$(JOBS)"'
+	        $${UI_STACK_ARG:-} && cmake --build build -j"$(JOBS)"'
 ifndef TUXBLOX_HEADLESS_ONLY
-	cd installer && ./append-payload.sh build/TuxBloxInstaller $(UI) build/TuxBloxInstaller-ui build/TuxBloxInstaller
 	@if [ -z "$$TUXBLOX_SKIP_SMOKE" ]; then cd installer && ./smoke-test.sh build/TuxBloxInstaller; \
 	 else echo "!! TUXBLOX_SKIP_SMOKE set, the fresh-install smoke test was NOT run" >&2; fi
 endif
@@ -930,15 +1002,13 @@ $(STUDIO_MCP): $(STUDIO_MCP_SRC) $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) | $(PODMA
 	rm -rf $(ART)/studio-mcp && mv studio-mcp/build $(ART)/studio-mcp
 	cp $(ART)/studio-mcp/studio-mcp $@
 
-$(LAUNCHER): $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_SVGS) $(TUXBLOX_ICONS) | $(PODMAN)
+$(LAUNCHER): $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_FILES) $(TUXBLOX_ICONS) | $(PODMAN)
 	@cd launcher && if [ -f build/CMakeCache.txt ] && ! grep -q '^CMAKE_CACHEFILE_DIR:INTERNAL=/src/build$$' build/CMakeCache.txt; then \
 	    echo ":: Dropping stale host-configured launcher/build"; rm -rf build; fi
 	@cd launcher && if [ -f build/CMakeCache.txt ] && ! grep -q '^CMAKE_GENERATOR:INTERNAL=Ninja$$' build/CMakeCache.txt; then \
 	    echo ":: Dropping launcher/build configured for another generator"; rm -rf build; fi
 	@mkdir -p $(CCACHE_DIR)
 	podman run --rm --userns=keep-id -e JOBS="$(JOBS)" \
-	    -e LIBADWAITA_ARG="-DTUXBLOX_LIBADWAITA_COMMIT=$(LIBADWAITA_COMMIT)" \
-	    -e FLATPAK_ARG="-DTUXBLOX_FLATPAK=$(if $(TUXBLOX_FLATPAK),ON,OFF)" \
 	    -e TUXBLOX_BUILD_VERSION="$(shell cat launcher/VERSION 2>/dev/null)" \
 	    -e TUXBLOX_RELEASE="$(RELEASE)" -e TUXBLOX_CHANNEL="$(CHANNEL)" \
 	    -v $(ROOT)/launcher:/src:Z -v $(ROOT)/LICENSE:/LICENSE:ro,z \
@@ -947,23 +1017,25 @@ $(LAUNCHER): $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_SVGS) $(TUXBLOX
 	    -v $(ART)/shared:/shared:ro,z -v $(ROOT)/shared/crypto:/shared-crypto:ro,z \
 	    -v $(ROOT)/shared/release:/shared-release:ro,z -v $(ROOT)/shared/flags:/shared-flags:ro,z \
 	    -v $(ROOT)/shared/paths:/shared-paths:ro,z -v $(ROOT)/shared/i18n:/shared-i18n:ro,z \
-	    -v $(ROOT)/shared/translations:/shared-translations:ro,z \
+	    -v $(ROOT)/shared/translations:/shared-translations:ro,z -v $(ROOT)/shared/cmake:/shared-cmake:ro,z -v $(ROOT)/shared/tools:/shared-tools:ro,z \
+	    -v $(UI):/ui-stack.tar.zst:ro,z \
 	    -v $(CCACHE_DIR):/ccache:z -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=30G -w /src \
 	    tuxblox-builder bash -c 'cmake -B build -S . -G Ninja -DCMAKE_BUILD_TYPE=Release \
 	        -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-	        -DTUXBLOX_UI_SRC=/ui-src -DTUXBLOX_UI_STACK_DEV=/ui-dev -DTUXBLOX_ASSETS=/assets -DTUXBLOX_ASSETS_BUILD=/assets-build -DTUXBLOX_SHARED_DIR=/shared \
+	        -DTUXBLOX_UI_STACK_TAR=/ui-stack.tar.zst -DTUXBLOX_UI_PAYLOAD_SRC=/ui-src -DTUXBLOX_UI_SRC=/ui-src -DTUXBLOX_UI_STACK_DEV=/ui-dev -DTUXBLOX_ASSETS=/assets -DTUXBLOX_ASSETS_BUILD=/assets-build -DTUXBLOX_SHARED_DIR=/shared \
 	        -DTUXBLOX_SHARED_CRYPTO=/shared-crypto/src -DTUXBLOX_SHARED_RELEASE=/shared-release/src \
-	        -DTUXBLOX_SHARED_FLAGS=/shared-flags -DTUXBLOX_SHARED_PATHS=/shared-paths/src \
+	        -DTUXBLOX_SHARED_FLAGS=/shared-flags -DTUXBLOX_SHARED_PATHS=/shared-paths/src -DTUXBLOX_SHARED_CMAKE=/shared-cmake \
 	        -DTUXBLOX_I18N_DIR=/shared-i18n -DTUXBLOX_TRANSLATIONS_DIR=/shared-translations \
-	        $${LIBADWAITA_ARG:-} $${FLATPAK_ARG:-} && cmake --build build -j"$(JOBS)"'
+	        && cmake --build build -j"$(JOBS)"'
 	@if [ ! -f launcher/build/TuxBloxLauncher ]; then echo "!! launcher/build/TuxBloxLauncher was not built" >&2; exit 1; fi
-	@if [ -z "$$TUXBLOX_SKIP_SMOKE" ]; then cd launcher && ./smoke-test.sh build/TuxBloxLauncher $(UI); \
+	@if [ -z "$$TUXBLOX_SKIP_SMOKE" ]; then cd launcher && ./smoke-test.sh build/TuxBloxLauncher $(UI) build/libtuxbloxui.so; \
 	 else echo "!! TUXBLOX_SKIP_SMOKE set, the fresh-install smoke test was NOT run" >&2; fi
 	@mkdir -p $(ART)
 	rm -rf $(ART)/launcher && mv launcher/build $(ART)/launcher
 	cp $(ART)/launcher/TuxBloxLauncher $@
 	rm -rf $(NATIVE)/libtuxblox && mkdir -p $(NATIVE)/libtuxblox
 	tar --zstd -xf $(UI) -C $(NATIVE)/libtuxblox
+	cp $(ART)/launcher/libtuxbloxui.so $(NATIVE)/libtuxblox/lib/x86_64-linux-gnu/
 
 define BUILD_ENTRY_POINT
 set -euo pipefail
@@ -1011,35 +1083,34 @@ export BUILD_ENTRY_POINT
 
 define prepare_layer
 	@mkdir -p $(PROTON)
-	bash $(ROOT)/shared/tools/fetch-sources.sh --manifest $(ROOT)/compat/crypto \
-	    --sources-dir $(ROOT)/compat/sources/crypto --label "layer crypto"
-	@set -e; . $(ROOT)/compat/crypto/versions.env; \
-	mkdir -p $(ROOT)/compat/sources/crypto/src; \
-	for p in gmp-$$GMP_VERSION nettle-$$NETTLE_VERSION libtasn1-$$LIBTASN1_VERSION gnutls-$$GNUTLS_VERSION; do \
-	    [ -d "$(ROOT)/compat/sources/crypto/src/$$p" ] && continue; \
-	    echo ":: Extracting $$p"; \
-	    tar -xf $(ROOT)/compat/sources/crypto/$$p.tar.* -C $(ROOT)/compat/sources/crypto/src; \
-	    d=$(ROOT)/compat/sources/crypto/src/$$p; \
-	    find $$d -name aclocal.m4 -exec touch {} +; \
-	    find $$d -name configure -exec touch {} +; \
-	    find $$d -name 'config.h.in' -exec touch {} +; \
-	    find $$d -name 'Makefile.in' -exec touch {} +; \
+	@# git records no mtimes, so autotools would regenerate configure
+	@set -e; for d in gmp nettle libtasn1 gnutls; do \
+	    s=$(ROOT)/compat/$$d; \
+	    find $$s -name aclocal.m4 -exec touch {} +; \
+	    find $$s -name configure -exec touch {} +; \
+	    find $$s -name 'config.h.in' -exec touch {} +; \
+	    find $$s -name 'Makefile.in' -exec touch {} +; \
 	done
 	cd $(PROTON) && $(ROOT)/compat/configure.sh --enable-ccache
 	cd $(PROTON) && make -j$(JOBS) TUXBLOX_COMPAT_VERSION=$(COMPAT_VERSION) all-source
+	@# the submodules pin what known_good.json names, so update_glslang_sources.py never runs
+	@set -e; for d in spirv-tools spirv-headers googletest; do \
+	    [ -n "$$(ls -A $(GLSLANG_EXT)/$$d 2>/dev/null)" ] || \
+	        { printf '!! %s is empty. Run: git submodule update --init %s\n' "$(GLSLANG_EXT)/$$d" "$(GLSLANG_EXT)/$$d" >&2; exit 1; }; \
+	done
 	cd $(PROTON)/src-glslang && rm -rf External/spirv-tools External/googletest && \
-	    key=$$(sha256sum known_good.json | cut -c1-16); \
-	    cache=$(ROOT)/compat/sources/glslang-externals-$$key.tar; \
-	    if [ -f "$$cache" ]; then echo ":: Using cached glslang externals"; tar -xf "$$cache"; \
-	    else python3 update_glslang_sources.py && mkdir -p "$$(dirname "$$cache")" && \
-	        tar -cf "$$cache.part" External && mv -f "$$cache.part" "$$cache" && \
-	        echo ":: Cached glslang externals for future builds"; fi
+	    mkdir -p External/spirv-tools/external/spirv-headers External/googletest && \
+	    cp -a $(GLSLANG_EXT)/spirv-tools/. External/spirv-tools/ && \
+	    cp -a $(GLSLANG_EXT)/spirv-headers/. External/spirv-tools/external/spirv-headers/ && \
+	    cp -a $(GLSLANG_EXT)/googletest/. External/googletest/ && \
+	    rm -rf External/spirv-tools/.git External/spirv-tools/external/spirv-headers/.git External/googletest/.git
+	cd compat/dxvk && git submodule update --init --recursive
 	cd compat/submodules/dxvk-nvapi && git submodule update --init --recursive
 	cd $(PROTON) && make wine-x86_64-configure TUXBLOX_COMPAT_VERSION=$(COMPAT_VERSION)
 	cd $(PROTON)/obj-wine-x86_64 && make nls/locale.nls
 endef
 
-$(COMPAT): $(COMPAT_SRC) $(PATCHES) $(LIBS) $(LAUNCHER) $(WEBVIEW) | $(PODMAN)
+$(COMPAT): $(COMPAT_SRC) $(SUBMODULES) $(LIBS) $(LAUNCHER) $(WEBVIEW) | $(PODMAN)
 	$(prepare_layer)
 	cd $(PROTON) && make -j$(JOBS) TUXBLOX_COMPAT_VERSION=$(COMPAT_VERSION)
 	@printf '%s' "$$BUILD_ENTRY_POINT" | bash -s -- $(PROTON)
@@ -1057,8 +1128,40 @@ $(COMPAT): $(COMPAT_SRC) $(PATCHES) $(LIBS) $(LAUNCHER) $(WEBVIEW) | $(PODMAN)
 	    printf '%s\n' "$(SOURCE_DATE_EPOCH)" > "$$Skeleton/.update-timestamp"
 	@python3 shared/tools/strip-pe-timestamps.py $(NATIVE)/compat
 
+FFMPEG_INCLUDE := $(ROOT)/build/.artifacts/proton/dst-ffmpeg-x86_64/include
+
+# Ordered after $(COMPAT) because staging the Wine layer replaces the whole directory.
+# The image's default cc is gcc-14, which has no libgcc_s.so.
+$(ROSEMARY): $(ROSEMARY_SRC) $(COMPAT) | $(PODMAN)
+	@mkdir -p $(CARGO_DIR) $(dir $@) $(CCACHE_DIR)
+	podman run --rm --userns=keep-id -e CARGO_HOME=/cargo -e CARGO_TERM_COLOR=never \
+	    -e CC=x86_64-linux-gnu-gcc-10 \
+	    -e RUSTFLAGS="-C linker=x86_64-linux-gnu-gcc-10" \
+	    -e TUXBLOX_RELEASE="$(RELEASE)" -e TUXBLOX_CHANNEL="$(CHANNEL)" \
+	    -v $(CCACHE_DIR):/ccache:z -e CCACHE_DIR=/ccache -e CCACHE_MAXSIZE=30G \
+	    -v $(ROOT)/compat/rosemary:/src:Z -v $(CARGO_DIR):/cargo:z \
+	    -v $(ROOT)/compat/VERSION:/VERSION:ro \
+	    -v $(FFMPEG_INCLUDE):/ffmpeg-include:ro -w /src \
+	    tuxblox-builder cargo build --release --locked --bin rosemary
+	install -m 755 compat/rosemary/target/release/rosemary $@
+
+DARWIN_SPEC := compat/rosemary/crates/prefix/src/specs/minidarwin-rootfs-x86_64-r21.spec.yaml
+DARWIN_SRC := $(ROOT)/compat/rosemary/darwin
+
+# Shipped so a first launch needs no download and no consent prompt. Members must be stored, not
+# compressed, and the names are the three the bundle reader looks for.
+$(DARWIN_BUNDLE): $(DARWIN_SRC)/minidarwin-rootfs-x86_64-r21.tar.gz \
+		$(DARWIN_SRC)/minidarwin-rootfs-x86_64-r21.manifest.yaml \
+		$(DARWIN_SPEC) $(ROSEMARY)
+	@python3 -c 'import sys, zipfile; \
+z = zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_STORED); \
+[z.write(src, name) for name, src in zip(("spec.yaml", "manifest.yaml", "rootfs.tar.gz"), sys.argv[2:])]; \
+z.close()' $@ $(ROOT)/$(DARWIN_SPEC) \
+	    $(DARWIN_SRC)/minidarwin-rootfs-x86_64-r21.manifest.yaml \
+	    $(DARWIN_SRC)/minidarwin-rootfs-x86_64-r21.tar.gz
+
 .PHONY: compat-build
-compat-build: $(COMPAT_SRC) $(PATCHES) $(LIBS) | $(PODMAN)
+compat-build: $(COMPAT_SRC) $(SUBMODULES) $(LIBS) | $(PODMAN)
 	$(prepare_layer)
 	cd $(PROTON) && make -j$(JOBS) TUXBLOX_COMPAT_VERSION=$(COMPAT_VERSION) all-build
 	@echo ":: Compiled, not staged. build/compat is untouched, so run make compat to get a usable layer."
@@ -1246,7 +1349,6 @@ clean:
 
 .PHONY: distclean
 distclean: clean
-	rm -rf $(UI_DIST) compat/sources
 
 .PHONY: help
 help:
@@ -1256,7 +1358,7 @@ help:
 	@echo "make studio-mcp      the Studio MCP gateway only"
 	@echo "make appimage        the installer as an AppImage"
 	@echo "make flatpak         the whole of TuxBlox as a Flatpak"
-	@echo "make assets          render assets/tuxblox.svg into build/assets/ (needs librsvg)"
+	@echo "make assets          render assets/images/tuxblox.svg into build/assets/ (needs librsvg)"
 	@echo "make compat          the compatibility layer only"
 	@echo "make webkitgtk       build the webview bundle (hours on a first run)"
 	@echo "make webkitgtk-host  just the webview host helper, into an existing layer"

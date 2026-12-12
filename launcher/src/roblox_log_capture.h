@@ -27,8 +27,14 @@ namespace tuxblox {
 std::vector<std::string> selectSessionLogFiles(const std::vector<std::string>& names,
                                                std::time_t sessionStart, bool player);
 
-// The log file names the layer announced in this session's own capture, in creation order. Only the last part of each path, since the line carries a path in the virtual drive. Empty for a capture that announces none.
+// The log file names the layer announced in this session's own capture, in creation order. Only the last part of each path. Empty for a capture that announces none.
 std::vector<std::string> announcedLogFileNames(const std::string& capturedLogPath);
+
+// The same announcements, each as the layer spelled it. A Wine target names a path inside the virtual drive, the macOS client names one on the host, so a caller that needs to open the file has to tell them apart.
+std::vector<std::string> announcedLogPaths(const std::string& capturedLogPath);
+
+// The client's own log for this session, ready to open, or "" until the layer has named one. Taken from the announcement rather than by searching a directory, because only the session itself knows which log is its own, and the macOS client does not write where the Wine one does. The crash reporter announces a log too and is never the answer.
+std::string announcedClientLogPath(const std::string& installDir, const std::string& capturedLogPath);
 
 // The layer's rbxlogfile marker, shared so the test cannot drift from it.
 extern const char* const kCreatedLogFileLine;

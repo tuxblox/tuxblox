@@ -18,6 +18,8 @@
 #include "tuxblox_logo_png.h" // generated at build time: kTuxbloxLogoPng[], kTuxbloxLogoPngLen
 #include "container_env.h"
 #include "install_paths.h"
+#include "settings.h"
+#include "packaged_form.h"
 #include "version.h"
 #include "versions_manifest.h"
 #include "wine_shortcut_export.h"
@@ -28,6 +30,7 @@
 #include <fcntl.h>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <sys/wait.h>
 #include <system_error>
@@ -65,11 +68,9 @@ std::string xdgHomeDir(const char* pVariable, const char* pDefaultSuffix) {
     return std::string(home) + pDefaultSuffix;
 }
 
-// Every mimeapps.list that can hold a default, in the order the desktop reads them.
 std::vector<std::string> mimeappsCandidatePaths() {
     std::vector<std::string> paths;
 
-    // A desktop can keep its own list, and that one wins over the shared one.
     std::vector<std::string> prefixes;
     for (const std::string& desktop : xdgDirList("XDG_CURRENT_DESKTOP", "")) {
         std::string lowered = desktop;
@@ -82,7 +83,6 @@ std::vector<std::string> mimeappsCandidatePaths() {
     const std::string dataHome = xdgHomeDir("XDG_DATA_HOME", "/.local/share");
     for (const std::string& prefix : prefixes) {
         if (!configHome.empty()) paths.push_back(configHome + "/" + prefix + "mimeapps.list");
-        // Where these used to live; still read, since an install older than the move keeps its choices here.
         if (!dataHome.empty()) paths.push_back(dataHome + "/applications/" + prefix + "mimeapps.list");
     }
     for (const std::string& prefix : prefixes) {
@@ -102,39 +102,6 @@ std::string readWholeFile(const std::string& path) {
     std::ostringstream out;
     out << file.rdbuf();
     return out.str();
-}
-
-// Whether a desktop id names an entry that is actually installed, searched the way the desktop itself
-// searches: the user's own applications directory first, then every directory in $XDG_DATA_DIRS.
-bool desktopEntryInstalled(const std::string& desktopId) {
-    if (desktopId.empty()) return false;
-
-    std::vector<std::string> roots;
-    const char* dataHome = std::getenv("XDG_DATA_HOME");
-    if (dataHome != nullptr && dataHome[0] != '\0') {
-        roots.push_back(dataHome);
-    } else if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
-        roots.push_back(std::string(home) + "/.local/share");
-    }
-
-    const char* dataDirs = std::getenv("XDG_DATA_DIRS");
-    const std::string dirs = (dataDirs != nullptr && dataDirs[0] != '\0')
-                                  ? dataDirs
-                                  : "/usr/local/share:/usr/share";
-    size_t at = 0;
-    while (at <= dirs.size()) {
-        const size_t colon = dirs.find(':', at);
-        const std::string dir = dirs.substr(at, colon == std::string::npos ? std::string::npos : colon - at);
-        if (!dir.empty()) roots.push_back(dir);
-        if (colon == std::string::npos) break;
-        at = colon + 1;
-    }
-
-    for (const std::string& root : roots) {
-        std::error_code ec;
-        if (fs::exists(fs::path(root) / "applications" / desktopId, ec) && !ec) return true;
-    }
-    return false;
 }
 
 struct SchemeHandler {
@@ -178,9 +145,6 @@ void runCommandBestEffort(const std::vector<std::string>& argv) {
         _exit(127);
     }
     if (devnull >= 0) close(devnull);
-    // Checked straight away and then less and less often, up to about three seconds in total. A flat
-    // 100ms between checks cost every command 100ms however fast it answered, and the several run
-    // while the window is opening added up to the launcher freezing for about a second.
     std::chrono::milliseconds waited{0};
     std::chrono::milliseconds step{1};
     while (waited < std::chrono::milliseconds(3000)) {
@@ -193,30 +157,49 @@ void runCommandBestEffort(const std::vector<std::string>& argv) {
     }
 }
 
-// Makes TuxBlox the default for `mimeType`, unless somebody else's choice is already there.
-void claimDefaultIfFree(const std::string& mimeType, const char* pDesktopId) {
-    std::string current;
+std::string effectiveDefaultFor(const std::string& mimeType) {
     for (const std::string& path : mimeappsCandidatePaths()) {
-        current = explicitDefaultFor(readWholeFile(path), mimeType);
-        if (!current.empty()) break;
+        const std::string current = explicitDefaultFor(readWholeFile(path), mimeType);
+        if (!current.empty()) return current;
     }
-    if (!shouldClaimAssociation(current, desktopEntryInstalled(current))) return;
-    runCommandBestEffort({"xdg-mime", "default", pDesktopId, mimeType});
+    return std::string();
 }
 
-// The file types TuxBlox opens in Studio. One handler covers all of them.
-//
-// A place is two types because the XML form is also XML and wants saying so, while a model is one type
-// covering both its forms, which is how the rest of the Linux Roblox ecosystem already maps them -- a
-// second, conflicting definition of the same extensions is worse than matching what is there.
+class AssociationClaims {
+public:
+    void want(const std::string& mimeType, const std::string& desktopId) {
+        const std::string current = effectiveDefaultFor(mimeType);
+        if (current == desktopId) return;
+        if (!shouldClaimAssociation(current)) return;
+        pending_[desktopId].push_back(mimeType);
+    }
+
+    void apply() {
+        for (const auto& [desktopId, types] : pending_) {
+            std::vector<std::string> argv = {"xdg-mime", "default", desktopId};
+            argv.insert(argv.end(), types.begin(), types.end());
+            runCommandBestEffort(argv);
+        }
+        pending_.clear();
+    }
+
+private:
+    std::map<std::string, std::vector<std::string>> pending_;
+};
+
 const std::vector<const char*>& placeFileMimeTypes() {
     static const std::vector<const char*> types = {
         "application/x-roblox-place",      // .rbxl
         "application/x-roblox-place+xml",  // .rbxlx
         "application/x-roblox-model",      // .rbxm and .rbxmx
+        "application/x-roblox-archive",    // .rbx
     };
     return types;
 }
+
+const char kPlaceFileMimeTypeLine[] =
+    "application/x-roblox-place;application/x-roblox-place+xml;"
+    "application/x-roblox-model;application/x-roblox-archive;";
 
 } // namespace
 
@@ -238,7 +221,6 @@ std::string explicitDefaultFor(const std::string& mimeappsText, const std::strin
         if (!inDefaults) continue;
 
         const size_t equals = line.find('=');
-        // Matched on the whole key, so a longer type that starts the same way is a different entry.
         if (equals == std::string::npos || line.compare(0, equals, mimeType) != 0) continue;
 
         std::string value = line.substr(equals + 1);
@@ -265,23 +247,16 @@ bool shouldClaimPlaceFiles(bool studioInstalled) {
     return studioInstalled;
 }
 
-bool shouldClaimAssociation(const std::string& currentDefault, bool currentDefaultInstalled) {
-    if (currentDefault.empty()) return true;
-    // Not installed, so it opens nothing -- a leftover rather than a choice, whoever left it.
-    if (!currentDefaultInstalled) return true;
-    // Put there by hand to test a build, so it outranks the installed entry.
-    if (currentDefault == "tuxblox-player-dev.desktop" || currentDefault == "tuxblox-studio-dev.desktop") {
-        return false;
-    }
-    // Already ours: setting it again costs nothing and repairs a half-written mimeapps.list.
-    if (currentDefault.rfind("tuxblox-", 0) == 0) return true;
-    return false;
+bool shouldClaimAssociation(const std::string& currentDefault) {
+    return currentDefault != "tuxblox-player-dev.desktop" &&
+           currentDefault != "tuxblox-studio-dev.desktop";
 }
 
-// A launcher running from somewhere other than the install it was pointed at -- a build tree, most
-// often -- is not the one the shortcuts should start. Writing its own path into them repoints every
-// shortcut at a binary that is no part of the install, and they break the moment it moves, so it
-// leaves the whole of the desktop integration alone instead.
+bool handlerServesLaunch(const std::string& desktopId, bool studioLaunch) {
+    if (desktopId == "tuxblox-player-handler.desktop") return true;
+    return studioLaunch;
+}
+
 std::string launcherNamedByEntry(const std::string& execLine) {
     const size_t equals = execLine.find('=');
     std::string value = equals == std::string::npos ? execLine : execLine.substr(equals + 1);
@@ -314,19 +289,25 @@ bool entriesOwnedByAnother(const std::string& entryText, const std::string& laun
     return false;
 }
 
-// The entries this launcher would write over, read from where they live.
 static bool anotherInstallOwnsEntries(const std::string& launcherExePath) {
     const char *home = std::getenv("HOME");
     if (home == nullptr || home[0] == '\0') return false;
     const std::string entry =
         readWholeFile(std::string(home) + "/.local/share/applications/tuxblox-launcher.desktop");
-    return entriesOwnedByAnother(entry, launcherExePath, [](const std::string& path) {
+    return entriesOwnedByAnother(entry, launcherCommandPath(launcherExePath), [](const std::string& path) {
         std::error_code error;
         return fs::exists(path, error) && !error;
     });
 }
 
+std::string launcherCommandPath(const std::string& launcherExePath) {
+    if (packagedForm() != PackagedForm::AppImage) return launcherExePath;
+    const char* image = std::getenv("APPIMAGE");
+    return image != nullptr && image[0] != '\0' ? std::string(image) : launcherExePath;
+}
+
 static bool runningFromInstall(const std::string& launcherExePath) {
+    if (packagedForm() == PackagedForm::AppImage) return true; // its mount never equals its root
     if (launcherExePath.empty()) return true; // nothing to compare against, behave as before
 
     try {
@@ -336,7 +317,6 @@ static bool runningFromInstall(const std::string& launcherExePath) {
         if (own.empty() || root.empty()) return true;
         if (own == root) return true;
 
-        // Same place reached by a different path -- a symlinked install directory, say.
         const bool same = std::filesystem::equivalent(own, root, error);
         return !error && same;
     } catch (const std::exception&) {
@@ -346,6 +326,7 @@ static bool runningFromInstall(const std::string& launcherExePath) {
 
 void writeDesktopEntries(const std::string& launcherExePath) {
     if (!runningFromInstall(launcherExePath) || anotherInstallOwnsEntries(launcherExePath)) return;
+    const std::string command = launcherCommandPath(launcherExePath);
     try {
         const char* home = std::getenv("HOME");
         if (!home || home[0] == '\0') return;
@@ -370,7 +351,7 @@ void writeDesktopEntries(const std::string& launcherExePath) {
         fs::create_directories(appsDir, ec);
         if (ec) return;
 
-        // Main entry, with quick-launch/documentation Desktop Actions.
+        // main entry, with quick-launch/documentation Desktop Actions.
         {
             std::ofstream f(appsDir + "/tuxblox-launcher.desktop");
             if (!f) return;
@@ -381,7 +362,7 @@ void writeDesktopEntries(const std::string& launcherExePath) {
                 "Comment=Roblox on Linux\n"
                 "GenericName=Roblox Client\n"
                 "Keywords=Roblox;Player;Studio;Game;Wine;\n"
-                "Exec=\"" << launcherExePath << "\"\n"
+                "Exec=\"" << command << "\"\n"
                 "Icon=tuxblox\n"
                 "Terminal=false\n"
                 "StartupWMClass=tuxblox-launcher\n"
@@ -401,7 +382,7 @@ void writeDesktopEntries(const std::string& launcherExePath) {
                 "[Desktop Entry]\n"
                 "Type=Application\n"
                 "Name=" << h.name << "\n"
-                "Exec=\"" << launcherExePath << "\" %u\n"
+                "Exec=\"" << command << "\" %u\n"
                 "Icon=tuxblox\n"
                 "NoDisplay=true\n"
                 "Terminal=false\n"
@@ -420,17 +401,30 @@ void writeDesktopEntries(const std::string& launcherExePath) {
                         "<mime-info xmlns=\"http://www.freedesktop.org/standards/shared-mime-info\">\n"
                         "  <mime-type type=\"application/x-roblox-place\">\n"
                         "    <comment>Roblox Place</comment>\n"
+                        "    <icon name=\"tuxblox-roblox-studio\"/>\n"
+                        "    <generic-icon name=\"tuxblox\"/>\n"
                         "    <glob pattern=\"*.rbxl\"/>\n"
                         "  </mime-type>\n"
                         "  <mime-type type=\"application/x-roblox-place+xml\">\n"
                         "    <comment>Roblox Place (XML)</comment>\n"
+                        "    <icon name=\"tuxblox-roblox-studio\"/>\n"
+                        "    <generic-icon name=\"tuxblox\"/>\n"
                         "    <sub-class-of type=\"text/xml\"/>\n"
                         "    <glob pattern=\"*.rbxlx\"/>\n"
                         "  </mime-type>\n"
                         "  <mime-type type=\"application/x-roblox-model\">\n"
                         "    <comment>Roblox Model</comment>\n"
+                        "    <icon name=\"tuxblox-roblox-studio\"/>\n"
+                        "    <generic-icon name=\"tuxblox\"/>\n"
                         "    <glob pattern=\"*.rbxm\"/>\n"
                         "    <glob pattern=\"*.rbxmx\"/>\n"
+                        "  </mime-type>\n"
+                        "  <mime-type type=\"application/x-roblox-archive\">\n"
+                        "    <comment>Roblox Archive</comment>\n"
+                        "    <icon name=\"tuxblox-roblox-studio\"/>\n"
+                        "    <generic-icon name=\"tuxblox\"/>\n"
+                        "    <sub-class-of type=\"application/zip\"/>\n"
+                        "    <glob pattern=\"*.rbx\"/>\n"
                         "  </mime-type>\n"
                         "</mime-info>\n";
                 }
@@ -445,11 +439,11 @@ void writeDesktopEntries(const std::string& launcherExePath) {
                 "Type=Application\n"
                 "Name=Roblox Studio\n"
                 "Comment=via TuxBlox\n"
-                "Exec=\"" << launcherExePath << "\" --open-file %f\n"
+                "Exec=\"" << command << "\" --open-file %f\n"
                 "Icon=tuxblox\n"
                 "NoDisplay=true\n"
                 "Terminal=false\n"
-                "MimeType=application/x-roblox-place;application/x-roblox-place+xml;application/x-roblox-model;\n";
+                "MimeType=" << kPlaceFileMimeTypeLine << "\n";
         }
 
         {
@@ -458,14 +452,34 @@ void writeDesktopEntries(const std::string& launcherExePath) {
             fs::remove(appsDir + "/tuxblox-roblox-handler.desktop", rmEc);
         }
     } catch (...) {
-        // Best-effort -- must never fail an otherwise-working launch.
+        // best-effort -- must never fail an otherwise-working launch.
+    }
+}
+
+void claimLaunchAssociations(const std::string& installDir, LaunchTarget target) {
+    if (isFlatpak()) return;
+    if (std::getenv("TUXBLOX_SKIP_XDG_MIME")) return;
+    if (!loadSettings(installDir).setDefaultHandler) return;
+
+    try {
+        AssociationClaims claims;
+        for (const auto& h : installedHandlers()) {
+            if (!handlerServesLaunch(h.desktopId, target == LaunchTarget::Studio)) continue;
+            for (const char* scheme : h.schemes) claims.want(scheme, h.desktopId);
+        }
+        if (target == LaunchTarget::Studio) {
+            for (const char* mimeType : placeFileMimeTypes()) {
+                claims.want(mimeType, "tuxblox-studio-place.desktop");
+            }
+        }
+        claims.apply();
+    } catch (...) {
+        // best-effort -- must never fail an otherwise-working launch.
     }
 }
 
 void ensureDesktopIntegration(const std::string& launcherExePath, const std::string& installDir) {
-    // A Flatpak's menu entry, icons and scheme handlers come from its manifest. Anything written here
-    // would land in the sandbox's own data directory, where no host desktop ever reads it.
-    if constexpr (kFlatpakBuild) return;
+    if (isFlatpak()) return;
     if (!runningFromInstall(launcherExePath) || anotherInstallOwnsEntries(launcherExePath)) return;
     writeDesktopEntries(launcherExePath);
 
@@ -477,24 +491,28 @@ void ensureDesktopIntegration(const std::string& launcherExePath, const std::str
         exportPrefixShortcuts(installDir, launcherExePath);
 
         if (!std::getenv("TUXBLOX_SKIP_XDG_MIME")) { // escape hatch for sandboxed test/CI runs
-            // Read off the virtual drive rather than versions.json, so a stale file cannot make an installed Roblox look missing.
-            const VersionsManifest versions = loadInstalledVersions(installDir);
-            const std::vector<std::string> wanted =
-                schemesToClaim(!versions.player.installed.empty(), !versions.studio.installed.empty());
-            for (const auto& h : installedHandlers()) {
-                for (const char* scheme : h.schemes) {
-                    if (std::find(wanted.begin(), wanted.end(), scheme) == wanted.end()) continue;
-                    claimDefaultIfFree(scheme, h.desktopId);
+            AssociationClaims claims;
+            if (loadSettings(installDir).setDefaultHandler) {
+                const VersionsManifest versions = loadInstalledVersions(installDir);
+                const std::vector<std::string> wanted = schemesToClaim(
+                    !versions.player.installed.empty(), !versions.studio.installed.empty());
+                for (const auto& h : installedHandlers()) {
+                    for (const char* scheme : h.schemes) {
+                        if (std::find(wanted.begin(), wanted.end(), scheme) == wanted.end()) continue;
+                        claims.want(scheme, h.desktopId);
+                    }
+                }
+                if (shouldClaimPlaceFiles(!versions.studio.installed.empty())) {
+                    for (const char* mimeType : placeFileMimeTypes()) {
+                        claims.want(mimeType, "tuxblox-studio-place.desktop");
+                    }
                 }
             }
 
-            // Before claiming the file types: the types have to exist in the database before anything can be made their default.
+            // The types have to be in the database before anything can be made their default, and
+            // the file icons need them there whether or not TuxBlox asks to open them.
             runCommandBestEffort({"update-mime-database", std::string(home) + "/.local/share/mime"});
-            if (shouldClaimPlaceFiles(!versions.studio.installed.empty())) {
-                for (const char* mimeType : placeFileMimeTypes()) {
-                    claimDefaultIfFree(mimeType, "tuxblox-studio-place.desktop");
-                }
-            }
+            claims.apply();
             runCommandBestEffort({"update-desktop-database", appsDir});
 
             runCommandBestEffort({"gtk-update-icon-cache", std::string(home) + "/.local/share/icons/hicolor"});
@@ -514,7 +532,7 @@ void ensureDesktopIntegration(const std::string& launcherExePath, const std::str
             }
         }
     } catch (...) {
-        // Best-effort -- must never fail an otherwise-working launch.
+        // best-effort -- must never fail an otherwise-working launch.
     }
 }
 

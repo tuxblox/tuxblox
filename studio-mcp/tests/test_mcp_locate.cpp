@@ -88,8 +88,8 @@ int main() {
     }
 
     {
-        // An active pin outranks "newest", because MCP has to talk to the same
-        // Studio the launcher would start.
+        // The version Roblox recorded outranks "newest", because MCP has to talk
+        // to the same Studio the launcher would start.
         const fs::path root = freshRoot("tuxblox-mcp-pinned");
         const fs::path pinned = versionsDir(root) / "version-aaa" / "StudioMCP.exe";
         const fs::path newer = versionsDir(root) / "version-bbb" / "StudioMCP.exe";
@@ -99,9 +99,10 @@ int main() {
         touch(newer);
         ageBy(versionsDir(root) / "version-aaa" / "RobloxStudioBeta.exe", 48);
         ageBy(pinned, 48);
-        std::ofstream(root / "versions.json")
-            << R"({"player":{"active":"","installed":[]},)"
-               R"("studio":{"active":"version-aaa","installed":[{"hash":"version-aaa"}]}})";
+        touch(root / "runtime/pfx/user.reg");
+        std::ofstream(root / "runtime/pfx/user.reg")
+            << R"([Software\\ROBLOX Corporation\\Environments\\roblox-studio])" << "\n"
+            << R"("version"="version-aaa")" << "\n";
         assert(findStudioMcp(root.string()) == pinned.string());
         fs::remove_all(root);
     }

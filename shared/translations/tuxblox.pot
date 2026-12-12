@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: TuxBlox\n"
 "Report-Msgid-Bugs-To: cherry@tuxblox.net\n"
-"POT-Creation-Date: 2026-11-20 13:38+0300\n"
+"POT-Creation-Date: 2026-12-12 14:13+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -42,21 +42,15 @@ msgstr ""
 msgid "A flag has no name."
 msgstr ""
 
-msgid ""
-"A free, open source launcher and compatibility layer for running Roblox on "
-"Linux."
-msgstr ""
-
 msgid "A graphics driver with Vulkan support"
 msgstr ""
 
-msgid "A later row sets this flag too, and that one is the one that applies."
+msgid ""
+"A lightweight, open-source launcher and compatibility layer that runs the "
+"official Roblox clients on Linux. TuxBlox is licensed under GPL 3.0."
 msgstr ""
 
 msgid "A new update is available"
-msgstr ""
-
-msgid "ACTIVE"
 msgstr ""
 
 msgid "Aborted"
@@ -68,21 +62,10 @@ msgstr ""
 msgid "Access Violation"
 msgstr ""
 
-msgid "Adds a button to your activity that allows others to join your server"
-msgstr ""
-
 msgid "Advanced"
 msgstr ""
 
-msgid ""
-"Allows games you join to set more advanced activity. Only works on games "
-"that use the Bloxstrap API."
-msgstr ""
-
 msgid "Always send crash reports"
-msgstr ""
-
-msgid "An experimental feature that lets Roblox vibrate your controller"
 msgstr ""
 
 msgid "An instance of the TuxBlox Launcher is already running!"
@@ -91,15 +74,10 @@ msgstr ""
 msgid "An unknown error has occurred which has crashed TuxBlox.\n"
 msgstr ""
 
+msgid "Anti-aliasing"
+msgstr ""
+
 msgid "Assertion failed"
-msgstr ""
-
-msgid "Auto-Update Roblox"
-msgstr ""
-
-msgid ""
-"Auto-Update Roblox keeps these up to date. Turn it off in Settings to pick a "
-"build yourself."
 msgstr ""
 
 msgid "Automatic"
@@ -109,13 +87,19 @@ msgstr ""
 msgid "Automatic (1: {0})"
 msgstr ""
 
+msgid "Automatic Roblox updates"
+msgstr ""
+
 msgid "Automatic updates"
 msgstr ""
 
-msgid "Automatically close this window whenever Roblox starts."
+msgid "Automatically close this window whenever Roblox starts"
 msgstr ""
 
 msgid "Breakpoint"
+msgstr ""
+
+msgid "CPU"
 msgstr ""
 
 msgid "Cancel"
@@ -125,6 +109,9 @@ msgid "Cancelled."
 msgstr ""
 
 msgid "Cancelled. Cleaning up..."
+msgstr ""
+
+msgid "Check that you can write to that folder and try again."
 msgstr ""
 
 msgid "Checking for updates..."
@@ -141,21 +128,24 @@ msgstr ""
 msgid "Choose one of {0}, {1} or {2}."
 msgstr ""
 
-msgid ""
-"Choose which build of Roblox you play on, install an older one, or remove "
-"the ones you no longer need."
+msgid "Choose which lines the log shows"
 msgstr ""
 
-msgid "Choose which lines the log shows"
+msgid "Clear cache"
+msgstr ""
+
+msgid "Clear client cache"
+msgstr ""
+
+msgid "Clear the client cache?"
 msgstr ""
 
 msgid "Close"
 msgstr ""
 
-msgid "Coming soon"
-msgstr ""
-
-msgid "Component versions"
+msgid ""
+"Compile Roblox's shaders using all the available cores on this system's "
+"processor"
 msgstr ""
 
 #, c++-format
@@ -177,7 +167,7 @@ msgstr ""
 msgid "Copy MCP Gateway Location"
 msgstr ""
 
-msgid "Copy the log"
+msgid "Copy logs"
 msgstr ""
 
 #, c++-format
@@ -186,6 +176,12 @@ msgstr ""
 
 #, c++-format
 msgid "Could not create {0}: {1}"
+msgstr ""
+
+#, c++-format
+msgid ""
+"Could not download {0}, so this version would not be able to update itself: "
+"{1}"
 msgstr ""
 
 #, c++-format
@@ -198,7 +194,7 @@ msgid ""
 msgstr ""
 
 #, c++-format
-msgid "Could not find release {0}."
+msgid "Could not make room for the update: {0}"
 msgstr ""
 
 #, c++-format
@@ -225,12 +221,22 @@ msgstr ""
 
 #, c++-format
 msgid ""
+"Couldn't download {0}, so this version would not be able to update itself: "
+"{1}"
+msgstr ""
+
+#, c++-format
+msgid ""
 "Couldn't fetch the package manifest (this version may have been purged from "
 "Roblox's CDN): {0}"
 msgstr ""
 
 #, c++-format
 msgid "Couldn't fetch the release: {0}"
+msgstr ""
+
+#, c++-format
+msgid "Couldn't install the Roblox client: {0}"
 msgstr ""
 
 #, c++-format
@@ -253,18 +259,12 @@ msgstr ""
 msgid "Danger zone"
 msgstr ""
 
-msgid "Delete"
-msgstr ""
-
-msgid "Delete this version?"
+msgid "Debug Mode"
 msgstr ""
 
 msgid ""
 "Desktop shortcuts and URL handlers were removed, but the TuxBlox folder "
 "could not be fully deleted. You may need to remove it manually."
-msgstr ""
-
-msgid "Detailed logging"
 msgstr ""
 
 msgid "Distrobox GPU Passthrough"
@@ -279,20 +279,20 @@ msgstr ""
 msgid "Done"
 msgstr ""
 
+msgid "Download this client again, or remove it"
+msgstr ""
+
 msgid "Downloading Roblox Player"
 msgstr ""
 
 msgid "Downloading Roblox Studio"
 msgstr ""
 
-msgid "Downloading packages"
-msgstr ""
-
-msgid "Downloading the compatibility layer"
+msgid "Downloading the Roblox client"
 msgstr ""
 
 #, c++-format
-msgid "Downloading the compatibility layer failed: {0}"
+msgid "Downloading the update failed: {0}"
 msgstr ""
 
 #, c++-format
@@ -307,16 +307,19 @@ msgstr ""
 msgid "Downloading {0} failed: {1}"
 msgstr ""
 
-msgid "Downloading…"
-msgstr ""
-
-msgid "ENDED"
-msgstr ""
-
 msgid "Enable Discord Rich Presence"
 msgstr ""
 
 msgid "Enable Haptics"
+msgstr ""
+
+msgid "Enable VSync"
+msgstr ""
+
+msgid "Ended"
+msgstr ""
+
+msgid "Engine"
 msgstr ""
 
 msgid "Environment"
@@ -332,14 +335,15 @@ msgid "Errors"
 msgstr ""
 
 msgid ""
-"Every installed Roblox goes with it. Your settings and FastFlags are kept."
+"Every installed Player and Studio is removed. Launching downloads Roblox "
+"again."
+msgstr ""
+
+msgid "Everything here starts off."
 msgstr ""
 
 #, c++-format
 msgid "Exit Code: {0}"
-msgstr ""
-
-msgid "Extracting"
 msgstr ""
 
 #, c++-format
@@ -392,18 +396,6 @@ msgstr ""
 msgid "Failed to write AppSettings.xml into {0}"
 msgstr ""
 
-msgid "FastFlags"
-msgstr ""
-
-msgid ""
-"FastFlags are hidden Roblox settings you can change yourself. Only some of "
-"them are meant to be changed, and what happens to an account that changes "
-"the rest is Roblox's decision alone."
-msgstr ""
-
-msgid "Fetching package manifest"
-msgstr ""
-
 msgid "Fetching release manifest"
 msgstr ""
 
@@ -416,6 +408,11 @@ msgstr ""
 msgid "Finished"
 msgstr ""
 
+msgid ""
+"Force-kills any Roblox instance running under TuxBlox. Unsaved work will be "
+"lost."
+msgstr ""
+
 msgid "GPU acceleration for web pages"
 msgstr ""
 
@@ -425,7 +422,22 @@ msgstr ""
 msgid "General Error"
 msgstr ""
 
+msgid "Geometry"
+msgstr ""
+
+msgid "Got it"
+msgstr ""
+
 msgid "Graphics API"
+msgstr ""
+
+msgid "Graphics quality level"
+msgstr ""
+
+msgid "Grass distance"
+msgstr ""
+
+msgid "Grass movement"
 msgstr ""
 
 msgid "HOME environment variable is not set."
@@ -434,37 +446,28 @@ msgstr ""
 msgid "Heap Corruption"
 msgstr ""
 
+msgid "History"
+msgstr ""
+
 msgid "Home"
+msgstr ""
+
+msgid "How far away solid-model parts switch to lower detail"
 msgstr ""
 
 msgid "Illegal CPU instruction"
 msgstr ""
 
-msgid "Import"
-msgstr ""
-
-msgid "Import JSON into Player"
-msgstr ""
-
-msgid "Import JSON into Studio"
-msgstr ""
-
 msgid "Info"
-msgstr ""
-
-msgid "Install"
 msgstr ""
 
 msgid "Install & Launch"
 msgstr ""
 
-msgid "Install TuxBlox updates without asking."
+msgid "Install TuxBlox updates without asking"
 msgstr ""
 
-msgid "Install the runtime"
-msgstr ""
-
-msgid "Installed"
+msgid "Install a new Roblox version when one is out"
 msgstr ""
 
 #, c++-format
@@ -481,6 +484,9 @@ msgstr ""
 msgid "Installing {0}"
 msgstr ""
 
+msgid "Installing…"
+msgstr ""
+
 msgid "Interrupted"
 msgstr ""
 
@@ -493,10 +499,7 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
-msgid "Launch Player"
-msgstr ""
-
-msgid "Launch Studio"
+msgid "Launch"
 msgstr ""
 
 msgid "Launcher"
@@ -509,19 +512,32 @@ msgstr ""
 msgid "Launcher {0}"
 msgstr ""
 
+msgid "Let Roblox vibrate your controller"
+msgstr ""
+
 msgid "Let games use the Rich Presence API"
 msgstr ""
 
 msgid "Let people join your server"
 msgstr ""
 
+#, c++-format
+msgid "Level {0}"
+msgstr ""
+
 msgid "Library Failed to Start"
 msgstr ""
 
-msgid "Links"
+msgid "Licences"
 msgstr ""
 
 msgid "Linux 6.7 or newer"
+msgstr ""
+
+msgid "Memory"
+msgstr ""
+
+msgid "Memory usage"
 msgstr ""
 
 msgid "Minimize to background"
@@ -555,9 +571,6 @@ msgstr ""
 msgid "Next match"
 msgstr ""
 
-msgid "No flags set."
-msgstr ""
-
 msgid ""
 "No published release found for the current channel -- can't fetch an "
 "uninstaller."
@@ -573,16 +586,19 @@ msgstr ""
 msgid "No sessions match what you typed."
 msgstr ""
 
+msgid "No setting matches that."
+msgstr ""
+
 msgid "No version hash to install."
 msgstr ""
 
-msgid "No versions installed"
+msgid "None of these is required."
 msgstr ""
 
 msgid "Not Executable"
 msgstr ""
 
-msgid "Not a released version"
+msgid "Not affiliated with Roblox Corporation."
 msgstr ""
 
 #, c++-format
@@ -593,13 +609,13 @@ msgstr ""
 msgid "Not enough free disk space. TuxBlox requires at least 3GB free."
 msgstr ""
 
-msgid "Not installed yet"
+msgid "Not installed"
 msgstr ""
 
 msgid "Not now"
 msgstr ""
 
-msgid "Nothing is running right now."
+msgid "Not running"
 msgstr ""
 
 msgid "Nothing is running. Launch Roblox from Home and it will appear here."
@@ -628,25 +644,38 @@ msgstr ""
 msgid "OK"
 msgstr ""
 
+msgid "Off"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
 msgid "Open"
 msgstr ""
 
 msgid "Open Registry Editor"
 msgstr ""
 
-msgid "Open sessions"
+msgid "Open Sessions"
 msgstr ""
 
-msgid "Open the folder the logs are in"
+msgid "Open log folder"
 msgstr ""
 
-msgid "Paste the flags as JSON, like {\"FlagName\": \"true\"}."
+#, c++-format
+msgid "PID {0}"
+msgstr ""
+
+msgid "Parallel shader compilation"
 msgstr ""
 
 msgid "Paste the flags as JSON."
 msgstr ""
 
-msgid "Player support is in development"
+msgid "Player"
+msgstr ""
+
+msgid "Pop out"
 msgstr ""
 
 msgid "Preferred graphics card"
@@ -674,7 +703,7 @@ msgid "Privacy Policy"
 msgstr ""
 
 #, c++-format
-msgid "Putting the compatibility layer in place failed: {0}"
+msgid "Putting the interface libraries in place failed: {0}"
 msgstr ""
 
 msgid ""
@@ -682,8 +711,15 @@ msgid ""
 "reporting a bug."
 msgstr ""
 
+msgid "Reinstall"
+msgstr ""
+
 #, c++-format
 msgid "Release {0}"
+msgstr ""
+
+#, c++-format
+msgid "Release {0} does not say where its AppImage is."
 msgstr ""
 
 #, c++-format
@@ -701,7 +737,7 @@ msgid ""
 msgstr ""
 
 #, c++-format
-msgid "Release {0} publishes no compatibility layer."
+msgid "Release {0} publishes no AppImage to update to."
 msgstr ""
 
 #, c++-format
@@ -709,28 +745,63 @@ msgid "Release {0} publishes no updater to hand over to."
 msgstr ""
 
 #, c++-format
-msgid "Release {0} · {1} channel"
+msgid "Remove {0}?"
 msgstr ""
 
-msgid "Remove"
+msgid "Removes Roblox's cached files. They're created again when needed."
 msgstr ""
 
-msgid "Remove this flag"
+msgid ""
+"Removes every installed Roblox Player and Studio. TuxBlox and your settings "
+"are kept."
 msgstr ""
 
 msgid "Removes the virtual drive, the shortcuts and TuxBlox itself."
 msgstr ""
 
+msgid "Removing…"
+msgstr ""
+
+msgid "Rendering"
+msgstr ""
+
+#, c++-format
+msgid "Replacing TuxBlox failed: {0}"
+msgstr ""
+
 msgid "Report"
 msgstr ""
 
-msgid "Resolving version"
+msgid "Report a bug"
+msgstr ""
+
+msgid "Reset"
+msgstr ""
+
+msgid "Reset the Runtime"
+msgstr ""
+
+msgid "Reset the runtime?"
+msgstr ""
+
+msgid ""
+"Resets the virtual drive back to defaults. Your settings are kept, and "
+"Roblox is downloaded again on the next launch."
+msgstr ""
+
+msgid "Resetting…"
+msgstr ""
+
+msgid "Restart TuxBlox to use it."
 msgstr ""
 
 msgid "Restart required"
 msgstr ""
 
 msgid "Roblox Error"
+msgstr ""
+
+msgid "Roblox creates these files again when it needs them."
 msgstr ""
 
 msgid ""
@@ -752,11 +823,6 @@ msgid ""
 msgstr ""
 
 msgid ""
-"Roblox has uploaded this version but hasn't released it. It may be unstable, "
-"and it may never be released at all."
-msgstr ""
-
-msgid ""
 "Roblox is not offering a newer version than the current release right now, "
 "so there is nothing to install."
 msgstr ""
@@ -773,7 +839,10 @@ msgstr ""
 msgid "Run \"flatpak update\" to install it."
 msgstr ""
 
-msgid "Run Roblox in a separate window that acts as a desktop"
+msgid "Run Roblox Studio in a separate window that acts as a desktop"
+msgstr ""
+
+msgid "Running"
 msgstr ""
 
 msgid ""
@@ -783,17 +852,17 @@ msgid ""
 "dri\"`."
 msgstr ""
 
-msgid "Runtime"
-msgstr ""
-
-msgid "Save the log to a file"
-msgstr ""
-
 #, c++-format
-msgid "Saved to {0}"
+msgid "Running · {0}"
 msgstr ""
 
-msgid "Search sessions"
+msgid "Save"
+msgstr ""
+
+msgid "Save to file"
+msgstr ""
+
+msgid "Search settings"
 msgstr ""
 
 msgid "See tuxblox.net/docs for the full requirements."
@@ -802,9 +871,7 @@ msgstr ""
 msgid "Segmentation Fault"
 msgstr ""
 
-msgid ""
-"Send the session log and your versions when Roblox crashes. See tuxblox.net/"
-"privacy"
+msgid "Send the session log and your versions when Roblox crashes"
 msgstr ""
 
 msgid ""
@@ -812,16 +879,33 @@ msgid ""
 "server or a Team Create server"
 msgstr ""
 
+#, c++-format
+msgid "Session log for {0} (PID {1})"
+msgstr ""
+
+#, c++-format
+msgid "Session log for {0} {1} (PID {2})"
+msgstr ""
+
 msgid "Sessions"
 msgstr ""
 
-msgid "Set active"
+msgid "Set TuxBlox as the default for Roblox protocols and files"
 msgstr ""
 
 msgid "Settings"
 msgstr ""
 
+msgid "Show"
+msgstr ""
+
 msgid "Show this session and its log"
+msgstr ""
+
+msgid "Show what you're playing or editing on your Discord profile"
+msgstr ""
+
+msgid "Solid model detail distance"
 msgstr ""
 
 msgid "Something went wrong"
@@ -830,6 +914,9 @@ msgstr ""
 msgid ""
 "Something went wrong while attempting to update Roblox, so the update was "
 "skipped. Please check your internet connection and try again."
+msgstr ""
+
+msgid "Source code"
 msgstr ""
 
 msgid "Speed up the rendering of web panels using your graphics card"
@@ -847,10 +934,7 @@ msgstr ""
 msgid "Starting…"
 msgstr ""
 
-msgid "Stop Player"
-msgstr ""
-
-msgid "Stop session"
+msgid "Stop"
 msgstr ""
 
 msgid "Stop this session"
@@ -863,10 +947,15 @@ msgstr ""
 msgid "Stopping…"
 msgstr ""
 
-msgid "System language"
+msgid "Studio"
 msgstr ""
 
-msgid "Takes effect after restarting TuxBlox."
+msgid ""
+"Synchronize Roblox's frame rate limit with your monitor's refresh rate at "
+"the presentation level"
+msgstr ""
+
+msgid "System language"
 msgstr ""
 
 msgid "Terminate"
@@ -881,6 +970,9 @@ msgstr ""
 msgid "Terms of Use"
 msgstr ""
 
+msgid "Texture quality"
+msgstr ""
+
 #, c++-format
 msgid "That release cannot be read: {0}"
 msgstr ""
@@ -888,31 +980,28 @@ msgstr ""
 msgid "The Studio MCP gateway is not installed."
 msgstr ""
 
-msgid ""
-"The downloaded compatibility layer did not match what the release says it "
-"should be, so it was discarded."
+msgid "The cache could not be cleared. Close Roblox and try again."
+msgstr ""
+
+msgid "The client's files are deleted. Launching installs it again."
 msgstr ""
 
 msgid "The flags need to be in curly brackets, like {\"FlagName\": \"true\"}."
 msgstr ""
 
+msgid "The log could not be saved"
+msgstr ""
+
 msgid "The new language will be used the next time TuxBlox starts."
-msgstr ""
-
-msgid "The path to give an MCP client, so you do not have to find it"
-msgstr ""
-
-msgid "The release channel TuxBlox updates to"
-msgstr ""
-
-msgid "The runtime is not installed"
-msgstr ""
-
-msgid "The runtime is not ready"
 msgstr ""
 
 #, c++-format
 msgid "The value of {0} must be text, a number, true or false."
+msgstr ""
+
+msgid ""
+"The virtual drive is built again from scratch. Your settings and engine "
+"settings are kept, and Roblox is downloaded again on the next launch."
 msgstr ""
 
 msgid "The virtual drive is built the first time you start Roblox."
@@ -927,13 +1016,13 @@ msgid ""
 msgstr ""
 
 msgid ""
-"This AppImage was started without APPDIR, so it cannot find its own "
-"interface. Run it with --headless instead."
+"This copy of the installer has no interface attached to it. Download TuxBlox "
+"again, or run this installer with --headless."
 msgstr ""
 
 msgid ""
-"This copy of the installer has no interface attached to it. Download TuxBlox "
-"again, or run this installer with --headless."
+"This copy of the installer has no interface libraries attached to it. "
+"Download TuxBlox again."
 msgstr ""
 
 msgid ""
@@ -947,11 +1036,18 @@ msgid ""
 "headless."
 msgstr ""
 
-#, c++-format
-msgid "This is not valid JSON: {0}"
+msgid ""
+"This copy of the installer is damaged: its interface libraries are "
+"incomplete. Download TuxBlox again."
 msgstr ""
 
-msgid "Troubleshooting"
+msgid ""
+"This copy of the installer is damaged: its interface libraries do not match "
+"its own checksum. Download TuxBlox again."
+msgstr ""
+
+#, c++-format
+msgid "This is not valid JSON: {0}"
 msgstr ""
 
 msgid "TuxBlox"
@@ -966,12 +1062,15 @@ msgstr ""
 msgid "TuxBlox Uninstalled"
 msgstr ""
 
+msgid ""
+"TuxBlox cannot replace itself where it is kept. Download it again to update."
+msgstr ""
+
 msgid "TuxBlox could not be installed"
 msgstr ""
 
-msgid ""
-"TuxBlox could not check its interface. Run this installer with --headless "
-"instead."
+#, c++-format
+msgid "TuxBlox could not create {0} to unpack its interface libraries: {1}"
 msgstr ""
 
 #, c++-format
@@ -992,9 +1091,9 @@ msgstr ""
 msgid "TuxBlox could not open its window, so nothing was installed."
 msgstr ""
 
+#, c++-format
 msgid ""
-"TuxBlox could not read its interface out of this installer. Check that the "
-"disk is not full, or run this installer with --headless."
+"TuxBlox could not read its interface libraries out of this installer: {0}"
 msgstr ""
 
 msgid ""
@@ -1031,15 +1130,7 @@ msgstr ""
 msgid "TuxBlox is not supported on your system"
 msgstr ""
 
-msgid ""
-"TuxBlox needs its compatibility layer before it can start Roblox. It is "
-"downloaded once and kept up to date for you."
-msgstr ""
-
 msgid "TuxBlox needs:"
-msgstr ""
-
-msgid "TuxBlox runtime"
 msgstr ""
 
 msgid ""
@@ -1062,16 +1153,17 @@ msgid ""
 msgstr ""
 
 msgid ""
-"TuxBlox's Privacy Policy and Terms of Use apply to these features. See "
-"tuxblox.net/privacy and tuxblox.net/terms"
-msgstr ""
-
-msgid ""
 "TuxBlox: refusing to run as root. Re-run as a normal user, or pass --allow-"
 "root if you have a specific reason."
 msgstr ""
 
 msgid "Uninstall"
+msgstr ""
+
+msgid "Uninstall Roblox"
+msgstr ""
+
+msgid "Uninstall Roblox?"
 msgstr ""
 
 msgid "Uninstall TuxBlox"
@@ -1088,7 +1180,7 @@ msgid "Unknown language: {0}. This build has {1}."
 msgstr ""
 
 #, c++-format
-msgid "Unpacking the compatibility layer failed: {0}"
+msgid "Unpacking the interface libraries failed: {0}"
 msgstr ""
 
 #, c++-format
@@ -1114,10 +1206,13 @@ msgstr ""
 msgid "Update check failed"
 msgstr ""
 
-msgid "Updater checksum mismatch"
+msgid "Update checksum mismatch"
 msgstr ""
 
-msgid "Updates"
+msgid "Update installed"
+msgstr ""
+
+msgid "Updater checksum mismatch"
 msgstr ""
 
 msgid "Updating"
@@ -1126,11 +1221,11 @@ msgstr ""
 msgid "Updating TuxBlox"
 msgstr ""
 
-msgid "Updating the runtime"
-msgstr ""
-
 #, c++-format
 msgid "Upgrading {0}"
+msgstr ""
+
+msgid "Uptime"
 msgstr ""
 
 msgid ""
@@ -1195,9 +1290,6 @@ msgstr ""
 msgid "VARIABLE=value"
 msgstr ""
 
-msgid "Versions"
-msgstr ""
-
 msgid "Virtual Desktop Mode"
 msgstr ""
 
@@ -1212,25 +1304,26 @@ msgstr ""
 msgid "Website"
 msgstr ""
 
-msgid "Wipe"
-msgstr ""
-
-msgid "Wipe the virtual drive"
-msgstr ""
-
-msgid "Wipe the virtual drive?"
-msgstr ""
-
-msgid "Wiping…"
+msgid "What's new"
 msgstr ""
 
 msgid "Would you like to update?"
 msgstr ""
 
+#, c++-format
+msgid "You can change these later in {0}."
+msgstr ""
+
 msgid "already running"
 msgstr ""
 
+msgid "could not prepare the Roblox client"
+msgstr ""
+
 msgid "could not resolve or download the Roblox executable"
+msgstr ""
+
+msgid "could not write the Roblox settings"
 msgstr ""
 
 msgid "crashed"
@@ -1243,6 +1336,9 @@ msgstr ""
 msgid "failed to start Proton process"
 msgstr ""
 
+msgid "measuring"
+msgstr ""
+
 msgid "no matches"
 msgstr ""
 
@@ -1250,13 +1346,14 @@ msgid "not installed"
 msgstr ""
 
 #, c++-format
+msgid "peak {0}"
+msgstr ""
+
+#, c++-format
 msgid "this computer has {0}"
 msgstr ""
 
 msgid "this release names no launcher -- nothing to hand off to"
-msgstr ""
-
-msgid "value"
 msgstr ""
 
 msgid "writing the update details failed, which usually means the disk is full"
@@ -1277,7 +1374,7 @@ msgid "{0} of {1}"
 msgstr ""
 
 #, c++-format
-msgid "{0} of {1} entries"
+msgid "{0} studs"
 msgstr ""
 
 #, c++-format
@@ -1286,21 +1383,19 @@ msgid ""
 msgstr ""
 
 #, c++-format
-msgid "{0} will be removed from the virtual drive."
-msgstr ""
-
-#, c++-format
-msgid "{} entry"
-msgid_plural "{} entries"
+msgid "{} instance open"
+msgid_plural "{} instances open"
 msgstr[0] ""
 msgstr[1] ""
 
 #, c++-format
-msgid "{} flag is ready to import."
-msgid_plural "{} flags are ready to import."
+msgid "{} session running"
+msgid_plural "{} sessions running"
 msgstr[0] ""
 msgstr[1] ""
 
 #, c++-format
-msgid "· {0} channel"
-msgstr ""
+msgid "{} unsaved change"
+msgid_plural "{} unsaved changes"
+msgstr[0] ""
+msgstr[1] ""

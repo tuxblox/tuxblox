@@ -1,0 +1,217 @@
+@define-color tbx_page #141519;
+@define-color tbx_titlebar #17181c;
+@define-color tbx_rail #111215;
+@define-color tbx_card #1c1e23;
+@define-color tbx_control #2a2c32;
+@define-color tbx_icon_tile #25282e;
+@define-color tbx_card_border #2a2d33;
+@define-color tbx_nested_row #18191d;
+@define-color tbx_segment #2d3036;
+@define-color tbx_row_sep #26282e;
+@define-color tbx_rail_selected #23252b;
+@define-color tbx_rail_divider #24262b;
+@define-color tbx_log_surface #0e0f12;
+@define-color tbx_btn_border #3a3d44;
+@define-color tbx_red_border #3a2a2a;
+@define-color tbx_session_wash #1a2a23;
+@define-color tbx_unsaved_wash #1f2a25;
+@define-color tbx_unsaved_bar #221f17;
+@define-color tbx_unsaved_bar_border #3a3320;
+@define-color tbx_dialog_icon #2b2618;
+@define-color tbx_green #3ccf8e;
+@define-color tbx_green_running #7fd4a8;
+@define-color tbx_green_solid #1d7f55;
+@define-color tbx_blue #6f9bff;
+@define-color tbx_amber #e5c07b;
+@define-color tbx_unsaved_text #e9dcc0;
+@define-color tbx_red #ff9b8f;
+@define-color tbx_danger_card #1d1617;
+@define-color tbx_danger_border #4a2a2a;
+@define-color tbx_danger_sep #3a2424;
+@define-color tbx_danger_text #b7a3a3;
+@define-color tbx_danger_btn #5a3030;
+@define-color tbx_uninstall #b3372e;
+@define-color tbx_text #eceef2;
+@define-color tbx_text_bright #c6cad2;
+@define-color tbx_text_muted #9aa0aa;
+@define-color tbx_text_dim #8b919c;
+@define-color tbx_text_on_green #a9b3ad;
+
+window { font-family: "Inter", sans-serif; font-size: 13px; }
+window.background, .tbx-page { background-color: @tbx_page; color: @tbx_text; }
+
+.tbx-titlebar { background-color: @tbx_titlebar; min-height: 44px; padding: 0 10px; border-bottom: 1px solid @tbx_rail_divider; }
+.tbx-titlebar windowcontrols button { background: none; background-color: transparent; background-image: none; border: none; box-shadow: none; min-width: 20px; min-height: 20px; padding: 0; margin: 0 0 0 10px; }
+.tbx-titlebar windowcontrols button image { background-color: @tbx_control; background-image: none; border-radius: 99px; box-shadow: none; color: @tbx_text_bright; min-width: 20px; min-height: 20px; }
+.tbx-titlebar windowcontrols button:hover image { background-color: @tbx_segment; }
+.tbx-titlebar-title { font-size: 14px; font-weight: 600; color: @tbx_text_bright; }
+.tbx-brand { font-size: 14px; font-weight: 600; }
+.tbx-mark { background-color: @tbx_green_solid; border-radius: 6px; min-width: 20px; min-height: 20px; }
+.tbx-window-button { background-color: @tbx_control; border-radius: 99px; min-width: 28px; min-height: 28px; padding: 0; }
+
+.tbx-rail { background-color: @tbx_rail; min-width: 71px; border-right: 1px solid @tbx_rail_divider; }
+.tbx-rail list { background-color: transparent; padding: 10px 7px 10px 8px; }
+.tbx-rail row { padding: 0; min-height: 0; margin-bottom: 4px; background-color: transparent; }
+.tbx-rail-label { font-size: 10px; font-weight: 500; }
+.tbx-rail-item { border-radius: 10px; min-height: 52px; min-width: 56px; padding: 0; color: @tbx_text_muted; }
+.tbx-rail-item-square { min-height: 56px; }
+.tbx-rail row:hover .tbx-rail-item { background-color: alpha(@tbx_rail_selected, 0.55); color: @tbx_text_bright; }
+.tbx-rail row:selected .tbx-rail-item { background-color: @tbx_rail_selected; color: @tbx_text; }
+.tbx-badge { background-color: @tbx_green_solid; color: @tbx_text; border-radius: 99px; font-size: 10px; font-weight: 600; padding: 0 5px; }
+
+.tbx-caption { font-size: 11px; font-weight: 600; letter-spacing: 0.66px; color: @tbx_text_dim; text-transform: uppercase; }
+.tbx-section-heading { font-size: 12px; font-weight: 600; letter-spacing: 0.72px; color: @tbx_text_dim; text-transform: uppercase; }
+
+.tbx-card { background-color: @tbx_card; border: 1px solid @tbx_card_border; border-radius: 12px; }
+.tbx-panel-head { background-color: @tbx_session_wash; border-radius: 11px 11px 0 0; padding: 7px 10px 7px 16px; }
+.tbx-title { font-weight: 600; }
+.tbx-card-title { font-size: 15px; font-weight: 600; }
+.tbx-value { font-weight: 700; }
+.tbx-footer { font-size: 12px; color: @tbx_text_muted; }
+.tbx-row { min-height: 32px; }
+.tbx-row-sep { background-color: @tbx_row_sep; min-height: 1px; }
+.tbx-row-title { font-size: 14px; font-weight: 500; }
+.tbx-row-subtitle { font-size: 13px; color: @tbx_text_muted; }
+
+.tbx-session-list, .tbx-session-list > row { background: none; background-color: transparent; }
+.tbx-session-list > row { padding: 0; }
+.tbx-session-card { border-radius: 10px; padding: 9px 12px; }
+.tbx-session-list > row:selected .tbx-session-card { background-color: @tbx_session_wash; }
+.tbx-session-list > row:selected .tbx-row-subtitle { color: @tbx_text_on_green; }
+.tbx-history-row { min-height: 31px; padding: 0 12px; }
+.tbx-history-name { color: @tbx_text_bright; }
+.tbx-detail-name { font-size: 17px; font-weight: 600; }
+.tbx-client-version { font-size: 16px; font-weight: 600; }
+.tbx-text { color: @tbx_text; }
+.tbx-text-muted { color: @tbx_text_muted; }
+.tbx-setting-row { min-height: 35px; padding: 10px 18px; }
+entry.search, .tbx-page entry.search { background-color: @tbx_card; border: 1px solid @tbx_card_border; border-radius: 9px; min-height: 32px; padding: 0px 10px; font-size: 13px; box-shadow: none; outline: none; }
+.tbx-page entry.search:focus-within { border-color: @tbx_btn_border; }
+.tbx-page entry.search image { color: @tbx_text_muted; }
+.tbx-slider-value { font-size: 13px; font-weight: 600; color: @tbx_text; }
+.tbx-slider trough { background-color: @tbx_control; min-height: 4px; }
+.tbx-slider highlight { background-color: @tbx_green; }
+.tbx-slider slider { background-color: @tbx_text_muted; min-width: 16px; min-height: 16px; }
+.tbx-unsaved-text { color: @tbx_unsaved_text; }
+switch { background-color: @tbx_btn_border; }
+switch:checked { background-color: @tbx_green_solid; }
+.tbx-btn-uninstall { background: none; border: none; box-shadow: none; color: @tbx_uninstall; font-weight: 500; min-height: 32px; padding: 0 10px; }
+.tbx-wash-session { background-color: @tbx_session_wash; border-radius: 10px; }
+.tbx-wash-session .tbx-row-subtitle { color: @tbx_text_on_green; }
+.tbx-wash-unsaved { background-color: @tbx_unsaved_wash; }
+.tbx-nested-row { background-color: @tbx_nested_row; }
+.tbx-dot { border-radius: 99px; min-width: 7px; min-height: 7px; }
+.tbx-dot-green { background-color: @tbx_green; }
+.tbx-dot-blue { background-color: @tbx_blue; }
+.tbx-dot-amber { background-color: @tbx_amber; }
+.tbx-dot-red { background-color: @tbx_red; }
+.tbx-dot-neutral { background-color: @tbx_text_dim; }
+
+.tbx-stat { background-color: @tbx_card; border: 1px solid @tbx_card_border; border-radius: 10px; }
+.tbx-stat-label { font-size: 12px; color: @tbx_text_muted; }
+.tbx-stat-value { font-size: 18px; font-weight: 600; color: @tbx_text; }
+
+.tbx-pill { background-color: @tbx_icon_tile; border-radius: 99px; font-size: 12px; font-weight: 600; padding: 2px 10px; }
+.tbx-icon-tile { background-color: @tbx_icon_tile; border-radius: 9px; min-width: 36px; min-height: 36px; }
+
+.tbx-btn-primary, .tbx-btn-outline, .tbx-btn-danger, .tbx-btn-light {
+  background-image: none; box-shadow: none; text-shadow: none; outline: none;
+  border-radius: 8px; min-height: 32px; padding: 0 12px;
+}
+.tbx-btn-primary { background-color: @tbx_green_solid; border: 1px solid @tbx_green_solid; color: @tbx_text; font-weight: 600; }
+.tbx-btn-outline { background-color: transparent; border: 1px solid @tbx_btn_border; color: @tbx_text; font-weight: 500; }
+.tbx-btn-danger { background-color: transparent; border: 1px solid @tbx_red_border; color: @tbx_red; font-weight: 500; }
+.tbx-btn-light { background-color: @tbx_text; border: 1px solid @tbx_text; color: @tbx_page; font-weight: 600; }
+.tbx-btn-outline:hover { background-color: @tbx_control; }
+.tbx-btn-danger:hover { background-color: alpha(@tbx_uninstall, 0.25); }
+.tbx-btn-primary:hover, .tbx-btn-uninstall-solid:hover { background-image: image(alpha(white, 0.10)); }
+.tbx-btn-light:hover { background-color: @tbx_text_bright; }
+.tbx-btn-lg { border-radius: 9px; min-height: 36px; padding: 0 14px; font-size: 14px; }
+.tbx-btn-sm { font-size: 13px; min-height: 28px; }
+.tbx-icon-button { min-width: 32px; min-height: 32px; padding: 0; }
+
+.tbx-dropdown { background-color: @tbx_page; border: 1px solid @tbx_btn_border; border-radius: 8px; min-height: 32px; }
+.tbx-dropdown button label { font-size: 13px; font-weight: 500; color: @tbx_text; }
+.tbx-dropdown popover > contents { background-color: @tbx_card; border: 1px solid @tbx_btn_border; border-radius: 10px; padding: 4px; box-shadow: none; }
+.tbx-dropdown popover listview > row { border-radius: 6px; min-height: 30px; padding: 0 8px; font-size: 13px; color: @tbx_text; }
+.tbx-dropdown popover listview > row:hover { background-color: @tbx_control; }
+.tbx-dropdown popover listview > row:selected { background-color: @tbx_segment; font-weight: 600; }
+.tbx-dropdown popover listview > row image { color: @tbx_green; }
+
+.tbx-segment-trough { background-color: @tbx_card; border: 1px solid @tbx_card_border; border-radius: 9px; min-height: 26px; padding: 3px; }
+.tbx-segment { background: none; background-color: transparent; background-image: none; border: none; box-shadow: none; outline: none; border-radius: 7px; font-size: 13px; font-weight: 500; color: @tbx_text_muted; min-height: 26px; padding: 0 14px; }
+.tbx-segment:hover { background-color: @tbx_nested_row; color: @tbx_text; }
+.tbx-segment:checked { background-color: @tbx_segment; font-weight: 600; color: @tbx_text; }
+
+.tbx-unsaved-bar { background-color: @tbx_unsaved_bar; border-top: 1px solid @tbx_unsaved_bar_border; min-height: 42px; padding: 0 24px; }
+.tbx-unsaved-bar label { color: @tbx_unsaved_text; }
+
+.tbx-find-panel { background-color: @tbx_card; border: 1px solid @tbx_btn_border; border-radius: 10px; padding: 6px; }
+
+.tbx-log { background-color: @tbx_log_surface; border: 1px solid @tbx_card_border; border-radius: 10px; font-family: "JetBrains Mono", monospace; font-size: 11px; }
+.tbx-log-own { color: @tbx_text_muted; }
+.tbx-log-client { color: @tbx_text; }
+.tbx-log-url { color: @tbx_amber; }
+
+.tbx-dialog { background-color: @tbx_card; border-radius: 14px; }
+.tbx-dialog-title { font-size: 15px; font-weight: 600; }
+.tbx-dialog-body { font-size: 13px; color: @tbx_text_bright; }
+.tbx-dialog-note { font-size: 12px; color: @tbx_text_muted; }
+.tbx-dialog-chrome { background-color: @tbx_titlebar; }
+.tbx-dialog-icon { background-color: @tbx_dialog_icon; border-radius: 99px; min-width: 40px; min-height: 40px; }
+
+.tbx-link { background: none; border: none; box-shadow: none; padding: 0 2px; }
+.tbx-link, .tbx-link label { color: @tbx_blue; text-decoration: underline; }
+.tbx-running { color: @tbx_green_running; }
+.tbx-amber-text { color: @tbx_amber; }
+.tbx-crashed { color: @tbx_red; }
+.tbx-about-name { font-size: 20px; font-weight: 600; }
+.tbx-link-card { background-color: @tbx_card; border: 1px solid @tbx_card_border; border-radius: 9px; box-shadow: none; min-height: 38px; padding: 0 12px; }
+.tbx-link-card label { font-size: 13px; font-weight: 500; color: @tbx_text; }
+.tbx-product-tile { background-color: @tbx_green_solid; border-radius: 14px; min-width: 56px; min-height: 56px; }
+.tbx-entry { background-color: @tbx_page; border: 1px solid @tbx_card_border; border-radius: 8px; box-shadow: none; min-height: 32px; font-family: "JetBrains Mono", monospace; font-size: 12px; }
+.tbx-chevron { background: none; border: none; box-shadow: none; min-width: 24px; min-height: 24px; padding: 0; color: @tbx_text_muted; }
+.tbx-danger-card { background-color: @tbx_danger_card; border-color: @tbx_danger_border; }
+.tbx-danger-card .tbx-row-sep { background-color: @tbx_danger_sep; }
+.tbx-danger-card .tbx-row-subtitle { color: @tbx_danger_text; }
+.tbx-btn-uninstall-solid { background-color: @tbx_uninstall; border: 1px solid @tbx_uninstall; border-radius: 8px; box-shadow: none; color: @tbx_text; font-weight: 600; min-height: 32px; padding: 0 12px; }
+.tbx-dropdown button { min-height: 32px; padding: 0 8px; background: none; background-color: transparent; background-image: none; border: none; box-shadow: none; }
+.tbx-dropdown arrow, .tbx-dropdown button > image { -gtk-icon-size: 14px; color: @tbx_text_muted; }
+.tbx-setting-row .tbx-row-title { font-size: 13px; }
+.tbx-caption-danger { color: @tbx_red; }
+
+.tbx-md-h1 { font-size: 18px; font-weight: 700; color: #ffffff; }
+.tbx-md-h2 { font-size: 15px; font-weight: 600; color: #ffffff; }
+.tbx-md-h3 { font-size: 13px; font-weight: 600; color: #d6d8dd; }
+.tbx-md-body { font-size: 13px; color: #c3c6cc; }
+.tbx-md-marker { font-size: 13px; color: #6f757f; }
+.tbx-md-code {
+  font-family: monospace;
+  font-size: 12px;
+  color: #c3c6cc;
+  background-color: @tbx_log_surface;
+  border: 1px solid @tbx_card_border;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.tbx-md-quote {
+  background-color: @tbx_nested_row;
+  border-left: 3px solid #1d7f55;
+  border-radius: 4px;
+  padding: 8px 12px;
+}
+.tbx-md-table-head { font-size: 12px; font-weight: 600; color: #d6d8dd; }
+.tbx-md-table-cell { font-size: 12px; color: #c3c6cc; }
+.tbx-md-image-alt { font-size: 12px; color: #6f757f; font-style: italic; }
+
+.tbx-md-dialog-title { font-size: 15px; font-weight: 600; color: #ffffff; }
+.tbx-md-dialog-version { font-size: 12px; color: #6f757f; }
+.tbx-md-dialog-header { border-bottom: 1px solid @tbx_row_sep; }
+
+.tbx-md-dialog-close {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 14px;
+  background-color: @tbx_control;
+}

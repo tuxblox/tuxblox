@@ -15,9 +15,11 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "about_versions.h"
+#include "install_paths.h"
 
 #include "i18n.h"
 #include "release_file.h"
+#include "packaged_form.h"
 #include "version.h"
 
 namespace tuxblox {
@@ -32,13 +34,9 @@ AboutVersions aboutVersions(const std::string& installDir, const std::string& la
     about.channel = channel;
 
     for (const std::string& name : componentNames()) {
-        // Left out on purpose: the interface stack is GTK and libadwaita built from source, so its
-        // version tracks theirs and says nothing a reader of this screen can act on. It is still a
-        // component, still downloaded and still named while it installs -- just not listed here.
-        if (name == "libtuxblox") continue;
         // A Flatpak ships no installer, so listing it names a part that is never coming rather than
         // one that is missing: flatpak replaces the whole app, and nothing here ever installs it.
-        if (kFlatpakBuild && name == "installer") continue;
+        if (isPackaged() && name == "installer") continue;
         const std::string display = componentLayout(name)->displayName;
         // The launcher is the one asking, so it answers from the binary that is running rather
         // than from a copy on disk, which may not be the one that was started.
@@ -49,7 +47,7 @@ AboutVersions aboutVersions(const std::string& installDir, const std::string& la
         // The component's own number, not the release it was published in: the release is one
         // number for all of them and is shown above, while this list is for what moved.
         about.components.push_back(
-            {display, readComponentVersion(installDir, name).value_or(i18n::tr("not installed"))});
+            {display, readComponentVersion(componentsDir(installDir), name).value_or(i18n::tr("not installed"))});
     }
     return about;
 }
