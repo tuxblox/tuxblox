@@ -87,15 +87,11 @@ void test_a_component_that_is_not_installed_is_named_as_such() {
     // Named rather than omitted: the list is always the same rows, so an absence is something a
     // person can see instead of something they have to notice is missing.
     assert(contains(a.components, {"Studio MCP", "not installed"}));
-    // Every component but the interface stack, which this screen leaves out.
-    assert(a.components.size() == componentNames().size() - 1);
+    assert(a.components.size() == componentNames().size());
     printf("  a component that is not installed is named as such\n");
 }
 
 // The order is the layout's, so two bug reports list the same things in the same order.
-// The interface stack is left out: its version tracks GTK's and libadwaita's, which is nothing a
-// reader of this screen can act on. It stays a component everywhere else -- it is still downloaded,
-// still named while it installs, and still in the release file.
 void test_the_rows_are_the_components_a_person_can_act_on() {
     TempDir d;
     AboutVersions a = aboutVersions(d.path(), "3.5.0", "3.6.0.0", "stable");

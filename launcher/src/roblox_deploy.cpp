@@ -33,17 +33,10 @@ namespace {
 
 const char* const kDefaultChannel = "live";
 
-// Roblox's own name for the channel is "live". "production" is what people reach for,
-// and resolving it to the same thing here keeps one answer rather than two that could
-// disagree about where a download comes from.
 const char* const kDefaultChannelAlias = "production";
 
-// Roblox's one open non-live channel, which carries a build that is deployed but not
-// yet released.
 const char* const kPendingChannel = "zbeta";
 
-// Roblox's version strings are exactly four numeric fields. Anything else is not one,
-// and says so rather than being compared on whatever could be read out of it.
 bool versionFields(const std::string& version, std::vector<unsigned long long>& out) {
     out.clear();
     size_t start = 0;
@@ -69,11 +62,6 @@ size_t curlWriteToString(char* ptr, size_t size, size_t nmemb, void* userdata) {
     return size * nmemb;
 }
 
-// Same shape as manifest.cpp's fetchManifestJson -- duplicated rather than
-// shared because manifest.cpp's version is specific to TuxBlox's own setup
-// origin naming ("fetchManifestJson"), while this fetches arbitrary Roblox
-// CDN/API URLs; a future cleanup could factor a single generic "fetchText"
-// helper both call, out of scope for this plan.
 std::string httpGet(const std::string& url, const std::atomic<bool>* cancel) {
     CURL* curl = curl_easy_init();
     if (!curl) throw std::runtime_error("httpGet: curl_easy_init failed");
@@ -89,10 +77,6 @@ std::string httpGet(const std::string& url, const std::atomic<bool>* cancel) {
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
     curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, errBuf);
-    // Deliberately not CURLOPT_FAILONERROR: it aborts the transfer on a 4xx, so the
-    // failure arrives as libcurl's own wording and the status below is never reported.
-    // Callers have to tell "Roblox has nothing pending" (401) from "that build is gone"
-    // (404) from "the network is down", and that needs the code, not prose.
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     if (cancel) {
         curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -118,13 +102,6 @@ std::string httpGet(const std::string& url, const std::atomic<bool>* cancel) {
     return body;
 }
 
-// Where each package's contents belong inside a version directory.
-// Verified against a real Roblox install: every package in a live Studio
-// manifest was extracted and matched to the folder its files actually
-// occupy. WebView2RuntimeInstaller.zip is deliberately absent -- it holds
-// only MicrosoftEdgeWebview2Setup.exe, which TuxBlox's own WebView2 support
-// makes unnecessary. Anything not listed returns nullopt and is skipped
-// rather than guessed at.
 const std::map<std::string, std::string>& knownPackageSubdirs() {
     static const std::map<std::string, std::string> kMap = {
         {"RobloxApp.zip", ""},
@@ -148,7 +125,7 @@ const std::map<std::string, std::string>& knownPackageSubdirs() {
         {"extracontent-models.zip", "ExtraContent/models/"},
         {"extracontent-textures.zip", "ExtraContent/textures/"},
         {"extracontent-places.zip", "ExtraContent/places/"},
-        // Studio-only packages.
+        // studio-only packages.
         {"RobloxStudio.zip", ""},
         {"Libraries.zip", ""},
         {"LibrariesQt5.zip", ""},
@@ -170,8 +147,6 @@ const std::map<std::string, std::string>& knownPackageSubdirs() {
     return kMap;
 }
 
-// The default channel is served from the mirror root, every other channel
-// from channel/<name>/.
 std::string cdnBase(const std::string& mirrorHost, const std::string& channel) {
     const std::string name = normalizeChannel(channel);
     if (name == kDefaultChannel) return "https://" + mirrorHost + "/";
@@ -182,6 +157,10 @@ std::string cdnBase(const std::string& mirrorHost, const std::string& channel) {
 
 const char* robloxBinaryType(LaunchTarget target) {
     return target == LaunchTarget::Player ? "WindowsPlayer" : "WindowsStudio64";
+}
+
+const char* robloxInstallerName(LaunchTarget target) {
+    return target == LaunchTarget::Player ? "RobloxPlayerInstaller.exe" : "RobloxStudioInstaller.exe";
 }
 
 std::string fetchClientVersionJson(const std::string& binaryType, const std::string& channel,
@@ -197,10 +176,6 @@ std::string fetchClientVersionJson(const std::string& binaryType, const std::str
 std::string parseClientVersionHash(const std::string& json) {
     try {
         nlohmann::json j = nlohmann::json::parse(json);
-        // "clientVersionUpload" is the field name documented publicly by
-        // RDD/Bloxstrap for this endpoint's response -- not independently
-        // re-verified against a live response in this repo. If this ever
-        // turns out wrong, this is the one line to fix.
         return j.at("clientVersionUpload").get<std::string>();
     } catch (const nlohmann::json::exception& e) {
         throw std::runtime_error(std::string("parseClientVersionHash: ") + e.what());
@@ -227,9 +202,6 @@ std::string fetchText(const std::string& url, const std::atomic<bool>* cancel) {
 std::optional<std::string> previousVersionFromDeployHistory(const std::string& deployHistoryText,
                                                               const std::string& binaryType,
                                                               const std::string& currentHash) {
-    // Publicly documented line format: "New <BinaryType> version-<hash> at
-    // <date>" -- NOT independently re-verified against a live fetch, see
-    // this module's header doc.
     std::vector<std::string> hashesForType;
     std::istringstream stream(deployHistoryText);
     std::string line;
@@ -262,7 +234,6 @@ std::vector<PackageEntry> parsePackageManifest(const std::string& manifestText) 
     }
     if (lines.empty()) throw std::runtime_error("parsePackageManifest: empty manifest");
 
-    // First line is a version marker ("v0"/"v1") -- not otherwise used.
     std::vector<std::string> entryLines(lines.begin() + 1, lines.end());
     if (entryLines.size() % 4 != 0) {
         throw std::runtime_error("parsePackageManifest: entry line count not a multiple of 4");
@@ -285,9 +256,6 @@ std::vector<PackageEntry> parsePackageManifest(const std::string& manifestText) 
 }
 
 std::optional<std::string> packageInstallSubdir(const std::string& packageName, LaunchTarget /*target*/) {
-    // `target` is accepted for forward-compatibility (some packages could
-    // theoretically map differently per app type) but every entry in
-    // knownPackageSubdirs() today is target-independent.
     auto it = knownPackageSubdirs().find(packageName);
     if (it == knownPackageSubdirs().end()) return std::nullopt;
     return it->second;

@@ -3,8 +3,9 @@
 #	path = compat/wine
 #	url = https://github.com/ValveSoftware/wine
 [submodule "compat/dxvk"]
-	path = compat/submodules/dxvk
-	url = https://github.com/doitsujin/dxvk.git
+	path = compat/dxvk
+	url = https://github.com/tuxblox/dxvk
+	branch = tuxblox
 [submodule "compat/openvr"]
 	path = compat/submodules/openvr
 	url = https://github.com/ValveSoftware/openvr
@@ -86,3 +87,84 @@
 	path = shared/fs/zlib
 	url = https://github.com/madler/zlib.git
 	shallow = true
+[submodule "compat/submodules/nv-codec-headers"]
+	path = compat/submodules/nv-codec-headers
+	url = https://github.com/FFmpeg/nv-codec-headers
+[submodule "shared/ui/submodules/zlib"]
+	path = shared/ui/submodules/zlib
+	url = https://github.com/madler/zlib
+[submodule "shared/ui/submodules/pcre2"]
+	path = shared/ui/submodules/pcre2
+	url = https://github.com/PCRE2Project/pcre2
+[submodule "shared/ui/submodules/expat"]
+	path = shared/ui/submodules/expat
+	url = https://github.com/libexpat/libexpat
+[submodule "shared/ui/submodules/libpng"]
+	path = shared/ui/submodules/libpng
+	url = https://github.com/pnggroup/libpng
+[submodule "shared/ui/submodules/libffi"]
+	path = shared/ui/submodules/libffi
+	url = https://github.com/libffi/libffi
+[submodule "shared/ui/submodules/glib"]
+	path = shared/ui/submodules/glib
+	url = https://gitlab.gnome.org/GNOME/glib
+[submodule "shared/ui/submodules/zstd"]
+	path = shared/ui/submodules/zstd
+	url = https://github.com/facebook/zstd
+[submodule "shared/ui/submodules/libtiff"]
+	path = shared/ui/submodules/libtiff
+	url = https://gitlab.com/libtiff/libtiff
+[submodule "shared/ui/submodules/libjpeg-turbo"]
+	path = shared/ui/submodules/libjpeg-turbo
+	url = https://github.com/libjpeg-turbo/libjpeg-turbo
+[submodule "shared/ui/submodules/pixman"]
+	path = shared/ui/submodules/pixman
+	url = https://gitlab.freedesktop.org/pixman/pixman
+[submodule "shared/ui/submodules/fribidi"]
+	path = shared/ui/submodules/fribidi
+	url = https://github.com/fribidi/fribidi
+[submodule "shared/ui/submodules/freetype"]
+	path = shared/ui/submodules/freetype
+	url = https://gitlab.freedesktop.org/freetype/freetype
+[submodule "shared/ui/submodules/cairo"]
+	path = shared/ui/submodules/cairo
+	url = https://gitlab.freedesktop.org/cairo/cairo
+[submodule "shared/ui/submodules/harfbuzz"]
+	path = shared/ui/submodules/harfbuzz
+	url = https://github.com/harfbuzz/harfbuzz
+[submodule "shared/ui/submodules/pango"]
+	path = shared/ui/submodules/pango
+	url = https://gitlab.gnome.org/GNOME/pango
+[submodule "shared/ui/submodules/gdk-pixbuf"]
+	path = shared/ui/submodules/gdk-pixbuf
+	url = https://gitlab.gnome.org/GNOME/gdk-pixbuf
+[submodule "shared/ui/submodules/graphene"]
+	path = shared/ui/submodules/graphene
+	url = https://github.com/ebassi/graphene
+[submodule "shared/ui/submodules/libepoxy"]
+	path = shared/ui/submodules/libepoxy
+	url = https://github.com/anholt/libepoxy
+[submodule "shared/ui/submodules/libxkbcommon"]
+	path = shared/ui/submodules/libxkbcommon
+	url = https://github.com/xkbcommon/libxkbcommon
+[submodule "shared/ui/submodules/wayland"]
+	path = shared/ui/submodules/wayland
+	url = https://gitlab.freedesktop.org/wayland/wayland
+[submodule "shared/ui/submodules/wayland-protocols"]
+	path = shared/ui/submodules/wayland-protocols
+	url = https://gitlab.freedesktop.org/wayland/wayland-protocols
+[submodule "shared/ui/submodules/libxml2"]
+	path = shared/ui/submodules/libxml2
+	url = https://gitlab.gnome.org/GNOME/libxml2
+[submodule "shared/ui/submodules/gtk"]
+	path = shared/ui/submodules/gtk
+	url = https://gitlab.gnome.org/GNOME/gtk
+[submodule "compat/submodules/glslang-externals/spirv-tools"]
+	path = compat/submodules/glslang-externals/spirv-tools
+	url = https://github.com/KhronosGroup/SPIRV-Tools.git
+[submodule "compat/submodules/glslang-externals/spirv-headers"]
+	path = compat/submodules/glslang-externals/spirv-headers
+	url = https://github.com/KhronosGroup/SPIRV-Headers.git
+[submodule "compat/submodules/glslang-externals/googletest"]
+	path = compat/submodules/glslang-externals/googletest
+	url = https://github.com/google/googletest.git

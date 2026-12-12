@@ -82,7 +82,7 @@ If you find or suspect a security vulnerability, in TuxBlox or in how it handles
 
 - TuxBlox has more than one licence:
   - Everything outside `compat/` is **GPLv3**.
-  - `compat/` (based on Wine and Proton) is **LGPLv2.1**. The exceptions are `compat/tuxblox/` and `compat/webkitgtk/bundle/`, which are TuxBlox's own code and are **GPLv3**.
+  - `compat/` (based on Wine and Proton) is **LGPLv2.1**. The exceptions are `compat/tuxblox/` and `compat/webkitgtk/bundle/`, which are TuxBlox's own code and are **GPLv3**, and `compat/rosemary/` (based on Rosemary), which is **GPL-3.0-only** and keeps its own headers.
 
   Code you add must be compatible with the licence of the place you add it. New source files should use the same SPDX identifier as the files around them.
 - TuxBlox's own code and `compat/` build into separate binaries. Do not link them into one binary or move code between them, because that would break the licence separation.
@@ -92,12 +92,13 @@ If you find or suspect a security vulnerability, in TuxBlox or in how it handles
 
 ## 6. Project rules
 
-- **Do not edit** **`compat/changelogs.md`**, **`launcher/changelogs.md`**, **`installer/changelogs.md`**, or **`studio-mcp/changelogs.md`**. Maintainers write changelogs at release time.
+- **Do not write changelogs.** They are not kept in the repository: maintainers write them at release time and they are published with the release.
 - **Do not weaken security features**: integrity verification (Authenticode and signed-code checks), the DLL override allowlist, the root-launch block and similar. Changes here need explicit maintainer approval.
 - **The synthetic machine identity is immutable.** Do not add ways to regenerate, override or rotate it (environment variables, config flags, registry keys, buttons and so on).
 - **Never rebase the compatibility layer onto upstream Wine or Proton.** Upstream fixes are applied by hand by the maintainers.
 - Use **Podman**, not Docker. Use Ninja for builds except where the existing build system says otherwise.
-- Never handle, log, store or send Roblox account credentials or the `.ROBLOSECURITY` cookie.
+- Never handle, log, store or send Roblox account credentials or the `.ROBLOSECURITY` cookie, **excluding official Roblox services**: the cookie may be sent over HTTPS to a first-party Roblox host, where Roblox's own client would send it anyway, and nowhere else. Everything else about it still holds, and these are not negotiable: it is never written to disk or to settings, never logged at any level, never placed in a crash report, bug report, error message or user-facing string, and never sent to any other host, TuxBlox's own servers included. Hold it in memory for the one request and clear it.
+- **A credential never crosses the network unencrypted, not even to Roblox.** The request is HTTPS with the certificate verified against the bundled CA, and that is not left to a default: set `CURLOPT_SSL_VERIFYPEER` and `CURLOPT_SSL_VERIFYHOST` explicitly, restrict `CURLOPT_PROTOCOLS_STR` and `CURLOPT_REDIR_PROTOCOLS_STR` to `https`, and refuse a URL that is not `https://` before the request is built. Do not follow redirects on a request carrying a credential: libcurl's default redirect set includes plain HTTP, a custom `Cookie` header is resent to the redirect target, and that combination is how a credential ends up in plaintext. A TLS failure is a failed request, never a retry without TLS.
 - Do not commit Roblox binaries, Roblox downloads or anything taken from a Roblox install.
 - Memory use matters to this project. Do not add heavy dependencies or large allocations without a reason.
 

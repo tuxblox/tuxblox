@@ -25,14 +25,13 @@ using namespace tuxblox;
 
 namespace {
 
-// Every component of a release carries that release, so a coherent install is five components
+// Every component of a release carries that release, so a coherent install is every component
 // naming the same one. Their own versions differ and are not what this decision is about.
 InstallState coherent() {
     InstallState s;
     s.installedRelease = "3.6.0.0";
     s.installedIdentities = {{"launcher", "3.6.0.0"}, {"installer", "3.6.0.0"},
-                            {"studio-mcp", "3.6.0.0"}, {"compat", "3.6.0.0"},
-                            {"libtuxblox", "3.6.0.0"}};
+                            {"studio-mcp", "3.6.0.0"}, {"compat", "3.6.0.0"}};
     return s;
 }
 
@@ -162,12 +161,12 @@ void test_a_component_the_release_does_not_name_is_ignored() {
 // run is the kind of thing that makes a bug report hard to compare against another one.
 void test_several_incoherent_components_are_reported_in_component_order() {
     InstallState s = coherent();
-    s.installedIdentities["libtuxblox"] = "3.5.0.0";
+    s.installedIdentities["studio-mcp"] = "3.5.0.0";
     s.installedIdentities["compat"] = "3.5.0.0";
     s.installedIdentities.erase("launcher");
     UpdateDecision d = decideUpdate(s, "3.6.0.0", false);
     assert(d.forced);
-    assert((d.incoherent == std::vector<std::string>{"launcher", "compat", "libtuxblox"}));
+    assert((d.incoherent == std::vector<std::string>{"launcher", "studio-mcp", "compat"}));
     printf("  several incoherent components are reported in component order\n");
 }
 
@@ -181,9 +180,9 @@ void test_the_reason_names_components_the_way_a_person_reads_them() {
     assert(one.find("compat ") == std::string::npos);
     assert(one.find(" does not match") != std::string::npos);
 
-    s.installedIdentities["libtuxblox"] = "3.5.0.0";
+    s.installedIdentities["studio-mcp"] = "3.5.0.0";
     const std::string two = decideUpdate(s, "3.6.0.0", false).reason;
-    assert(two.find("Runtime and Libraries") != std::string::npos);
+    assert(two.find("Studio MCP and Runtime") != std::string::npos);
     assert(two.find(" do not match") != std::string::npos);   // plural, not "does"
     printf("  the reason names components the way a person reads them\n");
 }

@@ -80,15 +80,18 @@ add_executable(studio-mcp
     src/main.cpp
     src/mcp_locate.cpp
     ${TUXBLOX_LAUNCHER_DIR}/src/install_paths.cpp
+    ${TUXBLOX_LAUNCHER_DIR}/src/packaged_form.cpp
     ${TUXBLOX_LAUNCHER_DIR}/src/launch_paths.cpp
     ${TUXBLOX_LAUNCHER_DIR}/src/lnk_resolver.cpp
     ${TUXBLOX_LAUNCHER_DIR}/src/pe_version.cpp
     ${TUXBLOX_LAUNCHER_DIR}/src/prefix_user.cpp
     ${TUXBLOX_LAUNCHER_DIR}/src/versions_manifest.cpp
+    ${TUXBLOX_LAUNCHER_DIR}/src/roblox_registry.cpp
     ${TUXBLOX_SHARED_RELEASE}/release_stamp.cpp
 )
 # These would otherwise make every machine need a C++ runtime at least as new as this builder's, for no gain.
 target_link_options(studio-mcp PRIVATE -static-libstdc++ -static-libgcc)
+target_compile_definitions(studio-mcp PRIVATE TUXBLOX_NO_MAC_CLIENT)
 target_include_directories(studio-mcp PRIVATE
     src
     ${TUXBLOX_LAUNCHER_DIR}/src

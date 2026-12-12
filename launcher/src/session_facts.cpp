@@ -76,6 +76,23 @@ std::time_t processStartTime(const std::string& procRoot, int pid) {
     return static_cast<std::time_t>(boot + std::atoll(field.c_str()) / ticksPerSecond);
 }
 
+unsigned long long processCpuTicks(const std::string& procRoot, int pid) {
+    const std::string stat = readWholeLineFile(procRoot + "/" + std::to_string(pid) + "/stat");
+    const size_t afterName = stat.rfind(')');
+    if (afterName == std::string::npos) return 0;
+
+    std::istringstream fields(stat.substr(afterName + 1));
+    std::string field;
+    // User time is field fourteen, system time fifteen.
+    for (int index = 3; index <= 13; ++index) {
+        if (!(fields >> field)) return 0;
+    }
+    std::string user;
+    std::string system;
+    if (!(fields >> user) || !(fields >> system)) return 0;
+    return std::strtoull(user.c_str(), nullptr, 10) + std::strtoull(system.c_str(), nullptr, 10);
+}
+
 unsigned long long processResidentBytes(const std::string& procRoot, int pid) {
     // Guarded for the same reason as the readers above: the process can go between open and read.
     try {

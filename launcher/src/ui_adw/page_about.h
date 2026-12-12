@@ -18,7 +18,7 @@
 #include <string>
 #include "page.h"
 
-// Third Parties
+// third Parties
 #include <adwaita.h>
 
 namespace tuxblox {
@@ -27,11 +27,15 @@ class AboutPage : public Page {
 public:
     explicit AboutPage(std::string installDir);
     GtkWidget *widget() const override;
-    void update(const AppSnapshot &) override {}
+    void update(const AppSnapshot &snap) override;
 
 private:
-    static void onLinkActivated(AdwActionRow *pRow, gpointer);
+    GtkWidget *buildHeader();
+    GtkWidget *buildLinks();
+    static void onLinkClicked(GtkButton *pButton, gpointer data);
+    static void onLicences(GtkButton *pButton, gpointer data);
 
+    std::string installDir_;
     GtkWidget *pRoot_ = nullptr;
 };
 

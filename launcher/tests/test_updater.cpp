@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "updater.h"
+#include "checksum.h"
 #include "manifest.h"
 #include "release_file.h"
 #include "version.h"
@@ -85,7 +86,7 @@ std::map<std::string, uintmax_t> snapshotDir(const fs::path& dir) {
 // reason that has nothing to do with what these tests are about.
 const std::map<std::string, std::string> kFullSet = {
     {"launcher", kTuxBloxVersion}, {"installer", "3.1.0"}, {"studio-mcp", "2.0.1"},
-    {"compat", "3.3.0"}, {"libtuxblox", "3.1.0"},
+    {"compat", "3.3.0"},
 };
 
 std::string releaseBody(const std::string& release, const std::string& channel,
@@ -113,27 +114,6 @@ void publish(const std::string& channel, const std::string& release,
     writeFile(gWork / "client" / "releases" / channel / "latest", release + "\n");
 }
 
-// The stack's library, carrying the release this fixture's stack belongs to. Built by cmake from
-// the shipped sources and stamped here, the way staging stamps the real one.
-void installStackLibrary(const fs::path& dir, const std::string& release) {
-    const fs::path target = dir / "libtuxblox" / "version.so";
-    fs::create_directories(target.parent_path());
-    fs::copy_file(TUXBLOX_TEST_STACK_LIBRARY, target, fs::copy_options::overwrite_existing);
-
-    // The same field, written the same way: marker, release, a zero byte, the channel.
-    static const std::string marker = "TUXBLOX_RELEASE_STAMP_V1:";
-    std::ifstream in(target, std::ios::binary);
-    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    in.close();
-    const size_t at = bytes.find(marker);
-    assert(at != std::string::npos);
-    std::string payload = release + '\0' + "stable";
-    payload.resize(64 - marker.size(), '\0');
-    bytes.replace(at + marker.size(), payload.size(), payload);
-    writeFile(target, bytes);
-    fs::permissions(target, fs::perms::owner_all);
-}
-
 // An install: every component answering with the release it was published in. `odd` is what makes
 // an incoherent one -- a component naming a different release, or an empty string for one that is
 // not there at all, which is what an update that died midway leaves behind.
@@ -150,7 +130,6 @@ void writeInstall(const fs::path& dir, const std::string& release,
     for (const auto& [name, path] : binaries) {
         if (!answers(name).empty()) writeVersionStub(path, answers(name));
     }
-    if (!answers("libtuxblox").empty()) installStackLibrary(dir, answers("libtuxblox"));
     // Deliberately a leftover: nothing ships TuxBloxBootstrapper since 3.4.0, so it must never
     // read as part of the install -- counting it would hand off to a repair that cannot fix it.
     writeVersionStub(dir / "TuxBloxBootstrapper", "0.0.1");
@@ -169,20 +148,17 @@ void test_download_progress_fraction() {
     printf("  download progress fraction\n");
 }
 
-void test_reads_the_four_components_it_can_ask() {
-    // libtuxblox is new here, and it is read from its VERSION file rather than run. The launcher
-    // is still absent: it is the one asking. A bare "x.y.z" now, with no channel suffix.
-    const fs::path dir = gWork / "install_reads_four";
+void test_reads_the_components_it_can_ask() {
+    // The launcher is absent: it is the one asking. A bare "x.y.z" now, with no channel suffix.
+    const fs::path dir = gWork / "install_reads_components";
     writeInstall(dir, "3.6.0.0");
     auto v = readComponentVersions(dir.string());
-    assert(v.size() == 4);
+    assert(v.size() == 3);
     // The layout's order, the same one the installer and the About screen use.
-    assert((namesOf(v) == std::vector<std::string>{"installer", "studio-mcp", "compat", "libtuxblox"}));
+    assert((namesOf(v) == std::vector<std::string>{"installer", "studio-mcp", "compat"}));
     assert(versionOf(v, "compat") == "3.6.0.0");
-    // The stack answers through its library rather than by being run, and says the same release.
-    assert(versionOf(v, "libtuxblox") == "3.6.0.0");
     for (const ComponentVersion& c : v) assert(c.component != "bootstrapper");
-    printf("  reads the four components it can ask\n");
+    printf("  reads the components it can ask\n");
 }
 
 // Review Focus 3: a binary that exists but cannot be asked is ABSENT, not a version of "".
@@ -356,8 +332,6 @@ void test_a_flatpak_bundle_is_judged_on_component_versions_not_the_release() {
     fs::create_directories(dir);
     // Every part's own version is 3.9.0, and the release it answers with is deliberately nothing
     // like the one published: that is exactly the Flatpak's situation.
-    // libtuxblox is left out: its version comes from the real library's own exported value, which
-    // a stub cannot set. Every part is judged by the same two lines, so the two stubs cover it.
     writeVersionStub(dir / "TuxBloxLauncher", "0.0.0.0", "3.9.0");
     writeVersionStub(dir / "studio-mcp", "0.0.0.0", "2.2.0");
 
@@ -376,9 +350,17 @@ void test_a_flatpak_bundle_is_judged_on_component_versions_not_the_release() {
     release.components["studio-mcp"].version = "2.1.0";
     assert(!flatpakBundleBehind(release, dir.string()));
 
-    // compat is fetched by the launcher itself, so it never makes the bundle look stale.
+    // compat is bundled now, so it can be behind like any other part.
     release.components["studio-mcp"].version = "2.2.0";
+    writeVersionStub(dir / "compat" / "main", "0.0.0.0", "4.0.0");
     release.components["compat"].version = "99.0.0";
+    assert(flatpakBundleBehind(release, dir.string()));
+
+    release.components["compat"].version = "4.0.0";
+    assert(!flatpakBundleBehind(release, dir.string()));
+
+    // A release that names no compat is no evidence, not a stale bundle.
+    release.components.erase("compat");
     assert(!flatpakBundleBehind(release, dir.string()));
 
     // A part the release does not name, and one that cannot be asked, are both no evidence.
@@ -390,48 +372,46 @@ void test_a_flatpak_bundle_is_judged_on_component_versions_not_the_release() {
     printf("  a Flatpak bundle is judged on component versions, not the release\n");
 }
 
-// A Flathub bundle lags its channel until the update PR lands, and during that window it still has
-// to be able to fetch a layer. The one it needs is its own release's, never the channel's newer one.
-void test_a_behind_flatpak_fetches_the_layer_for_its_own_release() {
-    assert(flatpakLayerRelease(false, "3.12.15.1", "3.12.16.0") == "3.12.16.0");
-    assert(flatpakLayerRelease(true, "3.12.15.1", "3.12.16.0") == "3.12.15.1");
-    // An unstamped build knows no release of its own, so the channel's is all there is to go on.
-    assert(flatpakLayerRelease(true, "", "3.12.16.0") == "3.12.16.0");
-    printf("  a behind Flatpak fetches the layer for its own release\n");
-}
+// An AppImage replaces its own file. Anything that leaves nothing to replace -- no $APPIMAGE, a
+// directory the user cannot write -- is "unwritable" rather than an error, because the caller shows
+// a notice instead. A checksum mismatch must leave the running image untouched.
+void test_an_appimage_only_replaces_itself_when_it_can() {
+    const fs::path dir = gWork / "appimage";
+    fs::create_directories(dir);
+    const fs::path image = dir / "TuxBlox.AppImage";
+    std::ofstream(image) << "the running image";
 
-// Asking for one release and being handed another, or nothing, must not install that other layer.
-void test_a_release_that_did_not_answer_as_asked_is_not_installed() {
-    ReleaseFile answered;
-    answered.release = "3.12.15.1";
-    assert(flatpakLayerResolved(answered, "3.12.15.1"));
-    assert(!flatpakLayerResolved(answered, "3.12.14.0"));
-    assert(!flatpakLayerResolved(ReleaseFile{}, "3.12.15.1"));
-    printf("  a release that did not answer as asked is not installed\n");
-}
-
-// A layer from a release published before stamping answers with its own component version, not the
-// release. Comparing against the release alone made every launch re-download the whole layer.
-void test_a_layer_naming_its_component_version_is_not_refetched() {
-    const fs::path dir = gWork / "compat_identity";
-    fs::create_directories(dir / "compat");
     ReleaseFile release;
-    release.release = "3.9.11.0";
-    auto &compat = release.components["compat"];
-    compat.version = "3.9.0";
-    compat.x86_64 = ComponentBytes{};
+    release.release = "4.0.18.0";
 
-    // Answers "3.9.0" to --version: its component version, which is what the release names.
-    writeVersionStub(dir / "compat" / "main", "3.9.0");
-    // ensureCompatInstalled would have to reach the network to do anything but skip, so returning
-    // ok without one is the whole assertion: a mismatch here is a gigabyte downloaded every launch.
-    const EnsureCompatResult same = ensureCompatInstalled(release, "http://127.0.0.1:1", dir.string(), nullptr, nullptr);
-    assert(same.ok);
+    unsetenv("APPIMAGE");
+    assert(replaceRunningAppImage(release, "http://127.0.0.1:1", nullptr, nullptr).unwritable);
 
-    // A stamped layer answers with the release itself, which must also count as current.
-    writeVersionStub(dir / "compat" / "main", "3.9.11.0");
-    assert(ensureCompatInstalled(release, "http://127.0.0.1:1", dir.string(), nullptr, nullptr).ok);
-    printf("  a layer naming its component version is not refetched\n");
+    setenv("APPIMAGE", image.c_str(), 1);
+    // A release with no appimage component is an error, never a silent success.
+    const ReplaceAppImageResult none = replaceRunningAppImage(release, "http://127.0.0.1:1", nullptr, nullptr);
+    assert(!none.ok && !none.unwritable && !none.errorMessage.empty());
+
+    auto &entry = release.components["appimage"];
+    entry.version = "4.0.18.0";
+    entry.x86_64 = ComponentBytes{};
+    entry.x86_64->path = "releases/4.0.18.0/x86_64/TuxBlox.AppImage";
+    entry.x86_64->sha256 = sha256File(image.string());
+    // Already the published bytes, so there is nothing to download and nothing to replace.
+    assert(replaceRunningAppImage(release, "http://127.0.0.1:1", nullptr, nullptr).ok);
+
+    // A mismatch cannot be downloaded from a dead port, but the running image must survive it.
+    entry.x86_64->sha256 = std::string(64, 'a');
+    const ReplaceAppImageResult bad = replaceRunningAppImage(release, "http://127.0.0.1:1", nullptr, nullptr);
+    assert(!bad.ok);
+    std::ifstream kept(image);
+    std::string text;
+    std::getline(kept, text);
+    assert(text == "the running image");
+    assert(!fs::exists(image.string() + ".new"));
+
+    unsetenv("APPIMAGE");
+    printf("  an AppImage only replaces itself when it can\n");
 }
 
 int main() {
@@ -441,10 +421,8 @@ int main() {
 
     test_download_progress_fraction();
     test_a_flatpak_bundle_is_judged_on_component_versions_not_the_release();
-    test_a_behind_flatpak_fetches_the_layer_for_its_own_release();
-    test_a_release_that_did_not_answer_as_asked_is_not_installed();
-    test_a_layer_naming_its_component_version_is_not_refetched();
-    test_reads_the_four_components_it_can_ask();
+    test_an_appimage_only_replaces_itself_when_it_can();
+    test_reads_the_components_it_can_ask();
     test_a_component_that_cannot_be_asked_counts_as_absent();
     test_an_unpublished_or_malformed_pointer_is_nothing_to_update_to();
     test_a_pointer_is_trimmed();

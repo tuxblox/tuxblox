@@ -26,7 +26,6 @@ namespace fs = std::filesystem;
 namespace tuxblox {
 
 namespace {
-// An environment variable naming a folder is only usable when it is absolute, the same rule TUXBLOX_ROOT follows.
 const char* absoluteEnv(const char* name) {
     const char* value = std::getenv(name);
     if (value == nullptr || value[0] == '\0') return nullptr;
@@ -43,6 +42,12 @@ std::string uiCacheRoot() {
     if (home == nullptr || home[0] == '\0') {
         throw std::runtime_error("Neither XDG_CACHE_HOME nor HOME is set, so there is nowhere to unpack the interface");
     }
+    return (fs::path(home) / ".cache" / "tuxblox").string();
+}
+
+std::string homeCacheRoot() {
+    const char* home = std::getenv("HOME");
+    if (home == nullptr || home[0] == '\0') return std::string();
     return (fs::path(home) / ".cache" / "tuxblox").string();
 }
 

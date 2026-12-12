@@ -19,32 +19,24 @@
 
 namespace tuxblox {
 
-CardState cardState(LaunchTarget target, bool installed, int sessions, bool stopping, bool launchPending,
-                     bool playerEnabled) {
+CardState cardState(LaunchTarget target, bool installed, int sessions, bool stopping,
+                     bool launchPending) {
     CardState state;
     const bool playerRunning = target == LaunchTarget::Player && sessions > 0;
     if (playerRunning) {
-        state.launchLabel = stopping ? i18n::tr("Stopping…") : i18n::tr("Stop Player");
+        state.launchLabel = stopping ? i18n::tr("Stopping…") : i18n::tr("Stop");
         state.launchStops = true;
-        return state;
-    }
-
-    // Below the branch above on purpose: a running Player must stay stoppable.
-    if (target == LaunchTarget::Player && !playerEnabled) {
-        state.launchLabel = i18n::tr("Coming soon");
-        state.launchDisabled = true;
         return state;
     }
 
     if (!installed) {
         state.launchLabel = i18n::tr("Install & Launch");
     } else {
-        state.launchLabel = target == LaunchTarget::Player ? i18n::tr("Launch Player") : i18n::tr("Launch Studio");
+        state.launchLabel = i18n::tr("Launch");
     }
 
-    // Nothing has started yet, so there is nothing to stop and no point offering another go.
     if (launchPending && !state.launchStops) {
-        state.launchLabel = i18n::tr("Starting…");
+        state.launchLabel = installed ? i18n::tr("Starting…") : i18n::tr("Installing…");
         state.launchDisabled = true;
     }
     return state;

@@ -310,6 +310,10 @@ FFMPEG_CONFIGURE_ARGS := \
 	--disable-doc \
 	--disable-inline-asm \
 	--enable-demuxer=matroska \
+	--enable-encoder=aac \
+	--enable-encoder=h264_nvenc \
+	--enable-decoder=aac \
+	--enable-decoder=h264 \
 
 FFMPEG_i386-unix_CONFIGURE_ARGS := \
 	--disable-vulkan \
@@ -322,6 +326,17 @@ FFMPEG_x86_64-unix_CONFIGURE_ARGS := \
 	--arch=x86_64 \
 	--target-os=linux
 
+## The Nvidia encoder's headers, which ffmpeg finds through pkg-config. No
+## build: libavcodec loads the driver's encoder itself at run time.
+NVCODEC_SRC := $(SRC)/submodules/nv-codec-headers
+NVCODEC_PC := $(OBJ)/ffnvcodec/ffnvcodec.pc
+
+$(NVCODEC_PC): $(NVCODEC_SRC)/ffnvcodec.pc.in
+	mkdir -p $(dir $@)
+	sed 's|@@PREFIX@@|$(NVCODEC_SRC)|' $< > $@
+
+FFMPEG_CONFIGURE_DEPS += $(NVCODEC_PC)
+
 FFMPEG_aarch64-unix_CONFIGURE_ARGS := \
 	--cross-prefix=aarch64-linux-gnu- \
 	--arch=aarch64 \
@@ -332,13 +347,10 @@ $(eval $(call rules-configure,ffmpeg,i386,unix))
 $(eval $(call rules-configure,ffmpeg,x86_64,unix))
 $(eval $(call rules-configure,ffmpeg,aarch64,unix))
 
-## Only use ffmpeg to build gst-libav; we don't ship it.
-$(OBJ)/.ffmpeg-i386-dist:
-	touch $@
-$(OBJ)/.ffmpeg-x86_64-dist:
-	touch $@
-$(OBJ)/.ffmpeg-aarch64-dist:
-	touch $@
+FFMPEG_x86_64_ENV += PKG_CONFIG_PATH="$(dir $(NVCODEC_PC))"
+FFMPEG_i386_ENV += PKG_CONFIG_PATH="$(dir $(NVCODEC_PC))"
+
+## Shipped: gst-libav links these, and the recorder's encoders live in them.
 
 ##
 ## gst-libav
@@ -568,14 +580,14 @@ DXVK_x86_64_MESON_ARGS = --bindir=$(DXVK_x86_64_DST)/lib/wine/dxvk/x86_64-window
 DXVK_arm64ec_MESON_ARGS = --bindir=$(DXVK_arm64ec_DST)/lib/wine/dxvk/aarch64-windows
 DXVK_HOST_DEPENDS = glslang
 
-$(eval $(call rules-source,dxvk,$(SRCDIR)/submodules/dxvk))
+$(eval $(call rules-source,dxvk,$(SRCDIR)/dxvk))
 $(eval $(call rules-meson,dxvk,i386,windows))
 $(eval $(call rules-meson,dxvk,x86_64,windows))
 $(eval $(call rules-meson,dxvk,arm64ec,windows))
 
 $(OBJ)/.dxvk-post-source:
-	sed -re 's#@VCS_TAG@#$(shell git -C $(SRCDIR)/submodules/dxvk describe --always --abbrev=15 --dirty=0)#' \
-	    $(SRCDIR)/submodules/dxvk/version.h.in > $(DXVK_SRC)/version.h.in
+	sed -re 's#@VCS_TAG@#$(shell git -C $(SRCDIR)/dxvk describe --always --abbrev=15 --dirty=0)#' \
+	    $(SRCDIR)/dxvk/version.h.in > $(DXVK_SRC)/version.h.in
 	mkdir -p $(DST_LIBDIR)/wine/dxvk
 	rm -rf $(DST_LIBDIR)/wine/dxvk/version
 	echo "$(shell git -C $(SRCDIR) submodule status -- dxvk)" > $(DST_LIBDIR)/wine/dxvk/version
@@ -689,8 +701,11 @@ $(OBJ)/.vkd3d-i386-post-build: $(OBJ)/.wine-$(HOST_ARCH)-tools
 ## five: gnutls, tasn1, nettle, hogweed, gmp.
 ##
 
-include $(SRC)/crypto/versions.env
-CRYPTO_SRCS = $(SRCDIR)/sources/crypto/src
+## Vendored trees, unpacked from each project's release tarball, so the build
+## downloads nothing and every copy keeps the configure script it shipped with.
+## Bump these in step with compat/webkitgtk/bundle/versions.env: the webview
+## bundle builds the same four, and two gnutls versions in one install is a
+## confusion nobody needs.
 
 ## Installed under the architecture directory the rest of the build links and
 ## reads pkg-config from. rules-autoconf names a plain lib/, and the -L, the
@@ -701,18 +716,18 @@ CRYPTO_LIBDIR = lib/$(x86_64-unix_LIBDIR)
 ## --enable-fat or the result SIGILLs on anything older than Broadwell.
 GMP_AUTOCONF_ARGS = --enable-fat --disable-static --enable-shared
 GMP_x86_64_AUTOCONF_ARGS = --libdir=$(GMP_x86_64_DST)/$(CRYPTO_LIBDIR)
-$(eval $(call rules-source,gmp,$(CRYPTO_SRCS)/gmp-$(GMP_VERSION)))
+$(eval $(call rules-source,gmp,$(SRCDIR)/gmp))
 $(eval $(call rules-autoconf,gmp,x86_64,unix))
 
 NETTLE_DEPENDS = gmp
 NETTLE_AUTOCONF_ARGS = --disable-static --enable-shared --disable-documentation --disable-openssl
 NETTLE_x86_64_AUTOCONF_ARGS = --libdir=$(NETTLE_x86_64_DST)/$(CRYPTO_LIBDIR)
-$(eval $(call rules-source,nettle,$(CRYPTO_SRCS)/nettle-$(NETTLE_VERSION)))
+$(eval $(call rules-source,nettle,$(SRCDIR)/nettle))
 $(eval $(call rules-autoconf,nettle,x86_64,unix))
 
 LIBTASN1_AUTOCONF_ARGS = --disable-static --enable-shared --disable-doc --disable-gtk-doc
 LIBTASN1_x86_64_AUTOCONF_ARGS = --libdir=$(LIBTASN1_x86_64_DST)/$(CRYPTO_LIBDIR)
-$(eval $(call rules-source,libtasn1,$(CRYPTO_SRCS)/libtasn1-$(LIBTASN1_VERSION)))
+$(eval $(call rules-source,libtasn1,$(SRCDIR)/libtasn1))
 $(eval $(call rules-autoconf,libtasn1,x86_64,unix))
 
 ## Everything switched off here is a dependency we would otherwise ship. SRP and
@@ -728,7 +743,7 @@ GNUTLS_AUTOCONF_ARGS = \
   --disable-psk-authentication --disable-anon-authentication --disable-dtls-srtp-support \
 
 GNUTLS_x86_64_AUTOCONF_ARGS = --libdir=$(GNUTLS_x86_64_DST)/$(CRYPTO_LIBDIR)
-$(eval $(call rules-source,gnutls,$(CRYPTO_SRCS)/gnutls-$(GNUTLS_VERSION)))
+$(eval $(call rules-source,gnutls,$(SRCDIR)/gnutls))
 $(eval $(call rules-autoconf,gnutls,x86_64,unix))
 
 $(OBJ)/.gmp-x86_64-post-build:

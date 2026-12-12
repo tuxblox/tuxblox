@@ -23,6 +23,7 @@
 #include "downloader.h"
 #include "checksum.h"
 #include "tar_extract.h"
+#include "ui_extract.h"
 #include <filesystem>
 #include <sys/stat.h>
 #include <vector>
@@ -42,11 +43,7 @@ std::string resolveInstallDir(const std::string& override) {
 // the directory an archive extracts into rather than the executable itself. A
 // flat-file launcher artifact IS the executable and never touches this.
 //
-// As shipped today the launcher is a flat file, and the libraries its window
-// needs travel as the separate "libtuxblox" archive artifact, extracted to
-// installDir/libtuxblox/ and found through the launcher's own $ORIGIN/libtuxblox/lib RPATH,
-// which needs no support here -- it is installed by the generic archive path
-// below like any other artifact.
+// As shipped today the launcher is a flat file, and the libraries its window needs come out of this installer's own payload into installDir/libtuxblox/, which its $ORIGIN/libtuxblox/lib RPATH finds.
 // This constant stays because the archive shape is still fully supported and
 // chosen per-artifact from the URL, not from the component name.
 constexpr const char* kLauncherExeName = "TuxBloxLauncher";
@@ -182,8 +179,8 @@ InstallOutcome runInstall(const ReleaseFile& release,
         totalArtifactBytes += p.artifact.sizeBytes;
         plans.push_back(std::move(p));
     }
-    // Everything else first, then the libraries, then the launcher: a download that fails part-way leaves the old launcher beside the libraries it needs, and the two only differ for the length of one small download
-    auto installRank = [](const ArtifactPlan& plan) { return plan.name == "launcher" ? 2 : plan.name == "libtuxblox" ? 1 : 0; };
+    // The launcher last: one that fails part-way leaves the old launcher beside libraries it can still load
+    auto installRank = [](const ArtifactPlan& plan) { return plan.name == "launcher" ? 1 : 0; };
     std::stable_sort(plans.begin(), plans.end(), [&](const ArtifactPlan& a, const ArtifactPlan& b) { return installRank(a) < installRank(b); });
     // Measured against the RELEASE, not against what is being installed: a release with no
     // launcher names nothing to hand off to, while a release whose launcher the install already
@@ -264,6 +261,14 @@ InstallOutcome runInstall(const ReleaseFile& release,
             const size_t phaseIndex = i + 1;
 
             report(phaseIndex, 0.0);
+            // Just before the launcher, so anything failing earlier leaves the old launcher beside the libraries it was built against.
+            if (plan.name == "launcher") {
+                const std::string stackError = installUiStack(dir + "/libtuxblox");
+                if (!stackError.empty()) {
+                    cleanupTmpPaths();
+                    return {false, false, stackError, ""};
+                }
+            }
             tmpPathsInFlight.push_back(plan.tmpPath);
             auto attempt = [&](const std::string& from) {
                 return downloadFile(from, plan.tmpPath,

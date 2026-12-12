@@ -254,7 +254,7 @@ static void set_process_name(void)
 #ifndef PR_SET_NAME
 # define PR_SET_NAME 15
 #endif
-    prctl( PR_SET_NAME, "tuxblox-server" );
+    prctl( PR_SET_NAME, "tuxblox" );
 #endif
 }
 

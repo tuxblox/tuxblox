@@ -17,8 +17,10 @@
 #include "flag_startup.h"
 #include "FlagManager.h"
 #include "release_stamp.h"
+#include "packaged_form.h"
 #include "version.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 #include "roblox_config.h"
 #include "user_agent.h"
@@ -49,8 +51,9 @@ bool settingsFilePresent(const std::string& installDir) {
 std::string flagChannelFor(const Settings& settings, bool settingsPresent,
                            const std::string& stamped) {
     // A Flatpak's branch is its channel, and it has no setting that could disagree.
-    if constexpr (kFlatpakBuild) {
-        if (kBuildChannel[0] != '\0') return kBuildChannel;
+    if (isFlatpak()) {
+        const char* baked = std::getenv("TUXBLOX_PACKAGED_CHANNEL");
+        if (baked && baked[0] != '\0') return baked;
     }
     if (settingsPresent && !settings.channel.empty()) return settings.channel;
     if (!stamped.empty()) return stamped;
@@ -80,7 +83,6 @@ const LauncherFlags& launcherFlags() {
     // happens there and not under a window that is trying to draw.
     static const LauncherFlags flags = [] {
         LauncherFlags out;
-        out.playerButton = !flagBool("tbxFlagDisablePlayerButton");
         out.christmasTheme = flagBool("tbxFlagEnableChristmasTheme");
         out.geoTool = !flagBool("tbxFlagDisableGeoTool");
         out.crashTelemetry = !flagBool("tbxFlagDisableCrashTelemetry");

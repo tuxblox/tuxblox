@@ -17,6 +17,7 @@
 #include "page_home.h"
 
 #include "flag_startup.h"
+#include "asset_chevron_down.h"
 #include "asset_download.h"
 #include "asset_play.h"
 #include "asset_roblox_player.h"
@@ -28,65 +29,91 @@
 #include "install_identity.h"
 #include "release_stamp.h"
 #include "release_file.h"
+#include "packaged_form.h"
 #include "version.h"
 #include "widgets.h"
 
 #include <ctime>
 
-// Third Parties
+// third Parties
 #include <adwaita.h>
 
 namespace tuxblox {
 
 namespace {
 
-std::string versionLabel(const AppVersions &versions) {
-    std::string label = versions.activeHash;
-    for (const auto &installed : versions.installed) {
-        if (installed.hash != versions.activeHash) continue;
-        // The version Roblox reports for itself reads as a version; the hash is only an identifier, so it is the fallback
-        if (!installed.versionString.empty()) label = installed.versionString;
-        if (!installed.channel.empty()) label += " \xC2\xB7 " + installed.channel;
-        break;
-    }
-    return label;
+GtkWidget *iconButton(const unsigned char *pPng, size_t length, const char *pStyleClass) {
+    GtkWidget *pButton = gtk_button_new();
+    gtk_button_set_child(GTK_BUTTON(pButton), iconImage(pPng, length, 14));
+    gtk_widget_add_css_class(pButton, pStyleClass);
+    gtk_widget_add_css_class(pButton, "tbx-icon-button");
+    gtk_widget_set_valign(pButton, GTK_ALIGN_CENTER);
+    return pButton;
 }
 
-GtkWidget *textLabel(const std::string &text, const char *pStyleClass) {
-    GtkWidget *pLabel = gtk_label_new(text.c_str());
-    gtk_label_set_xalign(GTK_LABEL(pLabel), 0.0f);
-    if (pStyleClass != nullptr) gtk_widget_add_css_class(pLabel, pStyleClass);
-    return pLabel;
+GtkWidget *statColumn(const std::string &caption, GtkLabel *&pValueOut) {
+    GtkWidget *pBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_box_append(GTK_BOX(pBox), tbxLabel(caption, "tbx-stat-label"));
+    GtkWidget *pValue = tbxLabel("", "tbx-value");
+    pValueOut = GTK_LABEL(pValue);
+    gtk_box_append(GTK_BOX(pBox), pValue);
+    return pBox;
+}
+
+void closeMenu(GtkWidget *pItem) {
+    GtkWidget *pPopover = gtk_widget_get_ancestor(pItem, GTK_TYPE_POPOVER);
+    if (pPopover != nullptr) gtk_popover_popdown(GTK_POPOVER(pPopover));
+}
+
+std::string activeVersionOf(const AppSnapshot &snap, LaunchTarget target) {
+    const AppVersions &versions = target == LaunchTarget::Player ? snap.versions.player : snap.versions.studio;
+    for (const InstalledVersion &installed : versions.installed) {
+        if (installed.hash != versions.activeHash) continue;
+        return installed.versionString.empty() ? installed.hash : installed.versionString;
+    }
+    return versions.activeHash;
 }
 
 } // namespace
 
-HomePage::HomePage(App &app, std::string installDir) : app_(app) {
+HomePage::HomePage(App &app, std::string) : app_(app) {
     GtkWidget *pBox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(pBox, "tbx-page");
     gtk_widget_set_margin_start(pBox, 24);
     gtk_widget_set_margin_end(pBox, 24);
-    gtk_widget_set_margin_top(pBox, 22);
+    gtk_widget_set_margin_top(pBox, 20);
     gtk_widget_set_margin_bottom(pBox, 16);
 
-    // Only the update takes the page over, so this is empty and out of the way until then.
-    GtkWidget *pTitle = textLabel("", "title-1");
+    GtkWidget *pTitle = tbxLabel("", "title-1");
     pTitle_ = GTK_LABEL(pTitle);
     gtk_widget_set_visible(pTitle, FALSE);
     gtk_box_append(GTK_BOX(pBox), pTitle);
 
     pCards_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_box_set_homogeneous(GTK_BOX(pCards_), TRUE);
-    // Stops the cards' own vertical expansion from reaching the page and stretching them down the window
     gtk_widget_set_vexpand(pCards_, FALSE);
-    gtk_box_append(GTK_BOX(pCards_), buildCard(player_, "Roblox Player", kAssetRobloxPlayer, kAssetRobloxPlayerLen));
-    gtk_box_append(GTK_BOX(pCards_), buildCard(studio_, "Roblox Studio", kAssetRobloxStudio, kAssetRobloxStudioLen));
+    gtk_box_append(GTK_BOX(pCards_), buildCard(player_, "Roblox Player"));
+    gtk_box_append(GTK_BOX(pCards_), buildCard(studio_, "Roblox Studio"));
     gtk_box_append(GTK_BOX(pBox), pCards_);
 
-    pSessions_ = buildSessions();
-    gtk_widget_set_margin_top(pSessions_, 14);
-    gtk_box_append(GTK_BOX(pBox), pSessions_);
+    pInstallLabel_ = GTK_LABEL(tbxLabel("", "tbx-row-subtitle"));
+    pInstallBar_ = gtk_progress_bar_new();
+    pInstallBox_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_top(pInstallBox_, 14);
+    gtk_box_append(GTK_BOX(pInstallBox_), GTK_WIDGET(pInstallLabel_));
+    gtk_box_append(GTK_BOX(pInstallBox_), pInstallBar_);
+    gtk_widget_set_visible(pInstallBox_, FALSE);
+    gtk_box_append(GTK_BOX(pBox), pInstallBox_);
 
-    pUpdateStatus_ = textLabel("", "heading");
+    pInstallError_ = errorLabel();
+    gtk_widget_set_margin_top(pInstallError_, 10);
+    gtk_box_append(GTK_BOX(pBox), pInstallError_);
+
+    pPanel_ = buildPanel();
+    gtk_widget_set_margin_top(pPanel_, 15);
+    gtk_box_append(GTK_BOX(pBox), pPanel_);
+
+    pUpdateStatus_ = tbxLabel("", "heading");
     gtk_widget_set_margin_top(pUpdateStatus_, 18);
     gtk_widget_set_visible(pUpdateStatus_, FALSE);
     gtk_box_append(GTK_BOX(pBox), pUpdateStatus_);
@@ -100,188 +127,243 @@ HomePage::HomePage(App &app, std::string installDir) : app_(app) {
     gtk_widget_set_margin_top(pError_, 12);
     gtk_box_append(GTK_BOX(pBox), pError_);
 
-    // Shown only when the layer is missing, which is a state only a Flatpak reaches: it fetches its
-    // own, and a failed fetch otherwise leaves a launcher that will not start anything and cannot
-    // say what to do about it.
-    if constexpr (kFlatpakBuild) {
-        pRuntimeRetry_ = gtk_button_new_with_label(i18n::tr("Install the runtime"));
-        gtk_widget_add_css_class(pRuntimeRetry_, "suggested-action");
-        gtk_widget_set_halign(pRuntimeRetry_, GTK_ALIGN_CENTER);
-        gtk_widget_set_margin_top(pRuntimeRetry_, 10);
-        gtk_widget_set_visible(pRuntimeRetry_, FALSE);
-        g_signal_connect(pRuntimeRetry_, "clicked", G_CALLBACK(onRuntimeRetry), this);
-        gtk_box_append(GTK_BOX(pBox), pRuntimeRetry_);
-    }
-
     GtkWidget *pSpacer = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_set_vexpand(pSpacer, TRUE);
     gtk_box_append(GTK_BOX(pBox), pSpacer);
 
-    // What this binary carries, which is what the install is: a component says which release it
-    // was published in, and only a published one can say which channel it went to.
     const InstallIdentity identity =
         installIdentity(releaseChannel().empty() ? "" : releaseVersion(), releaseChannel(), kTuxBloxVersion);
 
-    GtkWidget *pStrip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *pStrip = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
     const std::string name = identity.isRelease ? "TuxBlox " + identity.version
                                                 : i18n::trf("Launcher {0}", {identity.version});
-    gtk_box_append(GTK_BOX(pStrip), textLabel(name, "caption"));
-    GtkWidget *pChannel = textLabel(identity.channel.empty() ? "" : i18n::trf("· {0} channel", {identity.channel}),
-                                    "caption");
-    gtk_widget_add_css_class(pChannel, "dim-label");
-    gtk_widget_set_hexpand(pChannel, TRUE);
-    gtk_box_append(GTK_BOX(pStrip), pChannel);
-    GtkWidget *pState = textLabel("", "caption");
+    gtk_box_append(GTK_BOX(pStrip), tbxLabel(name, "tbx-footer"));
+    if (!identity.channel.empty()) {
+        gtk_box_append(GTK_BOX(pStrip), tbxLabel("\xC2\xB7", "tbx-footer"));
+        gtk_box_append(GTK_BOX(pStrip), tbxLabel(identity.channel, "tbx-footer"));
+    }
+    pUpdateStateSep_ = tbxLabel("\xC2\xB7", "tbx-footer");
+    gtk_box_append(GTK_BOX(pStrip), pUpdateStateSep_);
+    GtkWidget *pState = tbxLabel("", "tbx-footer");
     pUpdateState_ = GTK_LABEL(pState);
     gtk_box_append(GTK_BOX(pStrip), pState);
     gtk_box_append(GTK_BOX(pBox), pStrip);
 
-    pRoot_ = adw_clamp_new();
-    adw_clamp_set_maximum_size(ADW_CLAMP(pRoot_), 720);
-    adw_clamp_set_child(ADW_CLAMP(pRoot_), pBox);
+    pRoot_ = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(pRoot_), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(pRoot_), pBox);
+    gtk_widget_add_css_class(pRoot_, "tbx-page");
 }
 
 GtkWidget *HomePage::widget() const {
     return pRoot_;
 }
 
-GtkWidget *HomePage::buildCard(Card &card, const char *pTitle, const unsigned char *pIcon, size_t iconLength) {
-    GtkWidget *pIconImage = iconImage(pIcon, iconLength, 34);
-    gtk_widget_set_valign(pIconImage, GTK_ALIGN_START);
+GtkWidget *HomePage::buildCard(Card &card, const char *pTitle) {
+    GtkWidget *pState = tbxLabel("", "tbx-row-subtitle");
+    gtk_label_set_ellipsize(GTK_LABEL(pState), PANGO_ELLIPSIZE_END);
+    card.pState = GTK_LABEL(pState);
 
-    GtkWidget *pMeta = textLabel(i18n::tr("Not installed yet"), "caption");
-    gtk_widget_add_css_class(pMeta, "dim-label");
-    gtk_widget_add_css_class(pMeta, "version-meta");
-    gtk_label_set_ellipsize(GTK_LABEL(pMeta), PANGO_ELLIPSIZE_END);
-    card.pMeta = GTK_LABEL(pMeta);
+    GtkWidget *pVersion = tbxLabel("", "tbx-stat-label");
+    gtk_label_set_ellipsize(GTK_LABEL(pVersion), PANGO_ELLIPSIZE_END);
+    gtk_label_set_xalign(GTK_LABEL(pVersion), 0.0f);
+    gtk_widget_set_visible(pVersion, FALSE);
+    card.pVersion = GTK_LABEL(pVersion);
 
     GtkWidget *pText = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     gtk_widget_set_hexpand(pText, TRUE);
-    gtk_box_append(GTK_BOX(pText), textLabel(pTitle, "heading"));
-    gtk_box_append(GTK_BOX(pText), pMeta);
+    gtk_widget_set_valign(pText, GTK_ALIGN_CENTER);
+    gtk_box_append(GTK_BOX(pText), tbxLabel(pTitle, "tbx-card-title"));
+    gtk_box_append(GTK_BOX(pText), pState);
+    gtk_box_append(GTK_BOX(pText), pVersion);
 
-    GtkWidget *pHeader = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 11);
-    gtk_box_append(GTK_BOX(pHeader), pIconImage);
-    gtk_box_append(GTK_BOX(pHeader), pText);
-    // The header takes the spare height, so both cards' buttons sit on the same line however tall the card is
-    gtk_widget_set_vexpand(pHeader, TRUE);
-    gtk_widget_set_valign(pHeader, GTK_ALIGN_START);
+    const bool player = card.target == LaunchTarget::Player;
+    GtkWidget *pTile = iconImage(player ? kAssetRobloxPlayer : kAssetRobloxStudio,
+                                 player ? kAssetRobloxPlayerLen : kAssetRobloxStudioLen, 30);
+    gtk_widget_set_halign(pTile, GTK_ALIGN_CENTER);
+    gtk_widget_set_valign(pTile, GTK_ALIGN_CENTER);
 
-    GtkWidget *pButtonIcon = iconImage(kAssetDownload, kAssetDownloadLen, 18);
+    GtkWidget *pButtonIcon = iconImage(kAssetDownload, kAssetDownloadLen, 14);
     GtkWidget *pButtonLabel = gtk_label_new(i18n::tr("Install & Launch"));
     gtk_label_set_ellipsize(GTK_LABEL(pButtonLabel), PANGO_ELLIPSIZE_END);
     card.pButtonIcon = pButtonIcon;
     card.pButtonLabel = GTK_LABEL(pButtonLabel);
-    GtkWidget *pButtonContent = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *pButtonContent = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 7);
     gtk_widget_set_halign(pButtonContent, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(pButtonContent), pButtonIcon);
     gtk_box_append(GTK_BOX(pButtonContent), pButtonLabel);
     GtkWidget *pButton = gtk_button_new();
     gtk_button_set_child(GTK_BUTTON(pButton), pButtonContent);
-    gtk_widget_set_hexpand(pButton, TRUE);
+    gtk_widget_add_css_class(pButton, "tbx-btn-lg");
+    gtk_widget_set_valign(pButton, GTK_ALIGN_CENTER);
     card.pButton = GTK_BUTTON(pButton);
     g_object_set_data(G_OBJECT(pButton), "tuxblox-target", GINT_TO_POINTER(static_cast<int>(card.target)));
     g_signal_connect(pButton, "clicked", G_CALLBACK(onLaunchClicked), this);
 
-    GtkWidget *pButtons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    gtk_widget_set_margin_top(pButtons, 12);
-    gtk_box_append(GTK_BOX(pButtons), pButton);
+    card.pMenu = buildCardMenu(card);
 
-    GtkWidget *pInner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    GtkWidget *pInner = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
     gtk_widget_set_margin_start(pInner, 16);
-    gtk_widget_set_margin_end(pInner, 16);
-    gtk_widget_set_margin_top(pInner, 15);
-    gtk_widget_set_margin_bottom(pInner, 15);
-    gtk_box_append(GTK_BOX(pInner), pHeader);
-    gtk_box_append(GTK_BOX(pInner), pButtons);
+    gtk_widget_set_margin_end(pInner, 12);
+    gtk_widget_set_margin_top(pInner, 12);
+    gtk_widget_set_margin_bottom(pInner, 12);
+    gtk_box_append(GTK_BOX(pInner), pTile);
+    gtk_box_append(GTK_BOX(pInner), pText);
+    gtk_box_append(GTK_BOX(pInner), pButton);
+    gtk_box_append(GTK_BOX(pInner), card.pMenu);
 
-    GtkWidget *pCard = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(pCard, "card");
+    GtkWidget *pCard = tbxCard();
     gtk_box_append(GTK_BOX(pCard), pInner);
     return pCard;
 }
 
-GtkWidget *HomePage::buildSessions() {
-    pSessionEmpty_ = textLabel(i18n::tr("Nothing is running right now."), "caption");
-    gtk_widget_add_css_class(pSessionEmpty_, "dim-label");
-    gtk_widget_set_margin_top(pSessionEmpty_, 3);
+GtkWidget *HomePage::menuItem(Card &card, const char *pLabel, GCallback onClicked) {
+    GtkWidget *pItem = gtk_button_new_with_label(pLabel);
+    gtk_widget_add_css_class(pItem, "flat");
+    gtk_widget_set_halign(gtk_button_get_child(GTK_BUTTON(pItem)), GTK_ALIGN_START);
+    g_object_set_data(G_OBJECT(pItem), "tuxblox-card", &card);
+    g_signal_connect(pItem, "clicked", onClicked, this);
+    return pItem;
+}
 
-    pSessionRows_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 7);
-    gtk_widget_set_margin_top(pSessionRows_, 11);
-    gtk_widget_set_visible(pSessionRows_, FALSE);
+GtkWidget *HomePage::buildCardMenu(Card &card) {
+    GtkWidget *pList = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    gtk_box_append(GTK_BOX(pList), menuItem(card, i18n::tr("Reinstall"), G_CALLBACK(onReinstallClicked)));
+    gtk_box_append(GTK_BOX(pList), menuItem(card, i18n::tr("Uninstall"), G_CALLBACK(onUninstallClicked)));
 
-    GtkWidget *pInner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_set_margin_start(pInner, 16);
-    gtk_widget_set_margin_end(pInner, 16);
-    gtk_widget_set_margin_top(pInner, 14);
-    gtk_widget_set_margin_bottom(pInner, 14);
-    gtk_box_append(GTK_BOX(pInner), textLabel(i18n::tr("Open sessions"), "heading"));
-    gtk_box_append(GTK_BOX(pInner), pSessionEmpty_);
-    gtk_box_append(GTK_BOX(pInner), pSessionRows_);
+    GtkWidget *pPopover = gtk_popover_new();
+    gtk_popover_set_child(GTK_POPOVER(pPopover), pList);
 
-    GtkWidget *pCard = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-    gtk_widget_add_css_class(pCard, "card");
-    gtk_box_append(GTK_BOX(pCard), pInner);
+    GtkWidget *pButton = gtk_menu_button_new();
+    gtk_menu_button_set_child(GTK_MENU_BUTTON(pButton), iconImage(kAssetChevronDown, kAssetChevronDownLen, 12));
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(pButton), pPopover);
+    gtk_widget_add_css_class(pButton, "flat");
+    gtk_widget_add_css_class(pButton, "tbx-icon-button");
+    gtk_widget_set_valign(pButton, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(pButton, i18n::tr("Download this client again, or remove it"));
+    return pButton;
+}
+
+GtkWidget *HomePage::buildPanel() {
+    GtkWidget *pTitle = tbxLabel("", "tbx-title");
+    pPanelTitle_ = GTK_LABEL(pTitle);
+    gtk_widget_set_hexpand(pTitle, TRUE);
+
+    GtkWidget *pOpen = gtk_button_new_with_label(i18n::tr("Open Sessions"));
+    gtk_widget_add_css_class(pOpen, "flat");
+    gtk_widget_add_css_class(pOpen, "tbx-link");
+    gtk_widget_add_css_class(pOpen, "tbx-btn-sm");
+    gtk_widget_set_valign(pOpen, GTK_ALIGN_CENTER);
+    g_signal_connect(pOpen, "clicked", G_CALLBACK(onOpenSessionsClicked), this);
+
+    GtkWidget *pHead = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
+    gtk_widget_add_css_class(pHead, "tbx-panel-head");
+    gtk_box_append(GTK_BOX(pHead), tbxDot(8, "tbx-dot-green"));
+    gtk_box_append(GTK_BOX(pHead), pTitle);
+    gtk_box_append(GTK_BOX(pHead), pOpen);
+
+    pPanelRows_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    pStatWidths_ = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+
+    GtkWidget *pCard = tbxCard();
+    gtk_box_append(GTK_BOX(pCard), pHead);
+    gtk_box_append(GTK_BOX(pCard), pPanelRows_);
     return pCard;
 }
 
-void HomePage::setSessions(const std::vector<Session> &sessions) {
+void HomePage::setPanel(const AppSnapshot &snap) {
+    const std::vector<Session> &sessions = snap.sessionList;
     std::vector<int> shape;
     for (const Session &session : sessions) {
         if (session.running) shape.push_back(session.pid);
     }
+    gtk_widget_set_visible(pPanel_, !shape.empty());
+    setLabelText(pPanelTitle_, i18n::trn("{} session running", "{} sessions running",
+                                         static_cast<long long>(shape.size())));
 
     if (shape != sessionShape_) {
-        for (GtkWidget *pChild = gtk_widget_get_first_child(pSessionRows_); pChild != nullptr;
-             pChild = gtk_widget_get_first_child(pSessionRows_)) {
-            gtk_box_remove(GTK_BOX(pSessionRows_), pChild);
+        for (GtkWidget *pChild = gtk_widget_get_first_child(pPanelRows_); pChild != nullptr;
+             pChild = gtk_widget_get_first_child(pPanelRows_)) {
+            gtk_box_remove(GTK_BOX(pPanelRows_), pChild);
         }
-        pSessionMetas_.clear();
+        panelRows_.clear();
 
-        GtkSizeGroup *pMetaWidths = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
+        bool first = true;
         for (const Session &session : sessions) {
             if (!session.running) continue;
-            const bool player = session.target == LaunchTarget::Player;
-            GtkWidget *pIcon = iconImage(player ? kAssetRobloxPlayer : kAssetRobloxStudio,
-                                         player ? kAssetRobloxPlayerLen : kAssetRobloxStudioLen, 20);
-            GtkWidget *pName = textLabel(player ? "Roblox Player" : "Roblox Studio", nullptr);
-            gtk_widget_set_hexpand(pName, TRUE);
-            GtkWidget *pMeta = textLabel("", "caption");
-            gtk_widget_add_css_class(pMeta, "dim-label");
-            gtk_label_set_xalign(GTK_LABEL(pMeta), 1.0f);
-            gtk_size_group_add_widget(pMetaWidths, pMeta);
-            pSessionMetas_.push_back(GTK_LABEL(pMeta));
+            if (!first) gtk_box_append(GTK_BOX(pPanelRows_), tbxRowSeparator());
+            first = false;
 
-            GtkWidget *pOpen = gtk_button_new_with_label(i18n::tr("Open"));
-            gtk_widget_add_css_class(pOpen, "flat");
-            gtk_widget_add_css_class(pOpen, "session-open");
-            gtk_widget_set_valign(pOpen, GTK_ALIGN_CENTER);
-            gtk_widget_set_tooltip_text(pOpen, i18n::tr("Show this session and its log"));
-            g_object_set_data(G_OBJECT(pOpen), "tuxblox-pid", GINT_TO_POINTER(session.pid));
-            g_signal_connect(pOpen, "clicked", G_CALLBACK(onOpenSessionClicked), this);
+            const bool player = session.target == LaunchTarget::Player;
+            GtkWidget *pTile = iconImage(player ? kAssetRobloxPlayer : kAssetRobloxStudio,
+                                         player ? kAssetRobloxPlayerLen : kAssetRobloxStudioLen, 26);
+            gtk_widget_set_valign(pTile, GTK_ALIGN_CENTER);
+            gtk_widget_set_halign(pTile, GTK_ALIGN_START);
+
+            PanelRow row;
+            GtkWidget *pPresence = tbxLabel("", "tbx-row-subtitle");
+            gtk_label_set_ellipsize(GTK_LABEL(pPresence), PANGO_ELLIPSIZE_END);
+            row.pPresence = GTK_LABEL(pPresence);
+            GtkWidget *pName = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+            gtk_widget_set_hexpand(pName, TRUE);
+            gtk_widget_set_valign(pName, GTK_ALIGN_CENTER);
+            gtk_box_append(GTK_BOX(pName), tbxLabel(player ? "Roblox Player" : "Roblox Studio", "tbx-title"));
+            gtk_box_append(GTK_BOX(pName), pPresence);
+
+            GtkWidget *pStats = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 26);
+            gtk_widget_set_valign(pStats, GTK_ALIGN_CENTER);
+            GtkWidget *pUptime = statColumn(i18n::tr("Uptime"), row.pUptime);
+            GtkWidget *pMemory = statColumn(i18n::tr("Memory"), row.pMemory);
+            GtkWidget *pCpu = statColumn(i18n::tr("CPU"), row.pCpu);
+            for (GtkWidget *pColumn : {pUptime, pMemory, pCpu}) {
+                gtk_widget_set_size_request(pColumn, 104, -1);
+                gtk_size_group_add_widget(pStatWidths_, pColumn);
+            }
+            gtk_box_append(GTK_BOX(pStats), pUptime);
+            gtk_box_append(GTK_BOX(pStats), pMemory);
+            gtk_box_append(GTK_BOX(pStats), pCpu);
+
+            GtkWidget *pShow = gtk_button_new_with_label(i18n::tr("Show"));
+            gtk_widget_add_css_class(pShow, "tbx-btn-light");
+            gtk_widget_add_css_class(pShow, "tbx-btn-sm");
+            gtk_widget_set_valign(pShow, GTK_ALIGN_CENTER);
+            gtk_widget_set_tooltip_text(pShow, i18n::tr("Show this session and its log"));
+            g_object_set_data(G_OBJECT(pShow), "tuxblox-pid", GINT_TO_POINTER(session.pid));
+            g_signal_connect(pShow, "clicked", G_CALLBACK(onShowClicked), this);
+
+            GtkWidget *pStop = iconButton(kAssetStop, kAssetStopLen, "tbx-btn-danger");
+            gtk_widget_set_tooltip_text(pStop, i18n::tr("Stop this session"));
+            g_object_set_data(G_OBJECT(pStop), "tuxblox-pid", GINT_TO_POINTER(session.pid));
+            g_signal_connect(pStop, "clicked", G_CALLBACK(onStopRowClicked), this);
 
             GtkWidget *pRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-            gtk_box_append(GTK_BOX(pRow), pIcon);
+            gtk_widget_add_css_class(pRow, "tbx-row");
+            gtk_widget_set_margin_start(pRow, 16);
+            gtk_widget_set_margin_end(pRow, 14);
+            gtk_widget_set_margin_top(pRow, 7);
+            gtk_widget_set_margin_bottom(pRow, 7);
+            gtk_box_append(GTK_BOX(pRow), pTile);
             gtk_box_append(GTK_BOX(pRow), pName);
-            gtk_box_append(GTK_BOX(pRow), pMeta);
-            gtk_box_append(GTK_BOX(pRow), pOpen);
-            gtk_box_append(GTK_BOX(pSessionRows_), pRow);
+            gtk_box_append(GTK_BOX(pRow), pStats);
+            gtk_box_append(GTK_BOX(pRow), pShow);
+            gtk_box_append(GTK_BOX(pRow), pStop);
+            gtk_box_append(GTK_BOX(pPanelRows_), pRow);
+            panelRows_.push_back(row);
         }
-
-        g_object_unref(pMetaWidths);
         sessionShape_ = shape;
-        gtk_widget_set_visible(pSessionRows_, !shape.empty());
-        gtk_widget_set_visible(pSessionEmpty_, shape.empty());
     }
 
     const std::time_t now = std::time(nullptr);
     size_t index = 0;
     for (const Session &session : sessions) {
-        if (index >= pSessionMetas_.size()) break;
+        if (index >= panelRows_.size()) break;
         if (!session.running) continue;
-        std::string meta = formatUptime(static_cast<long>(now - session.startedAt));
-        if (session.residentBytes > 0) meta += " \xC2\xB7 " + formatBytes(session.residentBytes);
-        setLabelText(pSessionMetas_[index], meta);
+        const PanelRow &row = panelRows_[index];
+        setLabelText(row.pPresence, activeVersionOf(snap, session.target));
+        setLabelText(row.pUptime, formatUptime(static_cast<long>(now - session.startedAt)));
+        setLabelText(row.pMemory, session.residentBytes > 0 ? formatBytes(session.residentBytes) : "--");
+        setLabelText(row.pCpu, session.cpuPercent ? std::to_string(static_cast<int>(*session.cpuPercent + 0.5)) + "%"
+                                                  : "--");
         ++index;
     }
 }
@@ -295,86 +377,133 @@ void HomePage::onLaunchClicked(GtkButton *pButton, gpointer data) {
         pSelf->app_.requestStopSessions(static_cast<LaunchTarget>(target));
         return;
     }
-    pSelf->beginLaunchCooldown();
+    pSelf->beginLaunchCooldown(card);
     pSelf->app_.requestLaunch(static_cast<LaunchTarget>(target));
+    pSelf->app_.setActiveTab(Tab::Sessions);
 }
 
-void HomePage::onOpenSessionClicked(GtkButton *pButton, gpointer data) {
+void HomePage::onReinstallClicked(GtkButton *pButton, gpointer data) {
+    auto *pSelf = static_cast<HomePage *>(data);
+    auto *pCard = static_cast<Card *>(g_object_get_data(G_OBJECT(pButton), "tuxblox-card"));
+    closeMenu(GTK_WIDGET(pButton));
+    pSelf->app_.requestInstallVersion(pCard->target, VersionSelectMode::Latest, "live");
+}
+
+void HomePage::onUninstallClicked(GtkButton *pButton, gpointer data) {
+    auto *pSelf = static_cast<HomePage *>(data);
+    auto *pCard = static_cast<Card *>(g_object_get_data(G_OBJECT(pButton), "tuxblox-card"));
+    const LaunchTarget target = pCard->target;
+    GtkWidget *pParent = GTK_WIDGET(pCard->pButton);
+    closeMenu(GTK_WIDGET(pButton));
+    const std::string name = target == LaunchTarget::Player ? "Roblox Player" : "Roblox Studio";
+    confirmDestructive(
+        pParent, i18n::trf("Remove {0}?", {name}),
+        i18n::tr("The client's files are deleted. Launching installs it again."),
+        i18n::tr("Uninstall"), [pSelf, target]() {
+            const AppSnapshot snap = pSelf->app_.snapshot();
+            const AppVersions &versions =
+                target == LaunchTarget::Player ? snap.versions.player : snap.versions.studio;
+            for (const InstalledVersion &installed : versions.installed) {
+                pSelf->app_.requestDeleteVersion(target, installed.hash);
+            }
+        });
+}
+
+void HomePage::onShowClicked(GtkButton *pButton, gpointer data) {
     auto *pSelf = static_cast<HomePage *>(data);
     pSelf->app_.showSession(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(pButton), "tuxblox-pid")));
 }
 
-void HomePage::beginLaunchCooldown() {
-    gtk_widget_set_sensitive(GTK_WIDGET(player_.pButton), FALSE);
-    gtk_widget_set_sensitive(GTK_WIDGET(studio_.pButton), FALSE);
+void HomePage::onStopRowClicked(GtkButton *pButton, gpointer data) {
+    auto *pSelf = static_cast<HomePage *>(data);
+    pSelf->app_.requestStopSession(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(pButton), "tuxblox-pid")));
+}
+
+void HomePage::onOpenSessionsClicked(GtkButton *, gpointer data) {
+    static_cast<HomePage *>(data)->app_.setActiveTab(Tab::Sessions);
+}
+
+void HomePage::beginLaunchCooldown(const Card &card) {
+    gtk_widget_set_sensitive(GTK_WIDGET(card.pButton), FALSE);
     g_timeout_add(2500, onLaunchCooldownOver, this);
 }
 
 gboolean HomePage::onLaunchCooldownOver(gpointer data) {
     auto *pSelf = static_cast<HomePage *>(data);
-    // Not unconditionally sensitive: a gated Player button must stay off.
+    // not unconditionally sensitive: a gated Player button must stay off.
     gtk_widget_set_sensitive(GTK_WIDGET(pSelf->player_.pButton), !pSelf->player_.appliedDisabled);
     gtk_widget_set_sensitive(GTK_WIDGET(pSelf->studio_.pButton), !pSelf->studio_.appliedDisabled);
     return G_SOURCE_REMOVE;
 }
 
-void HomePage::setCard(Card &card, bool installed, const std::string &versionLabel, int sessions,
-                       bool stopping, bool launchPending, bool playerEnabled) {
-    const bool gated = card.target == LaunchTarget::Player && !playerEnabled;
-    if (gated) {
-        setLabelText(card.pMeta, i18n::tr("Player support is in development"));
+void HomePage::setCard(Card &card, bool installed, int sessions, bool stopping, bool launchPending,
+                       const std::string &version, bool busy) {
+    const bool player = card.target == LaunchTarget::Player;
+    std::string state;
+    if (!installed) {
+        state = i18n::tr("Not installed");
+    } else if (sessions > 0) {
+        state = player ? i18n::tr("Running")
+                       : i18n::trn("{} instance open", "{} instances open", sessions);
     } else {
-        setLabelText(card.pMeta, installed ? versionLabel : i18n::tr("Not installed yet"));
+        state = i18n::tr("Not running");
+    }
+    setLabelText(card.pState, state);
+    setLabelText(card.pVersion, version);
+    gtk_widget_set_visible(GTK_WIDGET(card.pVersion), installed && !version.empty());
+    gtk_widget_set_visible(card.pMenu, installed);
+    gtk_widget_set_sensitive(card.pMenu, !busy);
+    const bool green = installed && sessions > 0 && player;
+    if (green) {
+        gtk_widget_add_css_class(GTK_WIDGET(card.pState), "tbx-running");
+    } else {
+        gtk_widget_remove_css_class(GTK_WIDGET(card.pState), "tbx-running");
     }
 
-    const CardState state = cardState(card.target, installed, sessions, stopping, launchPending, playerEnabled);
+    const CardState cardStateNow = cardState(card.target, installed, sessions, stopping, launchPending);
 
     if (card.applied && card.appliedInstalled == installed &&
-        card.appliedLaunchLabel == state.launchLabel && card.appliedStops == state.launchStops &&
-        card.appliedDisabled == state.launchDisabled) {
+        card.appliedLaunchLabel == cardStateNow.launchLabel && card.appliedStops == cardStateNow.launchStops &&
+        card.appliedDisabled == cardStateNow.launchDisabled) {
         return;
     }
     card.appliedInstalled = installed;
-    card.appliedLaunchLabel = state.launchLabel;
-    card.appliedStops = state.launchStops;
-    card.appliedDisabled = state.launchDisabled;
+    card.appliedLaunchLabel = cardStateNow.launchLabel;
+    card.appliedStops = cardStateNow.launchStops;
+    card.appliedDisabled = cardStateNow.launchDisabled;
     card.applied = true;
 
-    setLabelText(card.pButtonLabel, state.launchLabel);
-    // Installing is the neutral grey button with a download arrow, launching the green one with a play symbol, stopping the red one with a square
+    setLabelText(card.pButtonLabel, cardStateNow.launchLabel);
     const unsigned char *pIconData = kAssetDownload;
     size_t iconLength = kAssetDownloadLen;
-    if (state.launchStops) {
+    if (cardStateNow.launchStops) {
         pIconData = kAssetStop;
         iconLength = kAssetStopLen;
     } else if (installed) {
         pIconData = kAssetPlay;
         iconLength = kAssetPlayLen;
     }
-    GdkPaintable *pIcon = symbolicIcon(pIconData, iconLength, 18);
+    GdkPaintable *pIcon = symbolicIcon(pIconData, iconLength, 14);
     gtk_image_set_from_paintable(GTK_IMAGE(card.pButtonIcon), pIcon);
     g_object_unref(pIcon);
 
-    if (state.launchStops) {
-        gtk_widget_remove_css_class(GTK_WIDGET(card.pButton), "launch-green");
-        gtk_widget_add_css_class(GTK_WIDGET(card.pButton), "stop-red");
-    } else {
-        gtk_widget_remove_css_class(GTK_WIDGET(card.pButton), "stop-red");
-        if (installed && !gated) {
-            gtk_widget_add_css_class(GTK_WIDGET(card.pButton), "launch-green");
-        } else {
-            gtk_widget_remove_css_class(GTK_WIDGET(card.pButton), "launch-green");
-        }
+    gtk_widget_remove_css_class(GTK_WIDGET(card.pButton), "tbx-btn-primary");
+    gtk_widget_remove_css_class(GTK_WIDGET(card.pButton), "tbx-btn-outline");
+    gtk_widget_remove_css_class(GTK_WIDGET(card.pButton), "tbx-btn-danger");
+    const char *pClass = "tbx-btn-outline";
+    if (cardStateNow.launchStops) {
+        pClass = "tbx-btn-danger";
+    } else if (installed) {
+        pClass = "tbx-btn-primary";
     }
-    gtk_widget_set_sensitive(GTK_WIDGET(card.pButton), !(state.launchStops && stopping) && !state.launchDisabled);
-}
-
-void HomePage::onRuntimeRetry(GtkButton *, gpointer data) {
-    static_cast<HomePage *>(data)->app_.requestRuntimeInstall();
+    gtk_widget_add_css_class(GTK_WIDGET(card.pButton), pClass);
+    gtk_widget_set_sensitive(GTK_WIDGET(card.pButton),
+                             !(cardStateNow.launchStops && stopping) && !cardStateNow.launchDisabled);
 }
 
 void HomePage::setUpdateState(const std::string &text, const std::string &styleClass) {
     setLabelText(pUpdateState_, text);
+    gtk_widget_set_visible(pUpdateStateSep_, !text.empty());
     if (styleClass == updateStateClass_) return;
     if (!updateStateClass_.empty()) gtk_widget_remove_css_class(GTK_WIDGET(pUpdateState_), updateStateClass_.c_str());
     gtk_widget_add_css_class(GTK_WIDGET(pUpdateState_), styleClass.c_str());
@@ -382,57 +511,46 @@ void HomePage::setUpdateState(const std::string &text, const std::string &styleC
 }
 
 void HomePage::update(const AppSnapshot &snap) {
-    setCard(player_, !snap.versions.player.activeHash.empty(), versionLabel(snap.versions.player),
-            snap.sessions.player, snap.stoppingPlayer, snap.launchPending, launcherFlags().playerButton);
-    setCard(studio_, !snap.versions.studio.activeHash.empty(), versionLabel(snap.versions.studio),
-            snap.sessions.studio, snap.stoppingStudio, snap.launchPending, launcherFlags().playerButton);
+    const bool playerPending = snap.launchPending && snap.launchPendingTarget == LaunchTarget::Player;
+    const bool studioPending = snap.launchPending && snap.launchPendingTarget == LaunchTarget::Studio;
+    const bool installing = snap.versionInstall.phase != VersionInstallPhase::Idle &&
+                            snap.versionInstall.phase != VersionInstallPhase::Done &&
+                            snap.versionInstall.phase != VersionInstallPhase::Error;
+    setCard(player_, !snap.versions.player.activeHash.empty(), snap.sessions.player, snap.stoppingPlayer,
+            playerPending, activeVersionOf(snap, LaunchTarget::Player), installing);
+    setCard(studio_, !snap.versions.studio.activeHash.empty(), snap.sessions.studio, snap.stoppingStudio,
+            studioPending, activeVersionOf(snap, LaunchTarget::Studio), installing);
 
-    // A Flatpak fetches its own compatibility layer, and one that does not match this release is
-    // no use: after a flatpak update the layer on disk belongs to the release before it. So the
-    // fetch takes the screen over the same way an update does, and nothing can be launched until
-    // it lands -- a card left clickable here starts Roblox against a layer that is not there.
-    const bool runtimeBusy = kFlatpakBuild && snap.update.phase == UpdatePhase::FetchingCompat;
-    const bool runtimeBlocked = kFlatpakBuild && (snap.runtimeMissing || runtimeBusy);
-
-    // Only an update actually being applied takes the screen over. Merely checking leaves the cards
-    // there and says so in the strip at the bottom, so nothing flickers in and out on startup.
-    const bool applying = snap.update.phase == UpdatePhase::PreparingUpdater || runtimeBusy;
+    const bool applying = snap.update.phase == UpdatePhase::PreparingUpdater;
+    gtk_widget_set_visible(pInstallBox_, installing && !applying);
+    if (installing) {
+        gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(pInstallBar_), snap.versionInstall.fraction);
+        setLabelText(pInstallLabel_, i18n::tr("Downloading the Roblox client"));
+    }
+    showError(pInstallError_, applying ? "" : snap.versionInstall.errorMessage);
     gtk_widget_set_visible(pUpdateStatus_, applying);
     gtk_widget_set_visible(pUpdateBar_, applying);
-    gtk_widget_set_visible(pCards_, !applying && !runtimeBlocked);
-    gtk_widget_set_visible(pSessions_, !applying && !runtimeBlocked);
-    gtk_widget_set_visible(GTK_WIDGET(pTitle_), applying || runtimeBlocked);
+    gtk_widget_set_visible(pCards_, !applying);
+    gtk_widget_set_visible(GTK_WIDGET(pTitle_), applying);
 
-    if (!applying && !runtimeBlocked) setSessions(snap.sessionList);
-
-    if (pRuntimeRetry_ != nullptr) {
-        // Set above the early return below, which is taken while a fetch is running: left until
-        // after it, a button from the attempt that failed stays on screen through the retry.
-        gtk_widget_set_visible(pRuntimeRetry_, runtimeBlocked && !runtimeBusy);
+    if (!applying) {
+        setPanel(snap);
+    } else {
+        gtk_widget_set_visible(pPanel_, FALSE);
     }
 
     if (applying) {
-        setLabelText(pTitle_, runtimeBusy ? i18n::tr("Updating the runtime")
-                                          : i18n::tr("Updating TuxBlox"));
-        setLabelText(GTK_LABEL(pUpdateStatus_),
-                     runtimeBusy ? i18n::tr("Downloading the compatibility layer")
-                                 : i18n::tr("Preparing updater"));
+        setLabelText(pTitle_, i18n::tr("Updating TuxBlox"));
+        setLabelText(GTK_LABEL(pUpdateStatus_), i18n::tr("Preparing updater"));
         gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(pUpdateBar_), snap.update.fraction);
-        setUpdateState(i18n::tr("Updating"), "warning");
+        setUpdateState(i18n::tr("Updating"), "tbx-amber-text");
         showError(pError_, "");
         return;
     }
 
-    if (runtimeBlocked) {
-        // The fetch is not running, so this is the attempt that failed: the cards are gone and the
-        // title is all that is left to say why before the error and the retry below it.
-        setLabelText(pTitle_, i18n::tr("The runtime is not ready"));
-    }
-
     if (snap.update.phase == UpdatePhase::Error) {
         showError(pError_, snap.update.errorMessage);
-        setUpdateState(snap.runtimeMissing ? i18n::tr("The runtime is not installed")
-                                           : i18n::tr("Update check failed"), "error");
+        setUpdateState(i18n::tr("Update check failed"), "tbx-crashed");
         return;
     }
 
@@ -440,13 +558,11 @@ void HomePage::update(const AppSnapshot &snap) {
     const bool checking = snap.update.phase == UpdatePhase::Idle ||
                           snap.update.phase == UpdatePhase::CheckingManifest;
     if (checking) {
-        setUpdateState(i18n::tr("Checking…"), "dim-label");
+        setUpdateState(i18n::tr("Checking…"), "tbx-footer");
     } else if (snap.updateAvailableVersion) {
-        // Nothing: the button is the message, and the release it offers is named in the dialog. A
-        // Flatpak has no button, so the strip has to say it rather than going blank.
-        setUpdateState(kFlatpakBuild ? i18n::tr("Update available") : "", "warning");
+        setUpdateState(isFlatpak() ? i18n::tr("Update available") : "", "tbx-amber-text");
     } else {
-        setUpdateState(i18n::tr("Up to date"), "success");
+        setUpdateState(i18n::tr("Up to date"), "tbx-running");
     }
 }
 

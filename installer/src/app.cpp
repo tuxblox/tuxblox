@@ -23,7 +23,7 @@
 #include "install_paths.h"
 #include "installer_steps.h"
 #include "desktop_shortcut.h"
-#include "copyright_file.h"
+#include "license_tree.h"
 #include "version.h"
 #include <cstdlib>
 #include <filesystem>
@@ -271,7 +271,7 @@ void App::run() {
         // its binary is not directly at the install root.
         createDesktopShortcut(outcome.launcherPath); // best-effort -- see desktop_shortcut.h
         refreshUrlHandlers(outcome.launcherPath);    // best-effort -- see desktop_shortcut.h
-        writeCopyrightFile(dir);    // best-effort -- see copyright_file.h
+        writeLicenseTree(dir);
         // Only on an upgrade: a fresh install has no logs, and this is the one moment at which every
         // log present belongs to a version that is no longer installed.
         if (isUpgrade) clearSessionLogs(dir);

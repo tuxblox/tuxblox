@@ -26,7 +26,7 @@ finish-args:
   # Roblox's MCP server and parts of the compatibility layer are 32-bit, without this it will not run
   - --allow=multiarch
 
-  # Network is required by Roblox, and the Flatpak downloads both the compatibility layer and the Roblox client at runtime.
+  # Network is required by Roblox, which the Flatpak downloads at runtime, and by the update check. The compatibility layer is bundled.
   - --share=network
 
   # Shared memory with the X server
@@ -58,9 +58,11 @@ modules:
   - name: tuxblox
     buildsystem: simple
 
+    # The components are shipped exactly as the native release ships them, so nothing is stripped
+    # here. The layer's own files are mode r-xr-xr-x and strip cannot rewrite them in place anyway.
     build-options:
       no-debuginfo: true
-      strip: true
+      strip: false
       env:
         TUXBLOX_DONT_INCREMENT_BUILD: '1'
 
@@ -81,3 +83,19 @@ modules:
           - shared/network/libcurl
           - shared/network/nghttp2
           - shared/ui/libadwaita
+
+      # The components are copied in already built, because nothing in this sandbox can build them:
+      # the layer needs podman and the interface stack takes an hour. The source above skips build,
+      # so these four are the only way in and cannot arrive twice.
+      - type: dir
+        path: ../../build/native/compat
+        dest: prebuilt/compat
+      - type: dir
+        path: ../../build/native/libtuxblox
+        dest: prebuilt/libtuxblox
+      - type: file
+        path: ../../build/native/TuxBloxLauncher
+        dest: prebuilt
+      - type: file
+        path: ../../build/native/studio-mcp
+        dest: prebuilt

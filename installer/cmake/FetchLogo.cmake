@@ -26,7 +26,7 @@
 # artwork. Because the asset ships as a PNG there is no rasterization step,
 # which is also why the installer build no longer needs rsvg-convert.
 
-# Rendered from assets/tuxblox.svg by `make assets`, so the one SVG at the repository root is the
+# Rendered from assets/images/tuxblox.svg by `make assets`, so the one SVG at the repository root is the
 # only copy of the artwork. Still built here rather than fetched: building must not depend on the CDN.
 if(NOT DEFINED TUXBLOX_ASSETS_BUILD)
     set(TUXBLOX_ASSETS_BUILD "${CMAKE_SOURCE_DIR}/../build/assets")

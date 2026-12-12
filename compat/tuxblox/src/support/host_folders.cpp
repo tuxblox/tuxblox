@@ -108,6 +108,11 @@ std::string xdgBaseDir(const std::string& xdgKey, const std::string& home, bool 
     return dir;
 }
 
+std::string robloxCacheDir(const std::string& client, const std::string& home) {
+    if (home.empty()) return "";
+    return (std::filesystem::path(home) / ".cache/tuxblox/rbxcache" / client).string();
+}
+
 std::string hostFolderPath(const std::string& xdgKey, const std::string& englishName,
                            const std::string& home) {
     if (home.empty()) return "";

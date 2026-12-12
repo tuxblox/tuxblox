@@ -15,14 +15,12 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "ui_extract.h"
-#include "checksum.h"
 #include "i18n.h"
+#include "atomic_dir.h"
 #include "tar_extract.h"
 #include "ui_cache.h"
 #include "ui_payload.h"
 #include "version.h"
-#include <algorithm>
-#include <cstdint>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
@@ -34,8 +32,12 @@ namespace fs = std::filesystem;
 
 namespace tuxblox {
 
+const char* const kPayloadSourceEnv = "TUXBLOX_INSTALLER_PAYLOAD";
+
 namespace {
 const char* const UiBinaryName = "TuxBloxInstaller-ui";
+const char* const StackArchiveName = "ui-stack.tar.zst";
+const char* const UiBinaryArchiveName = "ui-binary.tar.gz";
 
 UiStackResult fail(const std::string& message, const std::string& detail = "") {
     UiStackResult r;
@@ -44,69 +46,57 @@ UiStackResult fail(const std::string& message, const std::string& detail = "") {
     return r;
 }
 
-UiStackResult succeed(const std::string& dir) {
-    UiStackResult r;
-    r.ok = true;
-    r.uiBinaryPath = (fs::path(dir) / UiBinaryName).string();
-    return r;
-}
-
-// The payload is copied out to its own file because libarchive reads an archive, not a slice of a larger one.
-bool copyPayload(const std::string& selfExe, const UiPayloadTrailer& trailer, const fs::path& out, std::string& detail) {
-    std::ifstream in(selfExe, std::ios::binary);
-    std::ofstream dst(out, std::ios::binary);
-    if (!in || !dst) {
-        detail = "could not open the payload for reading or the copy for writing";
+bool writeBlob(const unsigned char* data, size_t size, const fs::path& out, std::string& detail) {
+    std::ofstream dst(out, std::ios::binary | std::ios::trunc);
+    if (!dst) {
+        detail = "could not open " + out.string() + " for writing";
         return false;
     }
-    in.seekg(static_cast<std::streamoff>(trailer.offset), std::ios::beg);
-    uint64_t left = trailer.size;
-    char buf[65536];
-    while (left > 0) {
-        const std::streamsize want = static_cast<std::streamsize>(std::min<uint64_t>(left, sizeof(buf)));
-        if (!in.read(buf, want)) {
-            detail = "the payload ended sooner than recorded";
-            return false;
-        }
-        dst.write(buf, want);
-        if (!dst) {
-            detail = "ran out of space writing the payload";
-            return false;
-        }
-        left -= static_cast<uint64_t>(want);
-    }
+    dst.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
     dst.close();
     if (!dst) {
-        detail = "ran out of space writing the payload";
+        detail = "ran out of space writing " + out.string();
         return false;
     }
     return true;
 }
+
+std::string writeStackArchive(const fs::path& dir, const UiStackPayload& payload, std::string& detail) {
+    const fs::path archive = dir / StackArchiveName;
+    if (!writeBlob(payload.stack, payload.stackSize, archive, detail)) return std::string();
+    return archive.string();
+}
 } // namespace
 
-UiStackResult ensureUiStack(const std::string& selfExe, const std::string& version) {
-    // An AppImage mounts the interface stack already, so there is nothing to unpack and no cache to keep warm.
-    // usr/ is the stack root rather than usr/bin, because the interface binary's rpath is $ORIGIN/lib/x86_64-linux-gnu.
-    if constexpr (kAppImageBuild) {
-        const char* appDir = std::getenv("APPDIR");
-        if (appDir && appDir[0] != '\0') return succeed(std::string(appDir) + "/usr");
-        return fail(i18n::tr("This AppImage was started without APPDIR, so it cannot find its own interface. Run it with --headless instead."));
-    }
-
-    const auto trailer = readUiPayloadTrailer(selfExe);
-    if (!trailer.has_value()) {
+UiStackResult ensureUiStack(const std::string& version) {
+    const UiStackPayload& payload = uiStackPayload();
+    if (!payload.hasStack()) {
         return fail(i18n::tr("This copy of the installer has no interface attached to it. Download TuxBlox again, or run this installer with --headless."));
     }
 
     std::string dir;
     try {
-        dir = uiCacheDir(version, trailer->sha256);
+        dir = uiCacheDir(version, uiPayloadDigest(payload));
     } catch (const std::exception& e) {
         return fail(i18n::tr("TuxBlox could not work out where to unpack its interface. Run this installer with --headless instead."), e.what());
     }
 
-    if (uiCacheIsComplete(dir, trailer->sha256)) {
-        return succeed(dir);
+    if (!payload.hasUiBinary()) {
+        return fail(i18n::tr("This copy of the installer has no interface attached to it. Download TuxBlox again, or run this installer with --headless."));
+    }
+
+    const std::string digest = uiPayloadDigest(payload);
+    if (uiCacheIsComplete(dir, digest)) {
+        UiStackResult r;
+        r.ok = true;
+        r.uiBinaryPath = (fs::path(dir) / UiBinaryName).string();
+        r.stackArchivePath = (fs::path(dir) / StackArchiveName).string();
+        std::error_code ec;
+        if (!fs::is_regular_file(r.stackArchivePath, ec)) {
+            std::string detail;
+            r.stackArchivePath = writeStackArchive(dir, payload, detail);
+        }
+        return r;
     }
 
     const fs::path partial = dir + ".partial-" + std::to_string(getpid());
@@ -118,34 +108,38 @@ UiStackResult ensureUiStack(const std::string& selfExe, const std::string& versi
                               {fs::path(dir).parent_path().string()}), ec.message());
     }
 
-    const fs::path archive = partial / "payload.tar.zst";
-    std::string detail;
-    if (!copyPayload(selfExe, *trailer, archive, detail)) {
-        fs::remove_all(partial, ec);
-        return fail(i18n::tr("TuxBlox could not read its interface out of this installer. Check that the disk is not full, or run this installer with --headless."), detail);
-    }
-
-    std::string actual;
-    try {
-        actual = sha256File(archive.string());
-    } catch (const std::exception& e) {
-        fs::remove_all(partial, ec);
-        return fail(i18n::tr("TuxBlox could not check its interface. Run this installer with --headless instead."), e.what());
-    }
-    if (actual != trailer->sha256) {
+    if (!uiStackPayloadMatches(payload)) {
         fs::remove_all(partial, ec);
         return fail(i18n::tr("This copy of the installer is damaged: its interface does not match its own checksum. Download TuxBlox again, or run this installer with --headless."));
     }
 
+    std::string detail;
+    const std::string archive = writeStackArchive(partial, payload, detail);
+    if (archive.empty()) {
+        fs::remove_all(partial, ec);
+        return fail(i18n::tr("TuxBlox could not unpack its interface. Check that the disk is not full, or run this installer with --headless."), detail);
+    }
+
     try {
-        extractTarZst(archive.string(), partial.string());
+        extractTarZst(archive, partial.string());
     } catch (const std::exception& e) {
         fs::remove_all(partial, ec);
         return fail(i18n::tr("TuxBlox could not unpack its interface. Check that the disk is not full, or run this installer with --headless."), e.what());
     }
-    fs::remove(archive, ec);
 
-    // The mode bits rather than access(), which also fails on a folder mounted to forbid running programs and would blame the download for it.
+    const fs::path binaryArchive = partial / UiBinaryArchiveName;
+    if (!writeBlob(payload.uiBinary, payload.uiBinarySize, binaryArchive, detail)) {
+        fs::remove_all(partial, ec);
+        return fail(i18n::tr("TuxBlox could not unpack its interface. Check that the disk is not full, or run this installer with --headless."), detail);
+    }
+    try {
+        extractTarZst(binaryArchive.string(), partial.string());
+    } catch (const std::exception& e) {
+        fs::remove_all(partial, ec);
+        return fail(i18n::tr("TuxBlox could not unpack its interface. Check that the disk is not full, or run this installer with --headless."), e.what());
+    }
+    fs::remove(binaryArchive, ec);
+
     const fs::path binary = partial / UiBinaryName;
     const fs::perms mode = fs::status(binary, ec).permissions();
     const bool runnable = fs::is_regular_file(binary, ec) && (mode & (fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec)) != fs::perms::none;
@@ -153,23 +147,84 @@ UiStackResult ensureUiStack(const std::string& selfExe, const std::string& versi
         fs::remove_all(partial, ec);
         return fail(i18n::tr("This copy of the installer is damaged: its interface is missing the program that should start it. Download TuxBlox again, or run this installer with --headless."));
     }
-    uiCacheMarkComplete(partial.string(), trailer->sha256);
+    uiCacheMarkComplete(partial.string(), digest);
 
-    // The folder is named after this exact payload, so rename() failing means someone else published the identical tree, and their copy is just as good.
     fs::rename(partial, dir, ec);
     if (ec) {
         const std::string renameError = ec.message();
-        const bool winnerIsComplete = uiCacheIsComplete(dir, trailer->sha256);
+        const bool winnerIsComplete = uiCacheIsComplete(dir, digest);
         fs::remove_all(partial, ec);
         if (winnerIsComplete) {
-            return succeed(dir);
+            UiStackResult r;
+            r.ok = true;
+            r.uiBinaryPath = (fs::path(dir) / UiBinaryName).string();
+            r.stackArchivePath = (fs::path(dir) / StackArchiveName).string();
+            return r;
         }
         return fail(i18n::tr("TuxBlox could not finish unpacking its interface. Run this installer with --headless instead."), renameError);
     }
 
-    // Always the cache folder itself: the prune removes every ui-* folder beside whatever it is given.
     uiCachePruneOthers(dir);
-    return succeed(dir);
+
+    UiStackResult r;
+    r.ok = true;
+    r.uiBinaryPath = (fs::path(dir) / UiBinaryName).string();
+    r.stackArchivePath = (fs::path(dir) / StackArchiveName).string();
+    return r;
+}
+
+std::string installUiStack(const std::string& destDir) {
+    const UiStackPayload& payload = uiStackPayload();
+    std::string archive;
+    if (payload.hasStack() && !uiStackPayloadMatches(payload)) {
+        return i18n::tr("This copy of the installer is damaged: its interface libraries do not match its own checksum. Download TuxBlox again.");
+    }
+    if (!payload.hasStack()) {
+        const char* named = std::getenv(kPayloadSourceEnv);
+        if (named == nullptr || named[0] != '/') {
+            return i18n::tr("This copy of the installer has no interface libraries attached to it. Download TuxBlox again.");
+        }
+        archive = named;
+    }
+
+    const fs::path staging = destDir + ".incoming";
+    std::error_code ec;
+    fs::remove_all(staging, ec);
+    fs::create_directories(staging, ec);
+    if (ec) {
+        return i18n::trf("TuxBlox could not create {0} to unpack its interface libraries: {1}", {staging.string(), ec.message()});
+    }
+
+    bool archiveIsOurs = false;
+    if (archive.empty()) {
+        std::string detail;
+        archive = writeStackArchive(staging, payload, detail);
+        if (archive.empty()) {
+            fs::remove_all(staging, ec);
+            return i18n::trf("TuxBlox could not read its interface libraries out of this installer: {0}", {detail});
+        }
+        archiveIsOurs = true;
+    }
+
+    try {
+        extractTarZst(archive, staging.string());
+    } catch (const std::exception& e) {
+        fs::remove_all(staging, ec);
+        return i18n::trf("Unpacking the interface libraries failed: {0}", {e.what()});
+    }
+    if (archiveIsOurs) fs::remove(archive, ec);
+
+    if (!fs::is_directory(staging / "lib", ec) || !fs::exists(staging / "fonts" / "fonts.conf", ec)) {
+        fs::remove_all(staging, ec);
+        return i18n::tr("This copy of the installer is damaged: its interface libraries are incomplete. Download TuxBlox again.");
+    }
+
+    const std::string swapError = swapDirectoryInto(staging.string(), destDir);
+    if (!swapError.empty()) {
+        fs::remove_all(staging, ec);
+        return i18n::trf("Putting the interface libraries in place failed: {0}", {swapError});
+    }
+    return "";
 }
 
 } // namespace tuxblox

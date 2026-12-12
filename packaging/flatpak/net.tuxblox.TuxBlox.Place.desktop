@@ -6,4 +6,4 @@ Exec=tuxblox --open-file %f
 Icon=net.tuxblox.TuxBlox
 NoDisplay=true
 Terminal=false
-MimeType=application/x-roblox-place;application/x-roblox-place+xml;application/x-roblox-model;
+MimeType=application/x-roblox-place;application/x-roblox-place+xml;application/x-roblox-model;application/x-roblox-archive;

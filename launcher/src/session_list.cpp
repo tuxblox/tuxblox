@@ -16,15 +16,31 @@
 
 #include "session_list.h"
 
+#include <unistd.h>
+
 #include "prefix_session.h"
 #include "session_facts.h"
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 namespace tuxblox {
 
 namespace {
+
+// Absent unless two readings bracket a real interval.
+std::optional<double> cpuShare(const Session& old, const Session& fresh) {
+    if (old.sampledAt <= 0 || fresh.sampledAt <= old.sampledAt) return std::nullopt;
+    if (fresh.cpuTicks < old.cpuTicks) return std::nullopt;
+    const long ticksPerSecond = sysconf(_SC_CLK_TCK);
+    if (ticksPerSecond <= 0) return std::nullopt;
+    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    const double seconds = static_cast<double>(fresh.sampledAt - old.sampledAt);
+    const double used = static_cast<double>(fresh.cpuTicks - old.cpuTicks) / ticksPerSecond;
+    // A share of the whole machine: the client is threaded.
+    return 100.0 * used / seconds / static_cast<double>(cores > 0 ? cores : 1);
+}
 
 bool sameSession(const Session& a, const Session& b) {
     return a.pid == b.pid && a.startedAt == b.startedAt;
@@ -38,6 +54,8 @@ void appendTarget(std::vector<Session>& into, const std::string& procRoot,
         session.pid = pid;
         session.startedAt = processStartTime(procRoot, pid);
         session.residentBytes = processResidentBytes(procRoot, pid);
+        session.cpuTicks = processCpuTicks(procRoot, pid);
+        session.sampledAt = std::time(nullptr);
         session.running = true;
         into.push_back(session);
     }
@@ -50,6 +68,30 @@ std::vector<Session> liveSessionsIn(const std::string& procRoot, const std::stri
     std::vector<Session> sessions;
     appendTarget(sessions, procRoot, census.playerPids, LaunchTarget::Player);
     appendTarget(sessions, procRoot, census.studioPids, LaunchTarget::Studio);
+    std::sort(sessions.begin(), sessions.end(), [](const Session& a, const Session& b) {
+        if (a.startedAt != b.startedAt) return a.startedAt < b.startedAt;
+        return a.pid < b.pid;
+    });
+    return sessions;
+}
+
+std::vector<Session> macSessionsIn(const std::string& procRoot, const std::string& installDir) {
+    std::vector<Session> sessions;
+    for (const LaunchTarget target : {LaunchTarget::Player, LaunchTarget::Studio})
+        appendTarget(sessions, procRoot, macClientPidsIn(procRoot, installDir, target), target);
+    std::sort(sessions.begin(), sessions.end(), [](const Session& a, const Session& b) {
+        if (a.startedAt != b.startedAt) return a.startedAt < b.startedAt;
+        return a.pid < b.pid;
+    });
+    return sessions;
+}
+
+std::vector<Session> allLiveSessionsIn(const std::string& procRoot,
+                                       const std::string& installDir) {
+    std::vector<Session> sessions =
+        liveSessionsIn(procRoot, installDir + "/runtime/pfx");
+    std::vector<Session> mac = macSessionsIn(procRoot, installDir);
+    sessions.insert(sessions.end(), mac.begin(), mac.end());
     std::sort(sessions.begin(), sessions.end(), [](const Session& a, const Session& b) {
         if (a.startedAt != b.startedAt) return a.startedAt < b.startedAt;
         return a.pid < b.pid;
@@ -91,8 +133,16 @@ std::vector<Session> mergeSessions(const std::vector<Session>& previous,
             // What was learned about this session -- which log files are its -- is not rediscovered every second.
             carried.capturedLogPath = old.capturedLogPath;
             carried.robloxLogPath = old.robloxLogPath;
+            carried.cpuPercent = cpuShare(old, fresh);
+            carried.memorySamples = old.memorySamples;
+            carried.peakResidentBytes = old.peakResidentBytes;
             break;
         }
+        carried.memorySamples.push_back(carried.residentBytes);
+        if (carried.memorySamples.size() > kMemorySampleLimit) {
+            carried.memorySamples.erase(carried.memorySamples.begin());
+        }
+        carried.peakResidentBytes = std::max(carried.peakResidentBytes, carried.residentBytes);
         running.push_back(carried);
     }
 

@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "installer_steps.h"
+#include "ui_extract.h"
 #include "checksum.h"
 #include <archive.h>
 #include <archive_entry.h>
@@ -140,7 +141,7 @@ int main() {
     const std::string releaseBaseUrl = "file://" + work.string();
     const std::map<std::string, std::string> kVersions = {
         {"compat", "3.3.0"}, {"launcher", "3.5.0"}, {"installer", "3.1.0"},
-        {"studio-mcp", "2.0.1"}, {"libtuxblox", "3.1.0"},
+        {"studio-mcp", "2.0.1"},
     };
 
     auto publishedAt = [&](const std::string& name, const std::string& version,
@@ -161,10 +162,15 @@ int main() {
     publishFrom("launcher", launcherSrc);
     publishFrom("installer", installerSrc);
     publishFrom("studio-mcp", mcpSrc);
-    fs::create_directories(publishedPath("libtuxblox").parent_path());
-    // The libraries carry their version as a file, since there is no binary to ask.
-    makeFixtureBundleTarZst(publishedPath("libtuxblox").string(),
-                             {{"VERSION", "3.1.0\n"}, {"lib/libgtk-4.so", "fake gtk"}}, "");
+
+    // The interface libraries come out of the installer's own payload now, so every runInstall below
+    // reads them from this stand-in rather than from the release.
+    fs::path payloadSrc = work / "ui-stack.tar.zst";
+    makeFixtureBundleTarZst(payloadSrc.string(), {
+        {"lib/x86_64-linux-gnu/libgtk-4.so.1", "fake gtk"},
+        {"fonts/fonts.conf", "<fontconfig/>\n"},
+    }, "");
+    setenv(kPayloadSourceEnv, payloadSrc.c_str(), 1);
 
     // Publishes `src` as a NEW version of `name` and points `r` at it, leaving every other
     // release's bytes alone.
@@ -225,8 +231,11 @@ int main() {
         assert(fs::exists(installDirPath / "compat" / "main"));
         assert(fs::exists(installDirPath / "TuxBloxLauncher"));
         assert(fs::exists(installDirPath / "TuxBloxInstaller"));
-        // The interface libraries, which are an archive like the layer is.
-        assert(fs::exists(installDirPath / "libtuxblox"));
+        // The interface libraries, unpacked from this installer rather than downloaded.
+        assert(fs::exists(installDirPath / "libtuxblox" / "lib" / "x86_64-linux-gnu" / "libgtk-4.so.1"));
+        assert(fs::exists(installDirPath / "libtuxblox" / "fonts" / "fonts.conf"));
+        // The installer's own window belongs to the installer, not to the install.
+        assert(!fs::exists(installDirPath / "libtuxblox" / "TuxBloxInstaller-ui"));
         // Studio MCP ships exactly as the release staging publishes it: a flat
         // file at the install root. It must arrive executable, since it is run
         // as a program rather than read.
@@ -252,30 +261,29 @@ int main() {
     // Archive-shaped launcher artifact: a "launcher" artifact whose URL ends
     // An archive component lands as a FOLDER named by its layout entry, with the archive root's
     // entries directly inside it -- not nested one extra level. Whether a component is an archive
-    // comes from the layout table now rather than from its URL's extension, so the two that are
-    // archives (the layer and the libraries) are where this shape lives.
+    // comes from the layout table now rather than from its URL's extension, and the layer is the
+    // one archive a release publishes.
     {
-        fs::path stackSrc = work / "libtuxblox_bundle.tar.zst";
-        makeFixtureBundleTarZst(stackSrc.string(), {
-            {"lib/libgtk-4.so", "fake gtk"},
-            {"share/icons/TuxBlox/index.theme", "[Icon Theme]\n"},
-            {"VERSION", "3.1.0\n"},
-        }, "lib/libgtk-4.so");
+        fs::path layerSrc = work / "compat_bundle.tar.zst";
+        makeFixtureBundleTarZst(layerSrc.string(), {
+            {"main", "#!/bin/sh\necho 9.0.0\n"},
+            {"files/share/wine/wine.inf", "[Version]\n"},
+        }, "main");
 
-        fs::path installDir8 = work / "install_stack_bundle";
+        fs::path installDir8 = work / "install_layer_bundle";
         ReleaseFile bundled = release;
-        republish(bundled, "libtuxblox", "9.0.0", stackSrc);
+        republish(bundled, "compat", "9.0.0", layerSrc);
 
         auto outcome = runInstall(bundled, releaseBaseUrl, [](const std::string&, double) {}, nullptr,
             false, installDir8.string(), robloxPlayerUrl, robloxStudioUrl);
 
         assert(outcome.ok);
         assert(!outcome.cancelled);
-        assert(fs::exists(installDir8 / "libtuxblox" / "lib" / "libgtk-4.so"));
-        assert(fs::exists(installDir8 / "libtuxblox" / "VERSION"));
+        assert(fs::exists(installDir8 / "compat" / "main"));
+        assert(fs::exists(installDir8 / "compat" / "files" / "share" / "wine" / "wine.inf"));
         // A tarball packed with a top-level wrapper directory would produce
-        // installDir/libtuxblox/libtuxblox/..., which is what the convention exists to prevent.
-        assert(!fs::exists(installDir8 / "libtuxblox" / "libtuxblox"));
+        // installDir/compat/compat/..., which is what the convention exists to prevent.
+        assert(!fs::exists(installDir8 / "compat" / "compat"));
         // The launcher is a flat file and still the thing handed back to exec.
         assert(outcome.launcherPath == (installDir8 / "TuxBloxLauncher").string());
         assert(fs::is_regular_file(outcome.launcherPath));
@@ -286,15 +294,15 @@ int main() {
     // PACKING CONVENTION comment warns about) must fail the install loudly
     // rather than "succeed" with a launcherPath pointing at nothing.
     {
-        fs::path badBundleSrc = work / "libtuxblox_wrapped.tar.zst";
+        fs::path badBundleSrc = work / "compat_wrapped.tar.zst";
         makeFixtureBundleTarZst(badBundleSrc.string(), {
-            {"libtuxblox/lib/libgtk-4.so", "wrongly nested library"},
-            {"libtuxblox/VERSION", "3.1.0\n"},
-        }, "libtuxblox/lib/libgtk-4.so");
+            {"compat/main", "wrongly nested program"},
+            {"compat/version", "9.0.1\n"},
+        }, "compat/main");
 
-        fs::path installDirWrapped = work / "install_stack_wrapped";
+        fs::path installDirWrapped = work / "install_layer_wrapped";
         ReleaseFile wrapped = release;
-        republish(wrapped, "libtuxblox", "9.0.1", badBundleSrc);
+        republish(wrapped, "compat", "9.0.1", badBundleSrc);
 
         auto outcome = runInstall(wrapped, releaseBaseUrl, [](const std::string&, double) {}, nullptr,
             false, installDirWrapped.string(), robloxPlayerUrl, robloxStudioUrl);
@@ -303,7 +311,7 @@ int main() {
         assert(!outcome.cancelled);
         assert(outcome.errorMessage.find("wrapper directory") != std::string::npos);
         // The double nesting the convention exists to prevent, for the record.
-        assert(fs::exists(installDirWrapped / "libtuxblox" / "libtuxblox"));
+        assert(fs::exists(installDirWrapped / "compat" / "compat"));
     }
 
     // A manifest with no "launcher" artifact fails fast, before any
@@ -447,7 +455,7 @@ int main() {
         assert(fs::exists(installDir6 / "TuxBloxLauncher"));
         assert(fs::exists(installDir6 / "TuxBloxInstaller"));
         assert(fs::exists(installDir6 / "studio-mcp"));
-        assert(fs::exists(installDir6 / "libtuxblox"));
+        assert(fs::exists(installDir6 / "libtuxblox" / "lib"));
     }
 
     // Upgrade + checksum-mismatch path: a failed upgrade must not touch
@@ -472,13 +480,7 @@ int main() {
         assert(fs::exists(installDir7)); // the directory itself must never be wiped on an upgrade failure
     }
 
-    // The shared libraries are one more component, extracted into libtuxblox/
-    fs::path librariesSrc = work / "libtuxblox_new.tar.zst";
-    makeFixtureBundleTarZst(librariesSrc.string(), {{"lib/x86_64-linux-gnu/libgtk-4.so.1", "new gtk library"}}, "");
-    ReleaseFile withLibraries = release;
-    republish(withLibraries, "libtuxblox", "9.0.3", librariesSrc);
-
-    // An install upgraded from a Qt launcher has Qt's libraries in the same folder, and upgrading replaces them as it replaces any other artifact
+    // An install upgraded from a Qt launcher has Qt's libraries in the same folder, and the payload replaces the whole folder rather than merging into it
     {
         fs::path installDir9 = work / "install_upgrade_from_qt";
         fs::create_directories(installDir9 / "libtuxblox" / "lib");
@@ -487,7 +489,7 @@ int main() {
         fs::create_directories(runtimeMarker.parent_path());
         { std::ofstream out(runtimeMarker); out << "must survive the upgrade"; }
 
-        auto outcome = runInstall(withLibraries, releaseBaseUrl, [](const std::string&, double) {},
+        auto outcome = runInstall(release, releaseBaseUrl, [](const std::string&, double) {},
             nullptr, /*isUpgrade=*/true, installDir9.string(), robloxPlayerUrl, robloxStudioUrl);
 
         assert(outcome.ok);
@@ -503,7 +505,7 @@ int main() {
         { std::ofstream out(installDir10 / "libtuxblox" / "lib" / "libQt6Core.so.6"); out << "old qt library"; }
         { std::ofstream out(installDir10 / "TuxBloxLauncher"); out << "old launcher binary"; }
 
-        ReleaseFile badComponent = withLibraries;
+        ReleaseFile badComponent = release;
         badComponent.components["studio-mcp"].x86_64->sha256 =
             "0000000000000000000000000000000000000000000000000000000000000";
         auto outcome = runInstall(badComponent, releaseBaseUrl, [](const std::string&, double) {},
@@ -516,18 +518,17 @@ int main() {
         assert(content == "old launcher binary");
     }
 
-    // Order: everything else, then the libraries, then the launcher, so the window in which the two do not match is one small download wide
+    // Order: everything else, then the launcher, which the libraries are unpacked just ahead of
     {
         fs::path installDir12 = work / "install_order";
         std::vector<std::string> labels;
-        auto outcome = runInstall(withLibraries, releaseBaseUrl, [&](const std::string& label, double) {
+        auto outcome = runInstall(release, releaseBaseUrl, [&](const std::string& label, double) {
             if (label.rfind("Upgrading ", 0) == 0 && (labels.empty() || labels.back() != label)) labels.push_back(label);
         }, nullptr, /*isUpgrade=*/true, installDir12.string(), robloxPlayerUrl, robloxStudioUrl);
 
         assert(outcome.ok);
         assert(labels.size() >= 3);
         assert(labels.back() == "Upgrading Launcher");
-        assert(labels[labels.size() - 2] == "Upgrading Libraries");
     }
 
     // A TuxBloxBootstrapper left behind by an install made before the launcher
@@ -584,13 +585,8 @@ int main() {
         todo = componentsToInstall(release, dir.string());
         assert(std::find(todo.begin(), todo.end(), "studio-mcp") != todo.end());
 
-        // The libraries have no program to carry a release, so they carry version.so instead: it
-        // is loaded and asked, never run, and the release it was built with is this one.
-        fs::create_directories(dir / "libtuxblox");
-        fs::copy_file(TUXBLOX_TEST_STACK_LIBRARY, dir / "libtuxblox" / "version.so",
-                      fs::copy_options::overwrite_existing);
-        todo = componentsToInstall(release, dir.string());
-        assert(std::find(todo.begin(), todo.end(), "libtuxblox") == todo.end());
+        // The interface libraries are not a component, so nothing about them reaches this list.
+        assert(!componentLayout("libtuxblox").has_value());
 
         // Reported in the layout's order, so the list reads the same way every time.
         writeVersionStub(dir / "studio-mcp", release.release);
@@ -648,10 +644,9 @@ int main() {
             }, nullptr, /*isUpgrade=*/true, dir.string(), robloxPlayerUrl, robloxStudioUrl);
         assert(second.ok);
 
-        // Everything but the launcher first, then the libraries, then the launcher.
+        // Everything but the launcher first, then the launcher.
         assert((downloaded == std::vector<std::string>{"Upgrading Installer", "Upgrading Studio MCP",
-                                                        "Upgrading Runtime", "Upgrading Libraries",
-                                                        "Upgrading Launcher"}));
+                                                        "Upgrading Runtime", "Upgrading Launcher"}));
         // The 334MB component among them: this is what a release costs now.
         assert(fs::exists(layer));
         assert(fs::exists(mcp));

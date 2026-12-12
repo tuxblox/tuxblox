@@ -28,11 +28,6 @@ enum class TourPage { Welcome, Optional, Finish };
 // An absent welcome_seen reads as false, so every install that predates the field sees the tour once.
 bool shouldShowWelcome(const Settings& settings);
 
-// Whether the tour may move on from `page`. Only the welcome page ever holds it, and only in a
-// Flatpak: with no compatibility layer nothing can launch, so finishing the tour would hand over a
-// launcher that looks ready and is not. Every other page is always free to advance.
-bool tourMayAdvance(TourPage page, bool runtimeMissing);
-
 int tourPageCount();
 // Clamped to the ends, so a carousel index can never name a page that is not there.
 TourPage tourPageAt(int index);

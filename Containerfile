@@ -121,3 +121,41 @@ RUN set -eu; \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         patchelf sassc librsvg2-bin \
     && rm -rf /var/lib/apt/lists/*
+
+# Sniper carries autoconf 2.69 and libffi's configure.ac requires 2.71, so a submodule build cannot bootstrap without this.
+ARG AUTOCONF_VERSION=2.72
+ARG AUTOCONF_SHA256=ba885c1319578d6c94d46e9b0dceb4014caafe2490e437a0dbca3f270a223f5a
+RUN set -eu; \
+    curl -fsSL -o /tmp/autoconf.tar.xz \
+        "https://ftp.gnu.org/gnu/autoconf/autoconf-${AUTOCONF_VERSION}.tar.xz"; \
+    printf '%s  /tmp/autoconf.tar.xz\n' "$AUTOCONF_SHA256" | sha256sum -c -; \
+    mkdir -p /tmp/autoconf; \
+    tar -xf /tmp/autoconf.tar.xz -C /tmp/autoconf --strip-components=1; \
+    cd /tmp/autoconf && ./configure --prefix=/usr/local >/dev/null && make -j"$(nproc)" >/dev/null && make install >/dev/null; \
+    cd /; rm -rf /tmp/autoconf /tmp/autoconf.tar.xz; \
+    autoconf --version | head -1
+
+# The base image's cargo predates Rosemary's 2024 edition.
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH
+ARG RUST_CHANNEL=1.100.0
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libcurl4-openssl-dev zlib1g-dev libxkbcommon-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+        | sh -s -- -y --no-modify-path --profile minimal --default-toolchain $RUST_CHANNEL \
+    && rustc --version && cargo --version
+
+# Sniper's libtool ships no ltdl.m4, so libffi cannot bootstrap.
+ARG LIBTOOL_VERSION=2.4.6
+ARG LIBTOOL_SHA256=7c87a8c2c8c0fc9cd5019e402bed4292462d00a718a7cd5f11218153bf28b26f
+RUN set -eu; \
+    libtool --version | head -1 | grep -q "${LIBTOOL_VERSION}"; \
+    curl -fsSL -o /tmp/libtool.tar.xz \
+        "https://ftp.gnu.org/gnu/libtool/libtool-${LIBTOOL_VERSION}.tar.xz"; \
+    printf '%s  /tmp/libtool.tar.xz\n' "$LIBTOOL_SHA256" | sha256sum -c -; \
+    tar -xf /tmp/libtool.tar.xz -C /usr/share/aclocal --strip-components=2 \
+        "libtool-${LIBTOOL_VERSION}/m4/ltdl.m4"; \
+    rm -f /tmp/libtool.tar.xz; \
+    grep -q LT_SYS_SYMBOL_USCORE /usr/share/aclocal/ltdl.m4

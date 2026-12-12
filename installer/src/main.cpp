@@ -23,6 +23,7 @@
 #include "console_ui.h"
 #include "ui_cache.h"
 #include "ui_extract.h"
+#include "ui_payload.h"
 #include "uninstall.h"
 #include "release_stamp.h"
 #include "version.h"
@@ -38,14 +39,12 @@
 #include <unistd.h>
 
 namespace {
-// Without --headless the interface is a window, and a window has no terminal to read failures from, so a missing graphical session is named up front.
 bool hasGraphicalSession() {
     const char* display = getenv("DISPLAY");
     const char* wayland = getenv("WAYLAND_DISPLAY");
     if ((display && *display) || (wayland && *wayland)) {
         return true;
     }
-    // A Wayland client falls back to this socket name when the variable is unset.
     const char* runtimeDir = getenv("XDG_RUNTIME_DIR");
     std::error_code ec;
     return runtimeDir && *runtimeDir && std::filesystem::exists(std::filesystem::path(runtimeDir) / "wayland-0", ec);
@@ -72,14 +71,12 @@ bool commandExists(const char* name) {
     return false;
 }
 
-// Best effort: a double-clicked installer has no terminal, so the notice goes to whichever small dialog tool the desktop happens to have. Never required, never waited on for long.
 void showGraphicalNotice(const std::string& details) {
     const char* const tools[] = {"zenity", "kdialog", "xmessage"};
     for (const char* tool : tools) {
         if (!commandExists(tool)) {
             continue;
         }
-        // Decided before the fork, because this process has threads and the child must do nothing but exec.
         const int kind = tool == tools[0] ? 0 : tool == tools[1] ? 1 : 2;
         const char* text = details.c_str();
         const char* title = tuxblox::i18n::tr("TuxBlox Installer");
@@ -122,7 +119,6 @@ void printUninstallResult(bool ok, const char* failureText) {
     }
 }
 
-// Runs the interface binary with `flag` and reports whether a window was shown. Waits for it, because this process has to outlive the window.
 bool runInterfaceDialog(const std::string& uiBinaryPath, const char* flag) {
     const pid_t child = fork();
     if (child == 0) {
@@ -137,7 +133,6 @@ bool runInterfaceDialog(const std::string& uiBinaryPath, const char* flag) {
     return !(WIFEXITED(status) && WEXITSTATUS(status) == 127);
 }
 
-// Shows the finished-uninstall dialog, falling back to the terminal when there is no interface to show it with.
 void showUninstallResult(bool ok, const char* failureText, const std::string& uiBinaryPath) {
     const char* flag = ok ? "--uninstall-result-ok" : "--uninstall-result-failed";
     if (uiBinaryPath.empty() || !runInterfaceDialog(uiBinaryPath, flag)) {
@@ -149,6 +144,9 @@ void showUninstallResult(bool ok, const char* failureText, const std::string& ui
 
 int main(int argc, char** argv) {
     using namespace tuxblox;
+
+    // the bytes the linker put in this binary
+    setUiStackPayload(embeddedUiStackPayload());
 
     initializeLanguage(argc, argv);
 
@@ -196,13 +194,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    // --uninstall -- passed by the launcher's Settings tab. Never shows the
-    // install UI, just does the removal and reports the result.
     if (options.uninstall) {
-        // Unpacked before the removal, because the installer this reads the interface from lives inside the folder about to be deleted.
         std::string uiBinaryPath;
         if (!options.headless && hasGraphicalSession()) {
-            const UiStackResult stack = ensureUiStack(selfExePath(), kTuxBloxVersion);
+            const UiStackResult stack = ensureUiStack(kTuxBloxVersion);
             if (stack.ok) {
                 uiBinaryPath = stack.uiBinaryPath;
             }
@@ -218,29 +213,21 @@ int main(int argc, char** argv) {
             showUninstallResult(ok, failureText, uiBinaryPath);
         }
 
-        // Last, and from this process rather than one living inside it: the interface was unpacked here, and the folder goes with the install.
         try {
             std::error_code cacheEc;
             std::filesystem::remove_all(uiCacheRoot(), cacheEc);
+            const std::string home = homeCacheRoot();
+            if (!home.empty()) std::filesystem::remove_all(home, cacheEc);
         } catch (const std::exception&) {
-            // Nowhere to unpack to means nothing was ever unpacked, so there is nothing to remove.
         }
         return ok ? 0 : 1;
     }
 
     setUserAgent(UserAgentProduct::Installer, reportedVersion(kTuxBloxVersion), options.channel);
 
-    // An update run reads the flags for the channel it was told to use. A fresh install
-    // has no recorded release -- resolving one is what it is about to do -- so it asks
-    // nobody and every flag answers from the values compiled into this installer.
     initInstallerFlags(options.dir.empty() ? installDir() : options.dir, options.channel);
     App app(options.channel, releaseSourceFor(options), options.dir);
 
-    // Started only where the install actually runs. A graphical run hands over to the interface
-    // and never installs anything itself, and starting the pipeline here would race it: the
-    // pipeline reads the handoff file the launcher wrote and deletes it as scratch within
-    // microseconds, while this thread is still unpacking the interface. The interface then starts
-    // with --release-file naming a file that is already gone, and an update dies on "cannot read".
     if (options.headless) {
         app.start();
         if (!runConsoleInstall(app)) {
@@ -253,7 +240,7 @@ int main(int argc, char** argv) {
             app.cancel();
             return 1;
         }
-        const UiStackResult stack = ensureUiStack(selfExePath(), kTuxBloxVersion);
+        const UiStackResult stack = ensureUiStack(kTuxBloxVersion);
         if (!stack.ok) {
             app.cancel();
             reportError(stack.errorMessage);
@@ -262,9 +249,7 @@ int main(int argc, char** argv) {
             }
             return 1;
         }
-        // The interface runs the install itself, so this process's own pipeline stops here.
         app.cancel();
-        // The interface lives in the cache folder, which never holds an install, so the root this process resolved is handed over rather than left for it to guess.
         const std::string resolvedDir = options.dir.empty() ? installDir() : std::string();
         std::vector<char*> args;
         args.push_back(const_cast<char*>(stack.uiBinaryPath.c_str()));
@@ -276,6 +261,8 @@ int main(int argc, char** argv) {
             args.push_back(const_cast<char*>(resolvedDir.c_str()));
         }
         args.push_back(nullptr);
+        // the interface installs the libraries it runs from
+        if (!stack.stackArchivePath.empty()) setenv(kPayloadSourceEnv, stack.stackArchivePath.c_str(), 1);
         execv(stack.uiBinaryPath.c_str(), args.data());
         const int execError = errno;
         reportError(i18n::tr("TuxBlox unpacked its interface but could not start it. This usually means the folder it was unpacked into does not allow programs to run. Try running this installer with --headless."));
@@ -285,21 +272,15 @@ int main(int argc, char** argv) {
 
     const std::string launcher = app.launcherPath();
 
-    // --nolaunch -- the install is complete either way; the only difference
-    // is that we stop here instead of handing off to the launcher.
     if (options.noLaunch) {
-        // printf("Launcher not started (--nolaunch). Run it manually: %s\n", launcher.c_str());
         return 0;
     }
 
-    // Carried across: a root install that did not pass this on would hand off to a launcher that refuses to start, right after saying the install worked.
     if (options.allowRoot) {
         execl(launcher.c_str(), launcher.c_str(), "--allow-root", (char*)nullptr);
     } else {
         execl(launcher.c_str(), launcher.c_str(), (char*)nullptr);
     }
-    // Only reached if execl() failed -- the install itself already succeeded,
-    // so say so rather than letting the window just vanish.
     reportError(i18n::trf("TuxBlox was installed successfully, but failed to launch {0}. "
                           "You can try running it manually.", {launcher}));
     return 1;

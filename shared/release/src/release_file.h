@@ -208,8 +208,7 @@ std::optional<StackVersions> readStackVersions(const std::string& installDir);
 std::optional<std::string> readComponentIdentity(const std::string& installDir,
                                                   const std::string& name);
 
-// The component's OWN version, which is what moved when it moved: 3.7.2 for a launcher, whatever
-// shared/ui/versions.env declares for the interface stack. Every program answers this one with
+// The component's OWN version, which is what moved when it moved: 3.7.2 for a launcher. Every program answers this one with
 // --component-version, and the stack's version.so exports it. std::nullopt on the same terms as
 // readComponentIdentity(): absent, or present and unable to answer.
 std::optional<std::string> readComponentVersion(const std::string& installDir,

@@ -31,7 +31,7 @@
 #include <vector>
 #include <unistd.h>
 
-// Third Parties
+// third Parties
 #include <adwaita.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include "json.hpp"
@@ -40,9 +40,7 @@ namespace tuxblox {
 
 namespace {
 
-// Grey is libadwaita's own colours, which is what TuxBlox looked like before the website palette existed
 bool isKnownTheme(const std::string &theme) {
-    // Christmas stops being a known name once its season is over, which is what makes every caller fall back to the system theme on its own
     if (theme == "christmas") return christmasThemeAvailable();
     return theme == "system" || theme == "dark" || theme == "grey" || theme == "light";
 }
@@ -74,7 +72,6 @@ void onColourSchemeChanged(AdwStyleManager *, GParamSpec *, gpointer) {
     loadPalette();
 }
 
-// The same rule every TuxBlox program follows to find its install, so they all read one settings file
 std::string installRootDir() {
     const char *pRoot = std::getenv("TUXBLOX_ROOT");
     if (pRoot != nullptr && pRoot[0] == '/') return pRoot;
@@ -93,7 +90,6 @@ std::string installRootDir() {
     return "";
 }
 
-// Every folder of icons below `dir` that the interface carries inside itself, registered under its own name.
 void addIconResourceDirs(GtkIconTheme *pTheme, const std::string &dir) {
     char **ppChildren = g_resources_enumerate_children(dir.c_str(), G_RESOURCE_LOOKUP_FLAGS_NONE, nullptr);
     if (ppChildren == nullptr) return;
@@ -109,29 +105,23 @@ void addIconResourceDirs(GtkIconTheme *pTheme, const std::string &dir) {
     g_strfreev(ppChildren);
 }
 
-// The icons TuxBlox ships, so every window draws the same on a desktop that has its own icons and on one that has none at all.
 void useBundledIcons() {
     GtkIconTheme *pTheme = gtk_icon_theme_get_for_display(gdk_display_get_default());
     const std::string icons = bundledIconDir();
 
     if (!icons.empty()) {
         gtk_icon_theme_add_search_path(pTheme, icons.c_str());
-        // Offered in the same breath as the icons above, before either folder is read, because changing where the interface looks once it has already looked costs a rescan of every theme on the machine
         gtk_icon_theme_add_search_path(pTheme, hostWindowControlsDir().c_str());
-        // Asked for before the name is set below, since it reads the name the desktop chose and setting ours would overwrite the answer
         std::string name = buildHostWindowControls("TuxBlox");
         if (name.empty()) name = "TuxBlox";
-        // Through the settings rather than gtk_icon_theme_set_theme_name(), which refuses the theme a display hands out
         g_object_set(gtk_settings_get_default(), "gtk-icon-theme-name", name.c_str(), nullptr);
         return;
     }
 
-    // An install from before TuxBlox shipped icons has to fall back on the ones inside the interface itself, and those are only reachable through whatever icon index the host provides: where that index leaves a folder out, even the square drawn in place of a missing icon cannot be found, and the search for it repeats until the program runs out of stack and dies.
     addIconResourceDirs(pTheme, "/org/gtk/libgtk/icons/");
     addIconResourceDirs(pTheme, "/org/gnome/Adwaita/icons/");
 }
 
-// How many screen dots the sharpest monitor attached puts into one interface size. An icon becomes pixels before it is known which screen will show it, so the sharpest one is what it has to be ready for; two is the floor every icon was built for before, and four the ceiling, past which the extra pixels cost more than anybody can see.
 int displayPixelScale() {
     GdkDisplay *pDisplay = gdk_display_get_default();
     GListModel *pMonitors = pDisplay ? gdk_display_get_monitors(pDisplay) : nullptr;
@@ -145,7 +135,6 @@ int displayPixelScale() {
         sharpest = std::max(sharpest, gdk_monitor_get_scale(pMonitor));
         g_object_unref(pMonitor);
     }
-    // Rounded up, since a desktop set to 150% still draws the icon into one and a half times the dots
     return static_cast<int>(std::min(std::ceil(sharpest), 4.0));
 }
 
@@ -154,7 +143,8 @@ int displayPixelScale() {
 void applyLook() {
     adw_style_manager_set_color_scheme(adw_style_manager_get_default(), ADW_COLOR_SCHEME_PREFER_DARK);
     useBundledIcons();
-    g_object_set(gtk_settings_get_default(), "gtk-font-name", "Adwaita Sans 11", nullptr);
+    g_object_set(gtk_settings_get_default(), "gtk-font-name", "Inter 10",
+                 "gtk-font-rendering", GTK_FONT_RENDERING_AUTOMATIC, nullptr);
 }
 
 void applyTheme(const std::string &theme) {
@@ -164,7 +154,6 @@ void applyTheme(const std::string &theme) {
 
     if (pPalette == nullptr) {
         pPalette = gtk_css_provider_new();
-        // The desktop can be switched between light and dark while the window is open
         g_signal_connect(pManager, "notify::dark", G_CALLBACK(onColourSchemeChanged), nullptr);
         gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(pPalette),
                                                    GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -183,13 +172,11 @@ std::string settingsTheme() {
         const std::string theme = settings.value("theme", std::string("system"));
         return isKnownTheme(theme) ? theme : "system";
     } catch (...) {
-        // A missing, unreadable or malformed settings file is not a reason to refuse to draw a window
         return "system";
     }
 }
 
 GdkTexture *iconTexture(const unsigned char *pPng, size_t length, int pixelSize) {
-    // A drawing is made into dots at the size it will actually be shown at, so it is sharp on any screen rather than a picture being stretched to fit.
     if (looksLikeSvg(pPng, length)) {
         const int target = iconTargetPixels(pixelSize, displayPixelScale());
         std::vector<unsigned char> mask;
@@ -203,19 +190,16 @@ GdkTexture *iconTexture(const unsigned char *pPng, size_t length, int pixelSize)
     }
 
     GBytes *pBytes = g_bytes_new_static(pPng, length);
-    // Decoded by the interface's own loader. The image library hands some formats to a helper process it sandboxes, and inside the compatibility layer that helper is killed before it can answer, which left the dialog with a hole where the logo belongs.
     GdkTexture *pFullSize = gdk_texture_new_from_bytes(pBytes, nullptr);
     g_bytes_unref(pBytes);
     if (pFullSize == nullptr) return nullptr;
 
-    // As many dots as the sharpest screen attached will actually draw it with, so it is already sharp there and reduces cleanly everywhere else
     const int target = pixelSize * displayPixelScale();
     if (pixelSize <= 0 || gdk_texture_get_width(pFullSize) <= target ||
         gdk_texture_get_height(pFullSize) <= target) {
         return pFullSize;
     }
 
-    // Only the resizing goes through the image library, and it is handed pixels rather than a file, so nothing is decoded a second time
     const int width = gdk_texture_get_width(pFullSize);
     const int height = gdk_texture_get_height(pFullSize);
     GdkTextureDownloader *pDownloader = gdk_texture_downloader_new(pFullSize);

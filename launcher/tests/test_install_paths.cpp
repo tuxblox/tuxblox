@@ -15,6 +15,8 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "install_paths.h"
+#include "launch_paths.h"
+#include "ui_stack.h"
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
@@ -25,7 +27,27 @@
 
 namespace fs = std::filesystem;
 
-int main() {
+int main(int argc, char** argv) {
+    // The packaged form is read once per process, so this half is a second invocation.
+    if (argc > 1 && std::string(argv[1]) == "packaged") {
+        setenv("TUXBLOX_PACKAGED_FORM", "appimage", 1);
+        const std::string self = tuxblox::selfExePath();
+        const std::string beside = self.substr(0, self.rfind('/'));
+        const std::string root = "/tmp/tuxblox_test_install_paths_packaged";
+        std::filesystem::remove_all(root);
+        // The components a packaged form reports versions for sit beside its launcher, because its
+        // writable root holds only state.
+        assert(tuxblox::componentsDir(root) == beside);
+        // The layer is the exception: it is exported into the root and runs from there, so that the
+        // prefix never fills with absolute paths into a mount that does not outlive the session.
+        std::filesystem::create_directories(root + "/compat");
+        assert(tuxblox::compatBinaryPath(root) == root + "/compat/main");
+        std::filesystem::remove_all(beside + "/compat");
+        std::filesystem::remove_all(root);
+        printf("  a packaged form reports components beside its binary and runs the layer from its root\n");
+        return 0;
+    }
+
     using namespace tuxblox;
 
     // The binary's own directory is the install root: this is what lets a
@@ -134,6 +156,13 @@ int main() {
         const std::string root = tuxblox::interfaceStackRoot();
         const std::string self = tuxblox::selfExePath();
         assert(root == self.substr(0, self.rfind('/')) + "/libtuxblox");
+        assert(uiModulePath(self) == root + "/lib/x86_64-linux-gnu/libtuxbloxui.so");
+    }
+
+    {
+        const std::string root = "/tmp/tuxblox_test_install_paths_native";
+        assert(tuxblox::componentsDir(root) == root);
+        printf("  a native install reports components under its own root\n");
     }
 
     printf("install_paths: all tests passed\n");

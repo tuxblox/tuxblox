@@ -1,9 +1,4 @@
 build/
-releases/
-
-launcher/build/
-launcher/build-test/
-launcher/build-*/
 
 .env
 
@@ -11,22 +6,15 @@ push.sh
 deploy.sh
 
 __pycache__/
-
-installer/build/
-studio-mcp/build/
+.cache/
 
 *.log
 *.pyc
 *.dll
 *.exe
 *.so
-*.archived
 
-compat/sources/
-compat/dist
-compat/dist-*
-compat/obj-*
-compat/syn-*
+.DS_Store
 
 .vscode/
 .claude/
@@ -36,13 +24,11 @@ SKILL.md
 CLAUDE.local.md
 AGENTS.local.md
 
-/*.tar.gz
-/*.tar.zst
-
 compat/webkitgtk/bundle/out/
 logs/
-shared/ui/dist/
-shared/ui/sources/
 compat/webkitgtk/bundle/sources/
 compat/webkitgtk/prebuilt/
 compat/webkitgtk/wpe/sources/
+
+CHANGELOG.md
+changelogs.md

@@ -15,7 +15,12 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "flag_startup.h"
+#include "FlagManager.h"
+#include "fastflag_file.h"
+#include "mac_client.h"
 #include "process_launcher.h"
+#include "settings.h"
+#include "wine_shortcut_export.h"
 #include "i18n.h"
 #include "root_guard.h"
 #include "launch_paths.h"
@@ -23,6 +28,7 @@
 #include "downloader.h"
 #include "install_paths.h"
 #include "prefix_session.h"
+#include "roblox_deploy.h"
 #include "versions_manifest.h"
 #include <atomic>
 #include <chrono>
@@ -54,7 +60,6 @@ const char* exitCodeTitle(int exitCode) {
         case 137: return i18n::tr("Killed");
         case 139: return i18n::tr("Segmentation Fault");
         case 143: return i18n::tr("Terminated");
-        // Windows statuses, which is what a crashing Roblox exits with and so what the popup actually shows: the codes above are the host's, and findRealExitCodeInLog never returns one of them.
         case static_cast<int>(0x80000003): return i18n::tr("Breakpoint");
         case static_cast<int>(0x80000101): return i18n::tr("Assertion failed");
         case static_cast<int>(0xC0000005): return i18n::tr("Access Violation");
@@ -74,7 +79,6 @@ const char* exitCodeTitle(int exitCode) {
 void appendSessionLine(const std::string& logPath, const std::string& message) {
     if (logPath.empty()) return;
 
-    // Counted from when this watcher started, which is the session it is writing about.
     static const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     const double elapsed =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
@@ -96,6 +100,7 @@ void appendSessionLine(const std::string& logPath, const std::string& message) {
     out << std::string(head, static_cast<size_t>(length)) << message << "\n";
 }
 
+
 std::optional<int> findRealExitCodeInLog(const std::string& logPath) {
     if (logPath.empty()) return std::nullopt;
 
@@ -107,10 +112,6 @@ std::optional<int> findRealExitCodeInLog(const std::string& logPath) {
     const size_t realLen = std::strlen(kRealMarker);
     const size_t wrapperLen = std::strlen(kWrapperMarker);
 
-    // Read both markers, take the last of each: Roblox's own Windows exit code
-    // if it got far enough to report one, and otherwise the code Proton's
-    // waitpid() saw. Proton emits the second on every non-zero exit, so this
-    // only comes back empty when Proton is what failed.
     std::optional<int> real, wrapper;
     std::string line;
     while (std::getline(in, line)) {
@@ -128,7 +129,7 @@ std::optional<int> findRealExitCodeInLog(const std::string& logPath) {
         try {
             *slot = std::stoi(line.substr(markerLen));
         } catch (const std::exception&) {
-            // Malformed line -- ignore and keep whatever was found earlier.
+            // malformed line -- ignore and keep whatever was found earlier.
         }
     }
     return real ? real : wrapper;
@@ -146,8 +147,6 @@ bool TrackedProcess::start(const std::vector<std::string>& argv, const std::vect
     if (pid < 0) return false;
 
     if (pid == 0) {
-        // Own process group so stop() can SIGTERM exactly this subtree
-        // without touching a sibling target or the launcher itself.
         setpgid(0, 0);
 
         if (!logFilePath.empty()) {
@@ -159,9 +158,6 @@ bool TrackedProcess::start(const std::vector<std::string>& argv, const std::vect
             }
         }
 
-        // Applied here, in the single-threaded child, rather than in the
-        // (multi-threaded) parent -- see the comment on the header
-        // declaration and Finding 6, 2026-07-28 final review.
         for (const auto& kv : env) {
             auto pos = kv.find('=');
             if (pos != std::string::npos) {
@@ -202,8 +198,6 @@ void TrackedProcess::poll() {
         running_ = false;
         pid_ = -1;
     } else if (r < 0) {
-        // waitpid() itself failed (e.g. ECHILD) -- no meaningful exit code
-        // to report, just stop tracking it.
         running_ = false;
         pid_ = -1;
     }
@@ -230,9 +224,6 @@ void TrackedProcess::stop() {
         pidToKill = pid_;
     }
     kill(-pidToKill, SIGTERM);
-    // Wine/Windows apps under Proton often ignore SIGTERM -- give the
-    // process group ~2s to exit gracefully, then force-kill anything
-    // still alive in it.
     for (int i = 0; i < 20; ++i) {
         poll();
         if (!isRunning()) return;
@@ -264,7 +255,7 @@ std::string resolveOrBootstrapExePath(LaunchTarget target, const std::string& in
 
     const bool isPlayer = target == LaunchTarget::Player;
     const std::string cacheDir = installDir + (isPlayer ? "/RobloxPlayer" : "/RobloxStudio");
-    const std::string installerName = isPlayer ? "RobloxPlayerInstaller.exe" : "RobloxStudioInstaller.exe";
+    const std::string installerName = robloxInstallerName(target);
     const std::string installerPath = cacheDir + "/" + installerName;
     const std::string url = std::string("https://setup.rbxcdn.com/") + installerName;
 
@@ -292,9 +283,6 @@ bool ProcessLauncher::pollIsRunning(LaunchTarget target) {
 
 namespace {
 
-// UTC, not local time: a log filename means the same thing to whoever reads
-// it, wherever they are, which matters as soon as one is attached to a bug
-// report. Roblox names its own session logs the same way.
 std::string logTimestamp() {
     std::time_t t = std::time(nullptr);
     std::tm tmBuf{};
@@ -317,7 +305,7 @@ bool launchRegistryEditor(const std::string& installDir) {
     std::error_code ec;
     if (!fs::exists(exePath, ec) || ec) return false;
 
-    std::vector<std::string> argv = {compatBinaryPath(installDir), "run", "--immediate"};
+    std::vector<std::string> argv = {compatBinaryPath(installDir), "run"};
     if (allowRoot()) argv.push_back("--allow-root");
     argv.push_back(exePath);
 
@@ -325,17 +313,14 @@ bool launchRegistryEditor(const std::string& installDir) {
     cargv.reserve(argv.size() + 1);
     for (const std::string& argument : argv) cargv.push_back(const_cast<char*>(argument.c_str()));
     cargv.push_back(nullptr);
-    // Either app gives the same two variables; only Studio's adds a setting for its web panels.
-    const std::vector<std::string> env = launchEnvVars(installDir, LaunchTarget::Player);
+    const std::vector<std::string> env = launchEnvVars(installDir, LaunchTarget::Player, loadSettings(installDir).vsync,
+                                                   loadSettings(installDir).parallelShaderCompile);
 
-    // Two forks and a session of its own, so closing the window leaves it running and no child is
-    // left for this process to collect.
     const pid_t outer = fork();
     if (outer < 0) return false;
     if (outer == 0) {
         if (fork() == 0) {
             setsid();
-            // In the child, single-threaded: setenv() is not safe beside the launcher's own threads.
             for (const std::string& pair : env) {
                 const size_t equals = pair.find('=');
                 if (equals != std::string::npos) {
@@ -353,6 +338,69 @@ bool launchRegistryEditor(const std::string& installDir) {
     return true;
 }
 
+static std::string menuBar(const std::string& asked) {
+    if (asked == "intitle") return "titlebar";
+    if (asked == "belowtitle") return "strip";
+    if (asked == "hidden") return "none";
+    return std::string();
+}
+
+std::string reportedRefreshRate(int64_t asked, bool vsync) {
+    if (asked > 0) return std::to_string(asked);
+    if (vsync) return std::string();
+    return "1000000";
+}
+
+std::string metalPresentationMode(const std::string& asked, bool vsync) {
+    if (asked == "immediate") return "immediate";
+    if (asked == "mailbox") return "mailbox";
+    if (asked == "vsync") return "fifo";
+    if (asked == "avsync") return "fifo_relaxed";
+    return vsync ? "fifo" : "mailbox";
+}
+
+static void macClientEnv(LaunchTarget target, const std::string& installDir,
+                         std::vector<std::string>& env) {
+    const Settings settings = loadSettings(installDir);
+    env.push_back("ROSEMARY_PROC_TRANSLATED=0");
+    env.push_back("TUXBLOX_WEBVIEW_GPU=0");
+    // the desktop draws the window, never the client.
+    env.push_back("ROSEMARY_DECORATIONS=server");
+    env.push_back(std::string("ROSEMARY_REJECT_CUSTOM_TITLEBAR=") +
+                  (flagBool("tbxFlagRosemaryRejectCustomTopbars") ? "1" : "0"));
+    env.push_back(std::string("ROSEMARY_PLAIN_CTRL_CLICK=") +
+                  (flagBool("tbxFlagPlainCtrlClick") ? "1" : "0"));
+    if (const std::string hz = reportedRefreshRate(flagInt("tbxIntReportedRefreshRate"), settings.vsync);
+        !hz.empty()) {
+        env.push_back("ROSEMARY_SCREEN_REFRESH_RATE=" + hz);
+    }
+    env.push_back("ROSEMARY_METAL_PRESENTATION_MODE=" +
+                  metalPresentationMode(flagString("tbxStringMetalPresentationMode"), settings.vsync));
+    if (!settings.vsync) {
+        const int64_t rate = flagInt("tbxIntUncappedDisplayLinkRate");
+        env.push_back("ROSEMARY_DISPLAY_LINK_RATE=" + std::to_string(rate > 0 ? rate : 10000));
+    }
+
+    std::string channels = "logfile";
+    if (settings.debugLogging) channels += ",prefix,webkit,metal,import,library";
+    const std::string debugChannels = flagString("tbxStringRosemaryDebug");
+    if (!debugChannels.empty()) channels += "," + debugChannels;
+    env.push_back("ROSEMARY_DEBUG=" + channels);
+
+    if (flagBool("tbxFlagPreferXWayland") && std::getenv("WAYLAND_DISPLAY") != nullptr) {
+        env.push_back("SDL_VIDEODRIVER=x11");
+    }
+    std::string askedMenu = flagString("tbxStringMenuBar");
+    if (askedMenu.empty() && target == LaunchTarget::Player) askedMenu = "hidden";
+    const std::string menu = menuBar(askedMenu);
+    if (!menu.empty()) {
+        env.push_back("ROSEMARY_MENU=" + menu);
+    }
+    env.push_back(std::string("SDL_APP_ID=net.tuxblox.TuxBlox.") +
+                  (target == LaunchTarget::Studio ? "Studio" : "Player"));
+    env.push_back("TUXBLOX_MAC_CLIENT=1");
+}
+
 LaunchOutcome ProcessLauncher::launch(LaunchTarget target, const std::string& uri,
                                        const std::vector<std::string>& extraEnv) {
     TrackedProcess& p = processFor(target);
@@ -360,15 +408,46 @@ LaunchOutcome ProcessLauncher::launch(LaunchTarget target, const std::string& ur
         return {false, i18n::tr("already running"), "", false};
     }
 
-    std::string exePath = resolveActiveVersionExePath(target, installDir_);
+    if (target == LaunchTarget::Player) stopPrefixSessions(installDir_, LaunchTarget::Player);
+
+    const bool macClient = macclient::servesTarget(target);
+    std::string exePath;
     bool wasBootstrapInstall = false;
-    if (exePath.empty()) {
+    if (macClient) {
+        const Settings settings = loadSettings(installDir_);
+        macclient::Build keep;
+        const bool keepInstalled = !settings.autoUpdateRoblox &&
+                                   macclient::installedBuild(installDir_, keep, target) &&
+                                   macclient::integrityIntact(installDir_, target);
+        macclient::EnsureResult prepared;
+        if (keepInstalled) {
+            prepared.ok = true;
+            prepared.build = keep;
+        } else {
+            prepared = macclient::ensureCurrent(installDir_, "", {}, target);
+        }
+        if (!prepared.ok) {
+            return {false,
+                    std::string(i18n::tr("could not prepare the Roblox client")) + ": " +
+                        prepared.error,
+                    "", false};
+        }
+        exePath = prepared.build.exe;
+
+        exportPrefixShortcuts(installDir_, selfExePath());
+
+        const std::string flagError = macclient::writeAppSettings(
+            prepared.build, renderClientAppSettings(settings.fastFlags.player));
+        if (!flagError.empty()) {
+            return {false,
+                    std::string(i18n::tr("could not write the Roblox settings")) + ": " + flagError,
+                    "", false};
+        }
+    } else {
+        exePath = resolveActiveVersionExePath(target, installDir_);
+    }
+    if (!macClient && exePath.empty()) {
         exePath = resolveOrBootstrapExePath(target, installDir_);
-        // resolveOrBootstrapExePath falls back to the official installer
-        // whenever resolveExePath's lnk lookup finds nothing -- detect that
-        // case the same way it does internally (no exe found via lnk), so
-        // watch_launch.cpp (Task 7) knows to register whatever version this
-        // run produces.
         const std::string driveC = installDir_ + "/runtime/pfx/drive_c";
         wasBootstrapInstall = !exePath.empty() && resolveExePath(target, driveC).empty();
     }
@@ -376,46 +455,23 @@ LaunchOutcome ProcessLauncher::launch(LaunchTarget target, const std::string& ur
         return {false, i18n::tr("could not resolve or download the Roblox executable"), "", false};
     }
 
-    // Applied in the child (via TrackedProcess::start's env overlay) rather
-    // than here in the parent -- see Finding 6, 2026-07-28 final review:
-    // setenv()/getenv() are not thread-safe in glibc, and this (parent)
-    // process has other threads that may call getenv() concurrently.
-    std::vector<std::string> env = launchEnvVars(installDir_, target);
+    const Settings launchSettings = loadSettings(installDir_);
+    std::vector<std::string> env =
+        launchEnvVars(installDir_, target, launchSettings.vsync, launchSettings.parallelShaderCompile);
     for (const std::string& kv : flagEnvVars(installDir_)) env.push_back(kv);
     env.insert(env.end(), extraEnv.begin(), extraEnv.end());
+    if (macClient) macClientEnv(target, installDir_, env);
 
-    // Multi-instance. A launch into a prefix that already has a live Roblox
-    // process must NOT use Proton's "run" verb:
-    //
-    //  - "run" goes through init_session(update_prefix_files=True), which calls
-    //    Prefix::setup() in compat/tuxblox/src/prefix/prefix.cpp. That rewrites prefix state --
-    //    upgrade_pfx(), migrate_user_paths(), and sync_host_theme()'s direct
-    //    user.reg text writes -- underneath a live wineserver, which owns the
-    //    registry and flushes over such writes.
-    //  - "run" ends in Session::waitForPrefixDrain() in compat/tuxblox/src/launch/session.cpp, whose deadline
-    //    is held off for as long as ANY Roblox process holds the prefix
-    //    (Session::run in compat/tuxblox/src/launch/session.cpp) -- including one
-    //    belonging to a different instance.
-    //    This launch's exit would not be reported until every instance exited,
-    //    delaying its crash popup and Roblox-log capture indefinitely.
-    //
-    // "run --immediate" skips both: it is excluded from the prefix-setup gate
-    // and waits on its own process only. Same finding the Studio MCP gateway
-    // rests on -- it is used precisely while Studio is open.
-    // (It replaces the old "runinprefix" verb, still accepted as a deprecated
-    // alias by the launcher but warned about on every use.)
-    //
-    // Two launches racing from a cold prefix can both observe no holder and both
-    // use "run". prefix_lock still serialises setup_prefix(), so nothing
-    // corrupts; the only effect is that each drain-waits for the other, i.e.
-    // today's single-instance behaviour. Rare and benign.
-    // A live Player is left out of that count on purpose: the compatibility layer stands it down before the new client starts, so the drive is this launch's to set up.
-    const bool secondary = launchJoinsPrefix(target, prefixSessions(installDir_ + "/runtime/pfx"));
     std::vector<std::string> argv = {compatBinaryPath(installDir_), "run"};
-    if (secondary) argv.push_back("--immediate");
     if (allowRoot()) argv.push_back("--allow-root");
-    argv.push_back(exePath);
-    if (!uri.empty()) argv.push_back(uri);
+    if (macClient) {
+        const std::vector<std::string> guest =
+            macclient::clientLaunchArgs(macclient::guestExecutable(target), uri);
+        argv.insert(argv.end(), guest.begin() + 1, guest.end());
+    } else {
+        argv.push_back(exePath);
+        if (!uri.empty()) argv.push_back(uri);
+    }
 
     const std::string logsDir = installDir_ + "/logs";
     std::error_code ec;

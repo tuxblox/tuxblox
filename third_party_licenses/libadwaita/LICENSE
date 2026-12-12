@@ -1,0 +1,18 @@
+libadwaita is licensed under the GNU Lesser General Public License,
+version 2.1 or (at your option) any later version.
+
+The copy bundled in the TuxBlox Installer is MODIFIED. TuxBlox ships a fork of
+libadwaita 1.7.12 in which the dependency on AppStream has been removed, with
+the About dialogs changed to match. It is otherwise libadwaita as released by
+the GNOME project.
+
+The complete corresponding source code of the library you received, with
+TuxBlox's changes, is available at:
+
+  https://github.com/cherrypath0/libadwaita-compat
+  version 1.7.12-compat1
+
+The upstream project is https://gitlab.gnome.org/GNOME/libadwaita. The
+library is loaded as a separate shared library from ~/.cache/tuxblox/, so
+you may replace it with a build of your own from that source, as the LGPL
+allows. The full text of the license is in lgpl-2.1/LICENSE beside this file.

@@ -53,6 +53,53 @@ def forbiddenChars(text):
     return match.group(1)
 
 
+WEBVIEW_SOURCES = {
+    "compat layer (C++)": (ROOT / "compat/tuxblox/src/launch/webview_env.cpp",
+                           "setWebviewRelocationEnv"),
+    "webview2loader (C)": (ROOT / "compat/wine/dlls/webview2loader/unixlib.c",
+                           "set_webkit_relocation_env"),
+}
+
+# The C copy sets this one in its own spawn path instead, after fork and before exec.
+WEBVIEW_EXEMPT = {"LD_LIBRARY_PATH"}
+
+
+def webviewVars(path, function):
+    text = path.read_text()
+    # The definition, not the several comments that name it.
+    match = re.search(r"void\s+" + re.escape(function) + r"\s*\(", text)
+    if not match:
+        return None
+    body = text[match.start():]
+    end = body.find("\n}\n")
+    if end > 0:
+        body = body[:end]
+    names = re.findall(r'(?:setenv|prepend_env|append_env|setVar|prependVar|appendVar)\(\s*"([A-Za-z_0-9]+)"', body)
+    return sorted(set(names) - WEBVIEW_EXEMPT)
+
+
+def checkWebviewParity():
+    seen = {}
+    for label, (path, function) in WEBVIEW_SOURCES.items():
+        if not path.is_file():
+            print(f"missing source: {path}")
+            return 1
+        names = webviewVars(path, function)
+        if not names:
+            print(f"could not read the webview variables from: {path}")
+            return 1
+        seen[label] = names
+    if len({tuple(v) for v in seen.values()}) != 1:
+        print("the webview relocation variables differ:")
+        for label, names in seen.items():
+            print(f"  {label}: {names}")
+        sets = [set(v) for v in seen.values()]
+        print(f"  only in one copy: {sorted(set.union(*sets) - set.intersection(*sets))}")
+        return 1
+    print(f"webview parity: both copies set the same {len(next(iter(seen.values())))} variables")
+    return 0
+
+
 def main():
     found = {}
     for label, path in SOURCES.items():
@@ -81,7 +128,7 @@ def main():
     names, limit, chars = next(iter(found.values()))
     print(f"rule parity: all three copies agree ({len(names)} reserved names, "
           f"limit {limit}, forbidden {chars!r})")
-    return 0
+    return checkWebviewParity()
 
 
 if __name__ == "__main__":

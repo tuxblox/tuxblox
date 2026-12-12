@@ -171,6 +171,16 @@ static RECT controller_compute_screen_bounds(POINT client_origin, RECT client_bo
     return out;
 }
 
+static RECT controller_screen_to_root_bounds(RECT screen_bounds, POINT virtual_origin)
+{
+    RECT out;
+    out.left = screen_bounds.left - virtual_origin.x;
+    out.top = screen_bounds.top - virtual_origin.y;
+    out.right = screen_bounds.right - virtual_origin.x;
+    out.bottom = screen_bounds.bottom - virtual_origin.y;
+    return out;
+}
+
 /* Shared by put_Bounds/put_IsVisible below and by Task 5's WH_CALLWNDPROC
  * hook callback (window_sync.c) -- one place computes the absolute screen
  * rect and issues the sync_window_geometry unix call, so both triggers
@@ -187,7 +197,7 @@ void controller_push_geometry_to_native(ICoreWebView2Controller *iface)
 {
     struct controller_impl *ctrl = impl_from_ICoreWebView2Controller(iface);
     struct sync_window_geometry_params params;
-    POINT origin = { 0, 0 };
+    POINT origin = { 0, 0 }, virtual_origin;
 
     /* No real screen position to compute against for either case -- see
      * struct controller_impl's own field comments. Matches this plan's
@@ -199,7 +209,10 @@ void controller_push_geometry_to_native(ICoreWebView2Controller *iface)
         return; /* parent HWND gone/invalid -- nothing to sync against */
 
     params.handle = ctrl->native_handle;
-    params.screen_bounds = controller_compute_screen_bounds(origin, ctrl->bounds);
+    virtual_origin.x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    virtual_origin.y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    params.screen_bounds = controller_screen_to_root_bounds(controller_compute_screen_bounds(origin, ctrl->bounds),
+                                                            virtual_origin);
     /* NOT just ctrl->visible: that is only what Studio last passed to
      * put_IsVisible, and Studio does not call it when it hides the Toolbox for
      * a playtest -- it hides the dock panel's HWND instead. A normal WebView2
@@ -636,4 +649,10 @@ void WINAPI __wine_test_webview2loader_compute_screen_bounds(const POINT *client
                                                                 RECT *out)
 {
     *out = controller_compute_screen_bounds(*client_origin, *client_bounds);
+}
+
+void WINAPI __wine_test_webview2loader_screen_to_root_bounds(const RECT *screen_bounds, const POINT *virtual_origin,
+                                                                RECT *out)
+{
+    *out = controller_screen_to_root_bounds(*screen_bounds, *virtual_origin);
 }

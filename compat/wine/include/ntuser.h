@@ -1438,6 +1438,7 @@ enum
     NtUserCallHwndParam_ExposeWindowSurface,
     NtUserCallHwndParam_GetWinMonitorDpi,
     NtUserCallHwndParam_SetRawWindowPos,
+    NtUserCallHwndParam_SetWindowCornerRadius,
 };
 
 struct get_window_rects_params
@@ -1666,6 +1667,11 @@ static inline BOOL NtUserSetRawWindowPos( HWND hwnd, RECT rect, UINT flags, BOOL
 {
     struct set_raw_window_pos_params params = {.rect = rect, .flags = flags, .internal = internal};
     return NtUserCallHwndParam( hwnd, (UINT_PTR)&params, NtUserCallHwndParam_SetRawWindowPos );
+}
+
+static inline BOOL NtUserSetWindowCornerRadius( HWND hwnd, UINT radius )
+{
+    return NtUserCallHwndParam( hwnd, radius, NtUserCallHwndParam_SetWindowCornerRadius );
 }
 
 #endif /* _NTUSER_ */

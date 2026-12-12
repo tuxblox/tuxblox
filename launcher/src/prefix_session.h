@@ -39,12 +39,11 @@ struct PrefixSessions {
 // invoke, and because the two halves carry different licences.
 PrefixSessions prefixSessions(const std::string& prefixDir);
 
-// True when this launch has to join a virtual drive somebody else set up
-// ("run --immediate") rather than set the drive up itself ("run"). A Player
-// launch does not count a live Player session, which the compatibility layer
-// stands down before the new one starts -- counting it would make the new
-// session a guest that never sets the drive up and never tears it down.
-bool launchJoinsPrefix(LaunchTarget target, const PrefixSessions& sessions);
+// macOS-backend clients hold no WINEPREFIX to match on.
+std::vector<int> macClientPids(const std::string& installDir, LaunchTarget target);
+
+// Both backends' sessions, what a card and a Stop count.
+PrefixSessions installSessions(const std::string& installDir);
 
 // The compatibility-layer processes running `target`'s sessions for the install
 // at `installDir`. Found by the resolved /proc/<pid>/exe, so another install's
@@ -98,6 +97,11 @@ bool prefixHasSessionHolderIn(const std::string& procRoot, const std::string& pr
 
 // prefixSessions() against an arbitrary /proc-shaped root.
 PrefixSessions prefixSessionsIn(const std::string& procRoot, const std::string& prefixDir);
+
+std::vector<int> macClientPidsIn(const std::string& procRoot, const std::string& installDir,
+                                 LaunchTarget target);
+
+PrefixSessions installSessionsIn(const std::string& procRoot, const std::string& installDir);
 
 // layerProcessesFor() against an arbitrary /proc-shaped root.
 std::vector<int> layerProcessesForIn(const std::string& procRoot, const std::string& installDir,

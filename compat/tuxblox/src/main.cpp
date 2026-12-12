@@ -14,13 +14,12 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-// Portions derived from Valve's Proton:
-// Copyright (c) 2018-2022, Valve Corporation. All rights reserved.
-// Licensed under the 3-clause BSD license; see
-// third_party_licenses/proton/LICENSE.proton for the full text.
 
 #include <array>
+#include <cctype>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -30,14 +29,17 @@
 #include <vector>
 
 #include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "release_stamp.h"
 #include "support/flag_startup.h"
 #include "prefix/prefix.h"
 #include "support/account_name.h"
+#include "support/host_folders.h"
 #include "launch/proton.h"
 #include "launch/session.h"
+#include "launch/webview_env.h"
 #include "support/log_limit.h"
 #include "support/util.h"
 
@@ -49,16 +51,14 @@
 
 namespace {
 
-// Version variables
+// version variables
 const std::string TuxBloxVersion = TUXBLOX_VERSION;
 
 const std::array<std::string, 6> RobloxProcesses = {
-    // Clients
+    // clients
     "RobloxPlayerBeta.exe",
     "RobloxStudioBeta.exe",
 
-    // Installers
-    // The installers are no longer used in favor of the new custom bootstrapper, still kept here just in case
     "RobloxPlayerInstaller.exe",
     "RobloxStudioInstaller.exe",
 
@@ -66,19 +66,6 @@ const std::array<std::string, 6> RobloxProcesses = {
     "RobloxCrashHandler.exe",
     "StudioMCP.exe",
 };
-
-const std::array<std::string, 9> HelpOutput = {
-    "Options:",
-    "--help                  Show this help message",
-    "--version               Show the TuxBlox release this was published in",
-    "--component-version     Show the layer's own version",
-    "--immediate             Run TuxBlox without draining the prefix, must be used with the \"run\" argument",
-    "--destroy               Destroys the prefix",
-    "--allow-root            Allow running as root, which is not recommended",
-    "\nArguments:",
-    "run <executable>        Runs the specified executable"
-};
-
 
 enum class RunMode {
     None,
@@ -88,11 +75,87 @@ enum class RunMode {
 
 struct CommandLine {
     RunMode mode = RunMode::None;
-    bool runImmediately = false;
     bool allowRoot = false;
     bool handled = false;
     std::vector<std::string> target;
 };
+
+bool windowsTarget(const std::string& target) {
+    std::string extension = std::filesystem::path(target).extension().string();
+    for (char& character : extension) {
+        character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+    }
+    return extension == ".exe";
+}
+
+void createRosemaryPrefix(const std::filesystem::path& rosemary,
+                          const std::filesystem::path& prefix,
+                          const std::filesystem::path& bundle) {
+    const pid_t child = ::fork();
+    if (child < 0) {
+        return;
+    }
+    if (child == 0) {
+        ::execl(rosemary.c_str(), rosemary.c_str(), "prefix", "create", prefix.c_str(),
+                "--bundle", bundle.c_str(), static_cast<char *>(nullptr));
+        ::_exit(127);
+    }
+
+    int status = 0;
+    while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    }
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        tuxblox::log("The shipped Darwin base could not be unpacked, falling back to fetching it.");
+    }
+}
+
+// Roblox fills the guest's temporary folder and never clears it.
+void linkGuestTempDir(const std::filesystem::path& prefix) {
+    const char *pHome = std::getenv("HOME");
+    const std::string cache =
+        tuxblox::robloxCacheDir("player", pHome != nullptr ? pHome : "");
+    if (cache.empty()) {
+        return; // no home folder: the prefix keeps its own
+    }
+
+    // the guest's /tmp links here, and the runtime reads it.
+    const std::filesystem::path guestTemp = prefix / "root/private/tmp";
+    tuxblox::makeDirs(guestTemp.parent_path());
+    tuxblox::makeDirs(cache);
+    tuxblox::linkHostFolder(guestTemp, cache);
+}
+
+int execRosemary(const std::filesystem::path& layerDir, const std::string& tuxbloxPrefix,
+                 const std::vector<std::string>& target) {
+    const std::filesystem::path rosemary = layerDir / "rosemary";
+    const std::filesystem::path prefix = std::filesystem::path(tuxbloxPrefix) / "prefix";
+    ::setenv("ROSEMARY_PREFIX", prefix.c_str(), 1);
+    ::setenv("ROSEMARY_PREFIX_SETUP", "download", 1);
+
+    tuxblox::setWebviewRelocationEnv((layerDir / "files/lib/tuxblox-webview").string());
+
+    std::error_code error;
+    const std::filesystem::path bundle = layerDir / "minidarwin-x86_64.bundle";
+    if (!std::filesystem::is_regular_file(prefix / ".rosemary/state.yaml", error) &&
+        std::filesystem::exists(bundle, error)) {
+        createRosemaryPrefix(rosemary, prefix, bundle);
+    }
+    linkGuestTempDir(prefix);
+
+    std::vector<std::string> arguments{rosemary.string(), "run"};
+    arguments.insert(arguments.end(), target.begin(), target.end());
+
+    std::vector<char *> raw;
+    raw.reserve(arguments.size() + 1);
+    for (std::string& argument : arguments) {
+        raw.push_back(const_cast<char *>(argument.c_str()));
+    }
+    raw.push_back(nullptr);
+
+    ::execv(rosemary.c_str(), raw.data());
+    tuxblox::log("Could not start the macOS runtime: " + std::string(std::strerror(errno)));
+    return 1;
+}
 
 std::filesystem::path installDir(const char *pArgv0) {
     std::error_code error;
@@ -104,12 +167,6 @@ std::filesystem::path installDir(const char *pArgv0) {
     return std::filesystem::absolute(std::filesystem::path(pArgv0).parent_path(), error);
 }
 
-void printHelp() {
-    for (const std::string& line : HelpOutput) {
-        std::cout << line << std::endl;
-    }
-}
-
 CommandLine parseCommandLine(int argc, char *argv[]) {
     CommandLine parsed;
 
@@ -117,39 +174,24 @@ CommandLine parseCommandLine(int argc, char *argv[]) {
     for (; index < argc; index++) {
         const std::string_view argument = argv[index];
 
-        if (argument == "--help") {
-            printHelp();
-            parsed.handled = true;
-            return parsed;
-        }
-
         if (argument == "--version") {
             std::cout << tuxblox::reportedVersion(TuxBloxVersion) << std::endl;
             parsed.handled = true;
             return parsed;
         }
 
-        // The release is what --version answers; this is the layer's own number.
         if (argument == "--component-version") {
             std::cout << TuxBloxVersion << std::endl;
             parsed.handled = true;
             return parsed;
         }
 
-        if (argument == "--immediate") {
-            parsed.runImmediately = true;
-        } else if (argument == "--verify-integrity") {
-            // The integrity check is no longer optional, but the flag is still accepted: an unknown argument ends the option list and becomes the executable to launch, so a launcher that still passes this would otherwise be told to run it.
-        } else if (argument == "--allow-root") {
+        if (argument == "--allow-root") {
             parsed.allowRoot = true;
         } else if (argument == "--destroy") {
             parsed.mode = RunMode::Destroy;
-        } else if (argument == "run") {
+        } else if (argument == "run" || argument == "runinprefix") {
             parsed.mode = RunMode::Run;
-        } else if (argument == "runinprefix") {
-            tuxblox::log("The \"runinprefix\" option is deprecated, use \"run --immediate\" instead.");
-            parsed.mode = RunMode::Run;
-            parsed.runImmediately = true;
         } else {
             break;
         }
@@ -169,15 +211,11 @@ int runMain(int argc, char *argv[]) {
         return 0;
     }
 
-    // Blocked from the start, so a stop that arrives while the virtual drive is
-    // still being set up waits for the loop that knows how to act on it instead
-    // of ending this process where it stands.
     sigset_t stopSignal;
     sigemptyset(&stopSignal);
     sigaddset(&stopSignal, SIGUSR1);
     sigprocmask(SIG_BLOCK, &stopSignal, nullptr);
 
-    // After --help and --version, which the launcher asks of every binary on startup and must keep answering whatever user runs them.
     if (::geteuid() == 0) {
         if (!command.allowRoot) {
             tuxblox::log("Refusing to run as root. Re-run as a normal user, or pass --allow-root if you have a specific reason.");
@@ -187,7 +225,7 @@ int runMain(int argc, char *argv[]) {
     }
 
     if (command.mode == RunMode::None) {
-        tuxblox::log("An option must be specified. Run --help for more details.");
+        tuxblox::log("An option must be specified.");
         return 1;
     }
 
@@ -209,26 +247,18 @@ int runMain(int argc, char *argv[]) {
 
     const std::string invocation = tuxblox::joinCommandLine({argv, argv + argc});
 
-    // From the binary's own stamp: staging writes the release into every component, so each one says
-    // which release it is part of without reading anything beside it.
     const std::string& release = tuxblox::releaseVersion();
     tuxblox::log("Runtime version " + TuxBloxVersion +
                  (release.empty() ? "" : " (release " + release + ")"));
-    // Named up front because it is what ties a line in this log to the processes it started: every
-    // one of them carries it, and it is how a session tells its own Roblox from one beside it.
     tuxblox::log("Session ID is " + tuxblox::currentSessionId());
 
-    // Started here so the answer is on its way while the prefix and the executable are
-    // resolved. Only a later flag read can wait, and a run the launcher did not start --
-    // which is every `main run something.exe` by hand -- asks nobody at all.
-    // parent_path(), like recordedRelease() above: installDir() is the folder holding
-    // this binary, which is <root>/compat, and flags.json lives beside settings.json.
     tuxblox::initLayerFlags(installDir(argv[0]).parent_path().string());
 
-    // The Roblox client's signature is checked by the compatibility layer itself, as the process
-    // starts, rather than here. Here only covered a launch that came through this program, and the
-    // layer can be reached without it: by running a loader directly, or by loading ntdll and
-    // calling into it. Checking where every launch arrives covers all of them.
+    if (command.mode == RunMode::Run && !windowsTarget(command.target.front())) {
+        sigprocmask(SIG_UNBLOCK, &stopSignal, nullptr);
+        return execRosemary(installDir(argv[0]), pPrefixDir, command.target);
+    }
+
 
     tuxblox::Proton proton(installDir(argv[0]));
     proton.cleanupLegacyDist();
@@ -261,28 +291,22 @@ int runMain(int argc, char *argv[]) {
 
     std::vector<std::string> target = command.target;
 
-    // Before the drive is set up and before anything is launched: Roblox runs
-    // one Player session at a time, and a new Player that finds the old one
-    // still running closes itself within 50 ms instead of starting. Studio is
-    // untouched -- several Studio sessions are expected to be open at once.
     if (command.mode == RunMode::Run && !target.empty()) {
         tuxblox::replaceRunningSession(prefixDir, tuxblox::imageNameOf(target.front()),
                                        installDir(argv[0]) / "main", pPrefixDir);
     }
 
-    if (!command.runImmediately) {
-        // Marked in use with no session left means the last run was cut off mid-write rather than
-        // closed, so TuxBlox's own files in the drive are rebuilt before anything starts. Installed
-        // Roblox versions, logs, shortcuts and documents are kept.
-        if (tuxblox::driveNeedsRepair(pPrefixDir, tuxblox::otherSessionsInDrive(
-                                                      session.layerBinary, session.tuxbloxPrefix))) {
+    const bool ownsPrefix =
+        !tuxblox::otherSessionsInDrive(session.layerBinary, session.tuxbloxPrefix);
+
+    if (ownsPrefix) {
+        if (tuxblox::driveNeedsRepair(pPrefixDir, !ownsPrefix)) {
             tuxblox::log("The virtual drive was not closed properly last time, so it is being repaired first.");
             prefix.rebuildTrackedFiles();
         }
 
         prefix.setup(session);
 
-        // setup() may have just renamed the drive's account folder, and whoever asked for this launch worked the path out before that happened.
         const std::string account = tuxblox::prefixAccountName(prefixDir, tuxblox::accountName());
         for (std::string& entry : target) {
             entry = tuxblox::retargetAfterAccountRename(entry, prefixDir, account);
@@ -295,29 +319,14 @@ int runMain(int argc, char *argv[]) {
 
     const int rc = session.run(target);
 
-    // Every session waits here, whether or not it has company: Roblox relaunches itself, so the
-    // process waited on above is not always the one still running, and a session that left at this
-    // point would go on being reported as running with nothing left watching it. Only the last
-    // session out goes on to close the drive, because whoever closes after it will be the last out.
-    //
-    // A stop that arrives while the drive is draining ends the run as a success: the user asked for it, so it is not a failure to report.
     if (session.waitForPrefixDrain(tuxblox::PrefixDrainTimeoutSeconds)) {
         return 0;
     }
 
-    // TuxBlox exit codes:
-    //   0 - OK (successful)
-    //   1 - TuxBlox error
-    //   2 - Launched process error
-    // A refused signature arrives as the launched process's own exit code, since the layer is
-    // what refuses it; the launcher reads that out of the log.
     return rc == 0 ? 0 : 2;
 }
 
 int main(int argc, char *argv[]) {
-    // Before anything is written, so the log this process and everything it
-    // launches shares cannot outgrow what a person can open and send. Does
-    // nothing when the output is a terminal rather than a launcher's log file.
     tuxblox::watchLogFile(STDERR_FILENO);
 
     try {

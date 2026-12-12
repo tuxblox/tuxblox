@@ -33,9 +33,9 @@ std::string presenceNotificationIcon(LaunchTarget target);
 
 // Publishes the Discord presence and names the server's region for one session, returning once sessionIsRunning() reports it has ended.
 //
-// `sessionIsRunning` is the caller's own answer because the two launch routes know it differently: the watched launch tracks the process it started, while a launch handed its process to the game has to look for the session in the virtual drive. `logPath` overrides where the session log is looked for, which is what lets this be tested without a session.
+// `sessionIsRunning` is the caller's own answer because the two launch routes know it differently: the watched launch tracks the process it started, while a launch handed its process to the game has to look for the session in the virtual drive. `capturedLogPath` is this session's own capture, which is where the layer announces the Roblox log to follow.
 void runPresenceLoop(const std::string& installDir, LaunchTarget target, const Settings& settings,
                      std::time_t launchStart, const std::function<bool()>& sessionIsRunning,
-                     ServerRegionWatcher regionWatcher, const std::string& logPath = "");
+                     ServerRegionWatcher regionWatcher, const std::string& capturedLogPath = "");
 
 } // namespace tuxblox

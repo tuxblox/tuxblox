@@ -67,6 +67,83 @@ Session running(LaunchTarget target, int pid, std::time_t startedAt) {
     return session;
 }
 
+Session sampled(int pid, std::time_t startedAt, unsigned long long ticks, std::time_t at) {
+    Session session = running(LaunchTarget::Player, pid, startedAt);
+    session.cpuTicks = ticks;
+    session.sampledAt = at;
+    return session;
+}
+
+void test_the_first_sample_reports_no_processor_share() {
+    const auto merged = mergeSessions({}, {sampled(42, 100, 750, 1000)});
+    assert(merged.size() == 1);
+    assert(!merged[0].cpuPercent.has_value());
+}
+
+void test_a_second_sample_reports_a_share_of_the_whole_machine() {
+    const auto first = mergeSessions({}, {sampled(42, 100, 0, 1000)});
+    const long ticks = sysconf(_SC_CLK_TCK);
+    // One core fully busy for one second, so the share is one core of all of them.
+    const auto second = mergeSessions(first, {sampled(42, 100, ticks, 1001)});
+    const double cores = static_cast<double>(sysconf(_SC_NPROCESSORS_ONLN));
+    const double expected = 100.0 / cores;
+    assert(second[0].cpuPercent.has_value());
+    assert(*second[0].cpuPercent > expected * 0.9 && *second[0].cpuPercent < expected * 1.1);
+}
+
+void test_every_core_busy_does_not_exceed_a_hundred() {
+    const auto first = mergeSessions({}, {sampled(42, 100, 0, 1000)});
+    const long ticks = sysconf(_SC_CLK_TCK);
+    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    const auto second = mergeSessions(first, {sampled(42, 100, ticks * cores, 1001)});
+    assert(second[0].cpuPercent.has_value());
+    assert(*second[0].cpuPercent <= 100.5);
+}
+
+void test_a_reused_pid_does_not_carry_the_old_reading() {
+    const auto first = mergeSessions({}, {sampled(42, 100, 750, 1000)});
+    const auto second = mergeSessions(first, {sampled(42, 400, 10, 1001)});
+    assert(!second[0].cpuPercent.has_value());
+}
+
+void test_the_same_instant_twice_reports_no_share() {
+    const auto first = mergeSessions({}, {sampled(42, 100, 750, 1000)});
+    const auto second = mergeSessions(first, {sampled(42, 100, 900, 1000)});
+    assert(!second[0].cpuPercent.has_value());
+}
+
+void test_a_counter_that_went_backwards_reports_no_share() {
+    const auto first = mergeSessions({}, {sampled(42, 100, 750, 1000)});
+    const auto second = mergeSessions(first, {sampled(42, 100, 10, 1001)});
+    assert(!second[0].cpuPercent.has_value());
+}
+
+Session withMemory(int pid, std::time_t startedAt, unsigned long long bytes) {
+    Session session = running(LaunchTarget::Player, pid, startedAt);
+    session.residentBytes = bytes;
+    return session;
+}
+
+void test_memory_samples_accumulate_across_passes() {
+    const auto a = mergeSessions({}, {withMemory(42, 100, 1000)});
+    const auto b = mergeSessions(a, {withMemory(42, 100, 2000)});
+    assert((b[0].memorySamples == std::vector<unsigned long long>{1000, 2000}));
+}
+
+void test_the_peak_outlives_the_samples_that_made_it() {
+    auto s = mergeSessions({}, {withMemory(42, 100, 9000)});
+    for (size_t i = 0; i < kMemorySampleLimit + 50; i++) s = mergeSessions(s, {withMemory(42, 100, 10)});
+    assert(s[0].peakResidentBytes == 9000);
+    assert(s[0].memorySamples.size() == kMemorySampleLimit);
+}
+
+void test_a_new_session_starts_its_own_memory_history() {
+    const auto a = mergeSessions({}, {withMemory(42, 100, 5000)});
+    const auto b = mergeSessions(a, {withMemory(42, 400, 10)});
+    assert(b[0].memorySamples.size() == 1);
+    assert(b[0].peakResidentBytes == 10);
+}
+
 void test_lists_every_live_session_whatever_started_it(const fs::path& procRoot,
                                                         const std::string& prefix) {
     const std::vector<Session> live = liveSessionsIn(procRoot.string(), prefix);
@@ -238,6 +315,15 @@ int main() {
     test_a_session_of_another_app_still_counts_when_nothing_matches();
     test_the_newest_of_several_arrivals_wins();
     test_a_reused_pid_counts_as_an_arrival();
+    test_the_first_sample_reports_no_processor_share();
+    test_a_second_sample_reports_a_share_of_the_whole_machine();
+    test_every_core_busy_does_not_exceed_a_hundred();
+    test_a_reused_pid_does_not_carry_the_old_reading();
+    test_the_same_instant_twice_reports_no_share();
+    test_a_counter_that_went_backwards_reports_no_share();
+    test_memory_samples_accumulate_across_passes();
+    test_the_peak_outlives_the_samples_that_made_it();
+    test_a_new_session_starts_its_own_memory_history();
 
     fs::remove_all(tmp);
     std::printf("session_list: all tests passed\n");

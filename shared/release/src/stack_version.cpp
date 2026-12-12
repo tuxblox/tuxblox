@@ -32,8 +32,7 @@ const char *tuxblox_release_version(void) {
     return tuxblox::releaseVersion().c_str();
 }
 
-// The stack's own version, which moves when the libraries in it do, and is the number
-// shared/ui/versions.env declares.
+// The stack's own version, which moves when the libraries in it do.
 const char *tuxblox_component_version(void) {
     return TUXBLOX_COMPONENT_VERSION;
 }

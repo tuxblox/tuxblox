@@ -143,9 +143,9 @@ echo "  Installer: $INSTALL_DIR/TuxBloxInstaller"
 flatpak_repo=""
 [[ -d build/flatpak/repo ]] && flatpak_repo="$PWD/build/flatpak/repo"
 appimage=""
-if [[ -e build/appimage/TuxBloxInstaller.AppImage ]]; then
-    appimage="$PWD/build/appimage/TuxBloxInstaller.AppImage"
-elif [[ -d build/appimage/TuxBloxInstaller.AppDir ]]; then
+if [[ -e build/appimage/TuxBlox.AppImage ]]; then
+    appimage="$PWD/build/appimage/TuxBlox.AppImage"
+elif [[ -d build/appimage/TuxBlox.AppDir ]]; then
     appimage="unpacked"
 fi
 
@@ -155,8 +155,8 @@ if [[ -n "$flatpak_repo" || -n "$appimage" ]]; then
     [[ -n "$flatpak_repo" ]] &&
         echo "  Flatpak:   flatpak install --user $flatpak_repo net.tuxblox.TuxBlox"
     if [[ "$appimage" == "unpacked" ]]; then
-        appdir="$PWD/build/appimage/TuxBloxInstaller.AppDir"
-        echo "  AppImage:  not packed, no appimagetool; run APPDIR=$appdir $appdir/AppRun"
+        appdir="$PWD/build/appimage/TuxBlox.AppDir"
+        echo "  AppImage:  not packed, no appimagetool; run $appdir/AppRun"
     elif [[ -n "$appimage" ]]; then
         echo "  AppImage:  $appimage"
     fi

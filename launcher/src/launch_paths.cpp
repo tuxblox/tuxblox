@@ -20,6 +20,7 @@
 #include "versions_manifest.h"
 
 #include <filesystem>
+#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -29,30 +30,39 @@ std::string compatBinaryPath(const std::string& installDir) {
     return compatDirUnder(installDir) + "/main";
 }
 
-std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target) {
-    // No DXVK_ASYNC here: the bundled DXVK is 3.0.1, which dropped async
-    // pipeline compilation entirely (nothing in compat/submodules/dxvk
-    // reads that variable any more), so setting it did nothing. Its
-    // replacement -- the graphics pipeline library path -- is on by default
-    // (dxvk.enableGraphicsPipelineLibrary defaults to Auto).
+unsigned shaderCompileThreads() {
+    const unsigned cores = std::thread::hardware_concurrency();
+    return cores > 0 ? cores : 1;
+}
+
+std::string shaderCachePath(LaunchTarget target) {
+    const char* home = std::getenv("HOME");
+    if (home == nullptr || home[0] == '\0') return std::string();
+    const char* client = target == LaunchTarget::Studio ? "studio" : "player";
+    return (fs::path(home) / ".cache" / "tuxblox" / "shadercache" / client).string();
+}
+
+std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, bool vsync,
+                                       bool parallelShaders) {
     std::vector<std::string> env = {
         "TUXBLOX_PREFIX=" + installDir + "/runtime",
         "TUXBLOX_LOG_DIR=" + installDir + "/logs",
     };
     if (target == LaunchTarget::Studio) {
-        // Studio's embedded WebView2 (login/create.roblox.com UI) appears to rely
-        // on a DXGI composition swapchain; DXVK's CreateSwapChainForComposition
-        // returns E_NOTIMPL unless this is enabled. Scoped to Studio only -- see
-        // dxgi_factory.cpp's enableDummyCompositionSwapchain option.
-        env.push_back("DXVK_CONFIG=dxgi.enableDummyCompositionSwapchain=True");
+        std::string dxvk = "dxgi.enableDummyCompositionSwapchain=True";
+        if (vsync) dxvk += ";dxgi.syncInterval=1";
+        if (!parallelShaders) dxvk += ";dxvk.numCompilerThreads=1";
+        env.push_back("DXVK_CONFIG=" + dxvk);
+    } else {
+        env.push_back("ROSEMARY_SHADER_THREADS=" +
+                      std::to_string(parallelShaders ? shaderCompileThreads() : 1));
+        const std::string cache = shaderCachePath(target);
+        if (!cache.empty()) env.push_back("ROSEMARY_SHADER_CACHE=" + cache);
     }
     return env;
 }
 
 std::string resolveActiveVersionExePath(LaunchTarget target, const std::string& installDir) {
-    // loadInstalledVersions, not loadVersionsManifest: with the manifest
-    // missing this still finds what's installed in the prefix instead of
-    // falling through to a pointless official-installer download.
     VersionsManifest manifest = loadInstalledVersions(installDir);
     const AppVersions& av = appVersionsFor(manifest, target);
     if (av.activeHash.empty()) return "";

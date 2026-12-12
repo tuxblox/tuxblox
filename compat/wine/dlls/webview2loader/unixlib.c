@@ -273,6 +273,15 @@ static BOOL webview_gpu_enabled(void)
     return value && value[0] && strcmp(value, "0") != 0;
 }
 
+/* What this bundle's own Mesa was renamed to, so a host libEGL_mesa.so.0 is not
+ * shadowed by it. webkitgtk-bundle/package.sh does the rename and rewrites the
+ * bundle's own 50_mesa.json to match, so the two have to be changed together.
+ * Sharing the name pinned every Mesa host to this llvmpipe copy: libEGL.so.1's
+ * DT_RPATH names its own directory, and DT_RPATH outranks LD_LIBRARY_PATH, so
+ * the bundle's copy answered a bare soname first whatever the setting said.
+ * NVIDIA was unaffected only because its vendor library is named differently. */
+static const char kGlvndSoftwareVendor[] = "tuxbloxsw";
+
 /* Where a graphics driver other than Mesa keeps its own GBM backend.
  *
  * This matters more than it looks. A proprietary NVIDIA install's EGL opens its
@@ -496,9 +505,10 @@ static void set_webkit_relocation_env(const char *dir)
         setenv("LIBGL_DRIVERS_PATH", path, 1);
         setenv("LIBGL_ALWAYS_SOFTWARE", "1", 1);
 
-        snprintf(path, sizeof(path), "%s/share/glvnd/egl_vendor.d/50_mesa.json", dir);
+        snprintf(path, sizeof(path), "%s/share/glvnd/egl_vendor.d/99_%s.json",
+                 dir, kGlvndSoftwareVendor);
         setenv("__EGL_VENDOR_LIBRARY_FILENAMES", path, 1);
-        setenv("__GLX_VENDOR_LIBRARY_NAME", "mesa", 1);
+        setenv("__GLX_VENDOR_LIBRARY_NAME", kGlvndSoftwareVendor, 1);
     }
 
     /* Pin EGL's platform to X11, for the same reason main.c pins
@@ -591,13 +601,15 @@ static void set_webkit_relocation_env(const char *dir)
  * does not do what they say any more, and has not for some time. All it
  * actually does is put bundle_gl_fallback_dir() on the child's LD_LIBRARY_PATH,
  * and that directory has been EMPTY in every shipped bundle since this bundle's
- * Mesa began building against libglvnd -- Mesa then installs libEGL_mesa.so.0
- * rather than a libEGL.so.1 of its own, so package.sh's relocation step finds
- * nothing to move. Which driver this process renders through is decided
- * entirely by set_webkit_relocation_env() above, and as of the per-vendor
- * change there it is decided by the person's own "GPU acceleration for web
- * pages" setting. The NVIDIA teardown race described above is real and is not
- * fixed by anything here; turning the setting off is what avoids it now. */
+ * Mesa began building against libglvnd: Mesa then installs libEGL_mesa.so.0
+ * rather than a libEGL.so.1 of its own, so the relocation step package.sh used
+ * to carry found nothing to move. package.sh renames that vendor library
+ * instead now -- see kGlvndSoftwareVendor above. Which driver this process
+ * renders through is decided entirely by set_webkit_relocation_env() above, and
+ * as of the per-vendor change there it is decided by the person's own "GPU
+ * acceleration for web pages" setting. The NVIDIA teardown race described above
+ * is real and is not fixed by anything here; turning the setting off is what
+ * avoids it now. */
 #define WV2L_ALWAYS_USE_BUNDLE_GL TRUE
 
 /* Everything the helper has to say about a failure arrives as plain text on the

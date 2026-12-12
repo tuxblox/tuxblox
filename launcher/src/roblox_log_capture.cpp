@@ -41,25 +41,32 @@ constexpr size_t kMaxAnnouncementBytes = 4096;
 
 } // namespace
 
-std::vector<std::string> announcedLogFileNames(const std::string& capturedLogPath) {
-    std::vector<std::string> names;
-    if (capturedLogPath.empty()) return names;
+namespace {
+
+std::string lastPathPart(const std::string& path) {
+    const size_t slash = path.find_last_of("\\/");
+    return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+} // namespace
+
+std::vector<std::string> announcedLogPaths(const std::string& capturedLogPath) {
+    std::vector<std::string> paths;
+    if (capturedLogPath.empty()) return paths;
 
     std::ifstream in(capturedLogPath, std::ios::binary);
-    if (!in) return names;
+    if (!in) return paths;
 
     const std::string marker = kCreatedLogFileLine;
     auto take = [&](const std::string& line) {
-        if (names.size() >= kMaxAnnouncedLogs) return;
+        if (paths.size() >= kMaxAnnouncedLogs) return;
         const size_t at = line.find(marker);
         if (at == std::string::npos) return;
 
         std::string path = line.substr(at + marker.size());
         while (!path.empty() && (path.back() == '\r' || path.back() == ' ')) path.pop_back();
-        const size_t slash = path.find_last_of("\\/");
-        const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
-        if (name.empty()) return;
-        if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+        if (path.empty()) return;
+        if (std::find(paths.begin(), paths.end(), path) == paths.end()) paths.push_back(path);
     };
 
     // Not getline: a source with no line break is read into memory whole.
@@ -67,7 +74,7 @@ std::vector<std::string> announcedLogFileNames(const std::string& capturedLogPat
     std::string pending;
     std::streamoff scanned = 0;
 
-    while (names.size() < kMaxAnnouncedLogs && scanned < kAnnouncementScanBytes) {
+    while (paths.size() < kMaxAnnouncedLogs && scanned < kAnnouncementScanBytes) {
         in.read(chunk, sizeof(chunk));
         const std::streamsize got = in.gcount();
         if (got <= 0) break;
@@ -83,7 +90,28 @@ std::vector<std::string> announcedLogFileNames(const std::string& capturedLogPat
         }
     }
     take(pending);
+    return paths;
+}
+
+std::vector<std::string> announcedLogFileNames(const std::string& capturedLogPath) {
+    std::vector<std::string> names;
+    for (const std::string& path : announcedLogPaths(capturedLogPath)) {
+        const std::string name = lastPathPart(path);
+        if (name.empty()) continue;
+        if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    }
     return names;
+}
+
+std::string announcedClientLogPath(const std::string& installDir, const std::string& capturedLogPath) {
+    for (const std::string& path : announcedLogPaths(capturedLogPath)) {
+        const std::string name = lastPathPart(path);
+        if (name.empty() || isCrashHandlerLog(name)) continue;
+        // Already a host path when the macOS client announced it; a path in the virtual drive otherwise.
+        if (path.front() == '/') return path;
+        return robloxLogsDir(installDir) + "/" + name;
+    }
+    return std::string();
 }
 
 std::vector<std::string> selectSessionLogFiles(const std::vector<std::string>& names,

@@ -49,17 +49,6 @@ namespace {
 // this is worth telling the user about rather than waiting on in silence.
 const int StuckInstallerNoticeSeconds = 15;
 
-std::string describeSessionHolders(const std::vector<SessionHolder>& holders) {
-    std::string description;
-    for (const SessionHolder& holder : holders) {
-        if (!description.empty()) {
-            description += ", ";
-        }
-        description += holder.image + " (pid " + holder.pid + ")";
-    }
-    return description;
-}
-
 std::string envOrEmpty(const char *pName) {
     const char *pValue = std::getenv(pName);
     return pValue != nullptr ? std::string(pValue) : std::string();
@@ -638,7 +627,6 @@ bool Session::waitForPrefixDrain(int timeoutSeconds) {
     bool stopRequested = false;
     bool leaveDrive = false;
     time_t deadline = 0;
-    std::string reported;
     const struct timespec pollInterval = {1, 0};
 
     while (true) {
@@ -668,14 +656,6 @@ bool Session::waitForPrefixDrain(int timeoutSeconds) {
         const std::vector<SessionHolder> holders = prefixSessionHolders(prefixDir);
         const std::vector<SessionHolder> mine = holdersOfSession(holders, sessionId);
         if (!mine.empty()) {
-            // Naming what the wait is on, so an app that never exits reads as
-            // a stuck process rather than as a launcher that hung.
-            const std::string description = describeSessionHolders(mine);
-            if (description != reported) {
-                reported = description;
-                log("Waiting for " + description +
-                    " to close. Press Ctrl+C to close it and tear the prefix down.");
-            }
             haveDeadline = false;
             continue;
         }

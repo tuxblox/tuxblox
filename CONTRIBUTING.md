@@ -148,7 +148,7 @@ Signed-off-by: Your Name <you@example.com>
 
 ### Changelogs
 
-**Do not edit** `compat/changelogs.md`, `launcher/changelogs.md`, `installer/changelogs.md` or `studio-mcp/changelogs.md`. Maintainers write changelogs at release time. Describe your change in the pull request instead.
+**Do not write changelogs.** They are not kept in the repository: maintainers write them at release time and they are published with the release. Describe your change in the pull request instead.
 
 ## Using AI Tools
 

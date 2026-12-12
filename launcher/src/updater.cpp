@@ -33,6 +33,10 @@
 #include <fstream>
 #include <sstream>
 #include <sys/stat.h>
+#include <cerrno>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -52,132 +56,122 @@ double downloadProgressFraction(uint64_t now, uint64_t total, uint64_t manifestS
     return effectiveTotal > 0 ? static_cast<double>(now) / static_cast<double>(effectiveTotal) : 0.0;
 }
 
-EnsureCompatResult ensureCompatInstalled(const ReleaseFile& release, const std::string& baseUrl,
-                                          const std::string& dir,
-                                          const std::atomic<bool>* cancel,
-                                          const UpdateProgressFn& onProgress) {
+ReplaceAppImageResult replaceRunningAppImage(const ReleaseFile& release, const std::string& baseUrl,
+                                              const std::atomic<bool>* cancel,
+                                              const UpdateProgressFn& onProgress) {
     auto report = [&](UpdatePhase phase, double fraction, const std::string& err = "") {
         if (onProgress) onProgress({phase, fraction, err});
     };
 
-    const auto entry = release.components.find("compat");
+    const char* image = std::getenv("APPIMAGE");
+    if (image == nullptr || image[0] == '\0') return {false, true, ""};
+
+    const fs::path imagePath(image);
+    const fs::path holder = imagePath.parent_path();
+    if (::access(holder.c_str(), W_OK) != 0) return {false, true, ""};
+
+    // Anyone who can write the directory could swap the staging file for a symlink between the
+    // download and the rename, so a directory shared with other accounts is not self-updated.
+    struct stat holderStat {};
+    if (::stat(holder.c_str(), &holderStat) != 0) return {false, true, ""};
+    if (holderStat.st_uid != ::getuid() || (holderStat.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+        return {false, true, ""};
+    }
+
+    const auto entry = release.components.find("appimage");
     if (entry == release.components.end() || !entry->second.x86_64.has_value()) {
-        const std::string err =
-            i18n::trf("Release {0} publishes no compatibility layer.", {release.release});
+        const std::string err = i18n::trf("Release {0} publishes no AppImage to update to.", {release.release});
         report(UpdatePhase::Error, 0.0, err);
-        return {false, err};
+        return {false, false, err};
     }
     const ComponentBytes& wanted = *entry->second.x86_64;
 
-    // Either answer means the copy on disk is the one this release names, and re-fetching it would
-    // cost a gigabyte for nothing. A stamped layer says which release it was published in; one from
-    // a release published before stamping says its own component version instead, and older layers
-    // answer --component-version with nothing at all, so the identity is the only thing to go on.
-    // Comparing against the release alone made every launch re-download the whole layer.
-    const std::string have = readComponentIdentity(dir, "compat").value_or("");
-    if (!have.empty() && (have == release.release || have == entry->second.version)) {
-        return {true, ""};
+    std::error_code ec;
+    if (fs::exists(imagePath, ec) && !ec) {
+        try {
+            if (sha256File(imagePath.string()) == wanted.sha256) {
+                report(UpdatePhase::UpToDate, 1.0);
+                return {true, false, ""};
+            }
+        } catch (const std::exception&) {
+            // unreadable, so treat it as needing replacement
+        }
     }
 
-    report(UpdatePhase::FetchingCompat, 0.0);
-    const std::string target = dir + "/compat";
-    const std::string archive = target + ".tar.zst.incoming";
+    report(UpdatePhase::PreparingUpdater, 0.0);
+    const std::string newPath = imagePath.string() + ".new";
 
-    auto download = [&](const std::string& from) {
-        return downloadFile(from, archive, [&](uint64_t now, uint64_t total) {
-            // The unpack is the last tenth, so the bar keeps moving through it.
-            report(UpdatePhase::FetchingCompat,
-                   0.9 * downloadProgressFraction(now, total, wanted.size));
-        }, cancel);
-    };
+    // O_EXCL and O_NOFOLLOW so the download cannot be aimed somewhere else through a planted link.
+    fs::remove(newPath, ec);
+    const int staged = ::open(newPath.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0600);
+    if (staged < 0) {
+        const std::string err = i18n::trf("Could not make room for the update: {0}", {std::strerror(errno)});
+        report(UpdatePhase::Error, 0.0, err);
+        return {false, false, err};
+    }
+    ::close(staged);
+
+    // The release's own path, never an address built from the component layout: a packaged form is
+    // not in that table and asking it to build one throws.
+    std::vector<std::string> urls;
+    for (const std::string& base : componentBaseUrls(baseUrl)) {
+        const std::string said = publishedUrl(base, wanted.path);
+        if (!said.empty()) urls.push_back(said);
+    }
+    if (urls.empty()) {
+        const std::string err = i18n::trf("Release {0} does not say where its AppImage is.", {release.release});
+        report(UpdatePhase::Error, 0.0, err);
+        return {false, false, err};
+    }
 
     DownloadOutcome outcome;
-    for (const std::string& from : componentUrls(componentBaseUrls(baseUrl), release, "compat", hostArch())) {
-        outcome = download(from);
+    for (const std::string& from : urls) {
+        outcome = downloadFile(from, newPath, [&](uint64_t now, uint64_t total) {
+            report(UpdatePhase::PreparingUpdater, downloadProgressFraction(now, total, wanted.size));
+        }, cancel);
         if (outcome.result != DownloadResult::Failed) break;
     }
     if (outcome.result == DownloadResult::Cancelled) {
-        std::error_code ignored;
-        fs::remove(archive, ignored);
+        fs::remove(newPath, ec);
         report(UpdatePhase::Idle, 0.0);
-        return {false, ""};
+        return {};
     }
     if (outcome.result == DownloadResult::Failed) {
-        std::error_code ignored;
-        fs::remove(archive, ignored);
-        const std::string err =
-            i18n::trf("Downloading the compatibility layer failed: {0}", {outcome.errorMessage});
+        fs::remove(newPath, ec);
+        const std::string err = i18n::trf("Downloading the update failed: {0}", {outcome.errorMessage});
         report(UpdatePhase::Error, 0.0, err);
-        return {false, err};
+        return {false, false, err};
     }
 
-    std::string actual;
-    try {
-        actual = sha256File(archive);
-    } catch (const std::exception&) {
-        actual.clear();
-    }
-    if (actual != wanted.sha256) {
-        std::error_code ignored;
-        fs::remove(archive, ignored);
-        const std::string err = i18n::tr("The downloaded compatibility layer did not match what the "
-                                          "release says it should be, so it was discarded.");
+    if (sha256File(newPath) != wanted.sha256) {
+        fs::remove(newPath, ec);
+        const std::string err = i18n::tr("Update checksum mismatch");
         report(UpdatePhase::Error, 0.0, err);
-        return {false, err};
+        return {false, false, err};
     }
 
-    // Unpacked beside the old copy and swapped in, so a crash leaves either the old layer or none,
-    // never half of one. Nothing else under the install root is touched.
-    const std::string staging = target + ".unpacking";
-    std::error_code ec;
-    fs::remove_all(staging, ec);
-    try {
-        extractTarZst(archive, staging, [&](uint64_t now, uint64_t total) {
-            const double frac = total > 0 ? static_cast<double>(now) / static_cast<double>(total) : 0.0;
-            report(UpdatePhase::FetchingCompat, 0.9 + 0.1 * frac);
-        });
-    } catch (const std::exception& e) {
-        fs::remove_all(staging, ec);
-        fs::remove(archive, ec);
-        const std::string err = i18n::trf("Unpacking the compatibility layer failed: {0}", {e.what()});
-        report(UpdatePhase::Error, 0.0, err);
-        return {false, err};
-    }
-    fs::remove(archive, ec);
-
-    fs::remove_all(target, ec);
-    fs::rename(staging, target, ec);
+    chmod(newPath.c_str(), 0755);
+    fs::rename(newPath, imagePath, ec);
     if (ec) {
-        fs::remove_all(staging, ec);
-        const std::string err = i18n::trf("Putting the compatibility layer in place failed: {0}",
-                                           {ec.message()});
+        fs::remove(newPath, ec);
+        const std::string err = i18n::trf("Replacing TuxBlox failed: {0}", {ec.message()});
         report(UpdatePhase::Error, 0.0, err);
-        return {false, err};
+        return {false, false, err};
     }
 
     report(UpdatePhase::UpToDate, 1.0);
-    return {true, ""};
+    return {true, false, ""};
 }
 
 bool flatpakBundleBehind(const ReleaseFile& release, const std::string& installDir) {
-    // compat is not here on purpose: it is the one part a Flatpak fetches for itself.
-    for (const char* name : {"launcher", "libtuxblox", "studio-mcp"}) {
+    for (const char* name : {"launcher", "studio-mcp", "compat"}) {
         const auto entry = release.components.find(name);
         if (entry == release.components.end()) continue;
-        const std::optional<std::string> have = readComponentVersion(installDir, name);
+        const std::optional<std::string> have = readComponentVersion(componentsDir(installDir), name);
         if (!have.has_value()) continue;
         if (compareDottedVersions(*have, entry->second.version) < 0) return true;
     }
     return false;
-}
-
-std::string flatpakLayerRelease(bool bundleBehind, const std::string& ownRelease,
-                                 const std::string& channelRelease) {
-    return bundleBehind && !ownRelease.empty() ? ownRelease : channelRelease;
-}
-
-bool flatpakLayerResolved(const ReleaseFile& answered, const std::string& wanted) {
-    return !answered.release.empty() && answered.release == wanted;
 }
 
 EnsureInstallerResult ensureInstallerBinary(const ReleaseFile& release, const std::string& baseUrl,
@@ -267,13 +261,14 @@ EnsureInstallerResult ensureInstallerBinary(const ReleaseFile& release, const st
 }
 
 std::vector<ComponentVersion> readComponentVersions(const std::string& installDir) {
+    const std::string componentsRoot = componentsDir(installDir);
     std::vector<ComponentVersion> components;
     for (const std::string& name : componentNames()) {
         // The launcher is the one asking; runUpdateCheck() supplies its entry, because which
         // binary answers for it depends on which install is being judged.
         if (name == "launcher") continue;
         components.push_back({name, componentLayout(name)->displayName, "",
-                               readComponentIdentity(installDir, name).value_or("")});
+                               readComponentIdentity(componentsRoot, name).value_or("")});
     }
     return components;
 }
@@ -342,7 +337,7 @@ UpdateResult runUpdateCheck(const std::string& baseUrl,
         !self.empty() && fs::path(self).parent_path() == fs::path(dir);
     const std::optional<std::string> launcherVersion =
         runningFromThisInstall ? std::optional<std::string>(reportedVersion(kTuxBloxVersion))
-                                : readComponentIdentity(dir, "launcher");
+                                : readComponentIdentity(componentsDir(dir), "launcher");
     if (launcherVersion.has_value()) state.installedIdentities["launcher"] = *launcherVersion;
     // The install's own launcher is what it says it is, and every other component is checked
     // against that. There is nothing else to check against: the release lives inside the
@@ -350,7 +345,7 @@ UpdateResult runUpdateCheck(const std::string& baseUrl,
     state.installedRelease = launcherVersion.value_or("");
     // What each component says its own version is, against what the channel publishes for it.
     for (const std::string& name : componentNames()) {
-        const std::optional<std::string> own = readComponentVersion(dir, name);
+        const std::optional<std::string> own = readComponentVersion(componentsDir(dir), name);
         if (own.has_value()) state.installedVersions[name] = *own;
         const auto published = result.release.components.find(name);
         if (published != result.release.components.end()) {
@@ -387,7 +382,7 @@ UpdateResult runUpdateCheck(const std::string& baseUrl,
     // and every one of them answers with the release otherwise, which is one number for all five.
     std::map<std::string, std::string> installedVersions;
     for (const std::string& name : componentNames()) {
-        const std::optional<std::string> version = readComponentVersion(dir, name);
+        const std::optional<std::string> version = readComponentVersion(componentsDir(dir), name);
         if (version.has_value() && !version->empty()) installedVersions[name] = *version;
     }
     result.changes = updateChanges(installedVersions, namedVersions);

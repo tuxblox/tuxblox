@@ -271,6 +271,37 @@ int main() {
         }
     }
 
+    // Roblox's scratch folders, one per client, under the home cache.
+    {
+        assert(robloxCacheDir("player", home.string()) ==
+               (home / ".cache/tuxblox/rbxcache/player").string());
+        assert(robloxCacheDir("studio", home.string()) ==
+               (home / ".cache/tuxblox/rbxcache/studio").string());
+
+        setenv("XDG_CACHE_HOME", "/somewhere/else", 1);
+        assert(robloxCacheDir("player", home.string()) ==
+               (home / ".cache/tuxblox/rbxcache/player").string());
+        unsetenv("XDG_CACHE_HOME");
+
+        // Nothing to guess at without a home folder.
+        assert(robloxCacheDir("studio", "").empty());
+    }
+
+    // A Temp pointing at the computer's temporary folder moves over.
+    {
+        const fs::path drive = base / "drive5";
+        const fs::path hostTmp = base / "hosttmp";
+        fs::create_directories(hostTmp);
+        fs::create_directories(drive);
+        fs::create_directory_symlink(hostTmp, drive / "Temp");
+
+        const fs::path cache = robloxCacheDir("studio", home.string());
+        fs::create_directories(cache);
+        assert(linkHostFolder(drive / "Temp", cache) == HostFolderLink::Linked);
+        assert(fs::read_symlink(drive / "Temp") == cache);
+        assert(linkHostFolder(drive / "Temp", cache) == HostFolderLink::AlreadyLinked);
+    }
+
     fs::remove_all(base);
     printf("host_folders: all tests passed\n");
     return 0;
