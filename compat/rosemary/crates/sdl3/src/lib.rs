@@ -3799,6 +3799,32 @@ pub mod video {
         }
     }
 
+    /// Let the host treat only `rects` of `window` as opaque, in its
+    /// coordinates, so alpha shows everywhere else. An empty list keeps the
+    /// whole window see-through.
+    ///
+    /// Wayland only: an X11 window's alpha is the visual's, settled when the
+    /// window was made.
+    pub fn set_window_opaque_region(window: Window, rects: &[Rect]) -> bool {
+        match host_is_wayland() {
+            true => wayland_surface(window)
+                .is_some_and(|(_, surface)| crate::wayland::set_opaque_region(surface, rects)),
+            false => false,
+        }
+    }
+
+    /// Cut `window`'s frame to `bands`, in its coordinates. An empty list
+    /// restores the whole rectangle.
+    ///
+    /// X11 only: a Wayland window shows its own alpha, so its corners are
+    /// painted rather than cut.
+    pub fn set_window_corner_shape(window: Window, bands: &[Rect]) -> bool {
+        match host_is_wayland() {
+            true => false,
+            false => crate::x11_mask::set_corner_shape(window, bands),
+        }
+    }
+
     /// The small integer SDL puts in an event to name a window.
     pub fn window_id(window: Window) -> u32 {
         let Some(f) = api().and_then(|a| a.SDL_GetWindowID) else {

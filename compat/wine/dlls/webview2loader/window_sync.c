@@ -124,7 +124,7 @@ static struct thread_hook *hooks;
  * next WM_WINDOWPOSCHANGED, not a crash or leak. */
 #define MAX_SNAPSHOT 8
 
-static void fire_tracked_callbacks(HWND hwnd)
+static void fire_tracked_callbacks(HWND hwnd, UINT message)
 {
     DWORD tid = GetCurrentThreadId();
     window_sync_callback cb_snapshot[MAX_SNAPSHOT];
@@ -154,7 +154,7 @@ static void fire_tracked_callbacks(HWND hwnd)
     }
     LeaveCriticalSection(&hook_cs);
 
-    for (i = 0; i < count; i++) cb_snapshot[i](ud_snapshot[i]);
+    for (i = 0; i < count; i++) cb_snapshot[i](ud_snapshot[i], message);
 }
 
 static LRESULT CALLBACK call_wnd_proc(int nCode, WPARAM wParam, LPARAM lParam)
@@ -165,8 +165,9 @@ static LRESULT CALLBACK call_wnd_proc(int nCode, WPARAM wParam, LPARAM lParam)
         /* WM_SHOWWINDOW as well: ShowWindow(SW_HIDE) on an ancestor does emit
          * WM_WINDOWPOSCHANGED, but a window hidden as part of its parent being
          * hidden gets only WM_SHOWWINDOW, and that is the playtest case. */
-        if (cwp->message == WM_WINDOWPOSCHANGED || cwp->message == WM_SHOWWINDOW)
-            fire_tracked_callbacks(cwp->hwnd);
+        if (cwp->message == WM_WINDOWPOSCHANGED || cwp->message == WM_SHOWWINDOW ||
+            cwp->message == WM_SETFOCUS)
+            fire_tracked_callbacks(cwp->hwnd, cwp->message);
     }
     return CallNextHookEx(NULL, nCode, wParam, lParam);
 }
@@ -178,7 +179,7 @@ static void CALLBACK win_event_proc(HWINEVENTHOOK hook, DWORD event, HWND hwnd,
                                     LONG object_id, LONG child_id, DWORD event_thread, DWORD event_time)
 {
     if (!hwnd || object_id != OBJID_WINDOW || child_id != CHILDID_SELF) return;
-    fire_tracked_callbacks(hwnd);
+    fire_tracked_callbacks(hwnd, WM_WINDOWPOSCHANGED);
 }
 
 /* Review fix (Important finding, post-Task-5): window_hook_track hands

@@ -53,19 +53,6 @@ static bool looksLikeValidKeyFileValue(const std::string& contents) {
     return true;
 }
 
-// A proton_shortcuts entry exactly as winemenubuilder writes it: four literal
-// backslashes per separator, and a trailing empty "" argument.
-static std::string sourceEntry(const std::string& name, const std::string& exeLeaf,
-                               const std::string& icon) {
-    return "[Desktop Entry]\n"
-           "Name=" + name + "\n"
-           "Exec=\"C:\\\\\\\\users\\\\\\\\user\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Roblox\\\\\\\\Versions"
-           "\\\\\\\\version-abc\\\\\\\\" + exeLeaf + "\" \"\"\n"
-           "Type=Application\n"
-           "StartupNotify=true\n"
-           "Icon=" + icon + "\n"
-           "StartupWMClass=" + exeLeaf + "\n";
-}
 
 int main() {
     using namespace tuxblox;
@@ -90,30 +77,22 @@ int main() {
     fs::remove_all(tmp);
 
     const fs::path installDir = tmp / "install";
-    const fs::path shortcuts = installDir / "runtime" / "pfx" / "drive_c" / "proton_shortcuts";
     const fs::path appsDir = tmp / "applications";
     const fs::path iconsDir = tmp / "icons" / "hicolor";
     fs::create_directories(appsDir);
 
     initLauncherFlags(installDir.string());
 
-    writeAll(shortcuts / "Roblox Studio.desktop",
-             sourceEntry("Roblox Studio", "RobloxStudioBeta.exe", "393D_RobloxStudioBeta.0"));
-    writeAll(shortcuts / "Roblox Player.desktop",
-             sourceEntry("Roblox Player", "RobloxPlayerBeta.exe", "393D_RobloxPlayerBeta.0"));
-    // Not Roblox -- must be skipped, not published to the user's app menu.
-    writeAll(shortcuts / "Notepad.desktop",
-             sourceEntry("Notepad", "notepad.exe", "notepad.0"));
-
-    writeAll(shortcuts / "icons" / "48x48" / "apps" / "393D_RobloxStudioBeta.0.png", "PNG48");
-    writeAll(shortcuts / "icons" / "256x256" / "apps" / "393D_RobloxStudioBeta.0.png", "PNG256");
+    const fs::path versionsDir = installDir / "runtime" / "pfx" / "drive_c" / "users" /
+                                 "user" / "AppData" / "Local" / "Roblox" / "Versions";
+    writeAll(versionsDir / "version-abc" / "RobloxStudioBeta.exe", "MZ");
+    writeAll(versionsDir / "version-abc" / "RobloxPlayerBeta.exe", "MZ");
 
     exportPrefixShortcutsTo(installDir.string(), "/opt/tuxblox/TuxBloxLauncher",
                             appsDir.string(), iconsDir.string());
 
     assert(fs::exists(appsDir / "tuxblox-roblox-studio.desktop"));
     assert(fs::exists(appsDir / "tuxblox-roblox-player.desktop"));
-    assert(!fs::exists(appsDir / "tuxblox-roblox-notepad.desktop"));
 
     const std::string studio = readAll(appsDir / "tuxblox-roblox-studio.desktop");
     assert(studio.find("Name=Roblox Studio\n") != std::string::npos);
@@ -121,40 +100,15 @@ int main() {
     // Application searches read Keywords but not Comment, so an entry named
     // "Roblox Studio" is otherwise unfindable by "tuxblox" or "wine".
     assert(studio.find("Keywords=Wine;TuxBlox;Roblox;Game;\n") != std::string::npos);
-    // Finding 1 regression pin: the Exec= value must be written back in its
-    // still-ESCAPED (winemenubuilder four-backslash) form -- the same bytes
-    // that were in the source entry's own Exec= line -- not the human-
-    // readable single-backslash path. A single backslash here is `\u`, an
-    // invalid key-file escape, and GIO refuses to load the *entire* file
-    // over it (not just this key). See wine_shortcut_export.cpp's comment on
-    // escapedExe for the reasoning; this used to assert exactly the broken
-    // single-backslash bytes, pinning the bug instead of catching it.
-    assert(studio.find(
-               "Exec=\"/opt/tuxblox/TuxBloxLauncher\" --run-exe "
-               "\"C:\\\\\\\\users\\\\\\\\user\\\\\\\\AppData\\\\\\\\Local\\\\\\\\Roblox\\\\\\\\Versions"
-               "\\\\\\\\version-abc\\\\\\\\RobloxStudioBeta.exe\"\n")
-           != std::string::npos);
-    // Cheap stand-in for "GIO's key-file parser accepts this file": every
-    // backslash in a Desktop Entry value must begin one of the five defined
-    // escapes (\s \n \t \r \\); anything else -- like the bare `\u` the
-    // original bug produced -- is what made GIO refuse the whole file. This
-    // is checked without linking GLib/GIO or shelling out to python3, so it
-    // runs everywhere ctest does; the interactive python3+GObject-Introspection
-    // check in the design doc is the authoritative, heavier proof against the
-    // real library.
+    // The launcher writes this entry itself, so it carries a launch flag and
+    // never a recorded version path that Roblox's next update would break.
+    assert(studio.find("--launch-studio\n") != std::string::npos);
+    assert(studio.find("version-abc") == std::string::npos);
+    assert(studio.find("--run-exe") == std::string::npos);
     assert(looksLikeValidKeyFileValue(studio));
-    // Icons are renamed to a deterministic, TuxBlox-owned name so uninstall can
-    // remove exactly what we installed without touching another prefix's icons.
-    assert(studio.find("Icon=tuxblox-roblox-studio\n") != std::string::npos);
-    assert(readAll(iconsDir / "48x48" / "apps" / "tuxblox-roblox-studio.png") == "PNG48");
-    assert(readAll(iconsDir / "256x256" / "apps" / "tuxblox-roblox-studio.png") == "PNG256");
 
-    // No icon in the source tree -> fall back to the TuxBlox icon.
-    const std::string player = readAll(appsDir / "tuxblox-roblox-player.desktop");
-    assert(player.find("Icon=tuxblox\n") != std::string::npos);
-
-    // Pruning: a source entry that disappears takes its export with it.
-    fs::remove(shortcuts / "Roblox Player.desktop");
+    // Pruning: a client that disappears takes its entry with it.
+    fs::remove(versionsDir / "version-abc" / "RobloxPlayerBeta.exe");
     exportPrefixShortcutsTo(installDir.string(), "/opt/tuxblox/TuxBloxLauncher",
                             appsDir.string(), iconsDir.string());
     assert(!fs::exists(appsDir / "tuxblox-roblox-player.desktop"));
@@ -174,13 +128,12 @@ int main() {
     {
         const fs::path freshTmp = tmp / "fresh";
         const fs::path freshInstall = freshTmp / "install";
-        const fs::path freshShortcuts =
-            freshInstall / "runtime" / "pfx" / "drive_c" / "proton_shortcuts";
         const fs::path freshAppsDir = freshTmp / "does" / "not" / "exist" / "applications";
         const fs::path freshIconsDir = freshTmp / "icons" / "hicolor";
 
-        writeAll(freshShortcuts / "Roblox Studio.desktop",
-                 sourceEntry("Roblox Studio", "RobloxStudioBeta.exe", "393D_RobloxStudioBeta.0"));
+        writeAll(freshInstall / "runtime" / "pfx" / "drive_c" / "users" / "user" / "AppData" /
+                     "Local" / "Roblox" / "Versions" / "version-abc" / "RobloxStudioBeta.exe",
+                 "MZ");
 
         assert(!fs::exists(freshAppsDir));
         exportPrefixShortcutsTo(freshInstall.string(), "/opt/tuxblox/TuxBloxLauncher",
@@ -290,13 +243,6 @@ int main() {
         for (const char* size : sizes)
             writeAll(macIcons / size / "apps" / "tuxblox-roblox-player.png", "WINDOWSPNG");
 
-        // A Windows Player left a shortcut behind. It must not replace the
-        // entry that starts the macOS client.
-        const fs::path macShortcuts =
-            macInstall / "runtime" / "pfx" / "drive_c" / "proton_shortcuts";
-        writeAll(macShortcuts / "Roblox Player.desktop",
-                 sourceEntry("Roblox Player", "RobloxPlayerBeta.exe", "393D_RobloxPlayerBeta.0"));
-
         exportPrefixShortcutsTo(macInstall.string(), "/opt/tuxblox/TuxBloxLauncher",
                                 macApps.string(), macIcons.string());
 
@@ -318,9 +264,7 @@ int main() {
         for (const char* size : sizes)
             assert(readAll(macIcons / size / "apps" / "tuxblox-roblox-player.png") != "WINDOWSPNG");
 
-        // Removing the client and its leftover Windows shortcut takes the
-        // entry away again.
-        fs::remove_all(macShortcuts);
+        // Removing the client takes the entry away again.
         fs::remove_all(macRoot);
         exportPrefixShortcutsTo(macInstall.string(), "/opt/tuxblox/TuxBloxLauncher",
                                 macApps.string(), macIcons.string());

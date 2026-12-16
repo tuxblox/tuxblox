@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tuxblox\n"
 "Report-Msgid-Bugs-To: cherry@tuxblox.net\n"
-"POT-Creation-Date: 2026-12-12 14:13+0300\n"
+"POT-Creation-Date: 2026-12-15 22:41+0300\n"
 "Last-Translator: Yan Henridev <228758946+yanhenrique-"
 "dev@users.noreply.github.com>\n"
 "Language-Team: Brazilian Portuguese\n"
@@ -90,10 +90,6 @@ msgstr "Automático"
 msgid "Automatic (1: {0})"
 msgstr "Automático (1: {0})"
 
-#, fuzzy
-msgid "Automatic Roblox updates"
-msgstr "Atualizações automáticas"
-
 msgid "Automatic updates"
 msgstr "Atualizações automáticas"
 
@@ -102,6 +98,16 @@ msgid "Automatically close this window whenever Roblox starts"
 msgstr "Fecha esta janela automaticamente sempre que o Roblox iniciar."
 
 msgid "Breakpoint"
+msgstr ""
+
+#, fuzzy
+msgid "Bug Report Sent"
+msgstr "Relatar"
+
+#, c++-format
+msgid ""
+"Bug report has been sent successfully. Thanks for helping TuxBlox.\n"
+"Reference ID: {0}"
 msgstr ""
 
 msgid "CPU"
@@ -297,9 +303,6 @@ msgstr "Documentação"
 msgid "Done"
 msgstr "Concluído"
 
-msgid "Download this client again, or remove it"
-msgstr ""
-
 msgid "Downloading Roblox Player"
 msgstr "Baixando o Roblox Player"
 
@@ -373,6 +376,9 @@ msgstr "Extraindo {0}"
 msgid "Failed"
 msgstr "Falhou"
 
+msgid "Failed to Send Bug Report"
+msgstr ""
+
 msgid "Failed to Update Roblox"
 msgstr "Falha ao atualizar o Roblox"
 
@@ -405,6 +411,26 @@ msgstr "Falha ao ler {0}: {1}"
 #, c++-format
 msgid "Failed to remove {0}: {1}"
 msgstr "Falha ao remover {0}: {1}"
+
+msgid ""
+"Failed to send the bug report because of an unknown error. Please try again "
+"later."
+msgstr ""
+
+msgid ""
+"Failed to send the bug report because the server took too long to respond. "
+"Please try again later."
+msgstr ""
+
+msgid ""
+"Failed to send the bug report because you are currently being rate limited "
+"by the server. Please try again later."
+msgstr ""
+
+msgid ""
+"Failed to send the bug report due to a server error. This is most likely not "
+"an issue on your side. Please try again later."
+msgstr ""
 
 msgid ""
 "Failed to verify the integrity of Roblox. Some files might be unsigned or "
@@ -491,9 +517,6 @@ msgstr "Instalar e iniciar"
 msgid "Install TuxBlox updates without asking"
 msgstr "Instalar atualizações do TuxBlox sem perguntar."
 
-msgid "Install a new Roblox version when one is out"
-msgstr ""
-
 #, c++-format
 msgid "Installed {0}"
 msgstr "Instalado {0}"
@@ -511,6 +534,9 @@ msgstr "Instalando {0}"
 #, fuzzy
 msgid "Installing…"
 msgstr "Desinstalando…"
+
+msgid "Interface"
+msgstr ""
 
 msgid "Interrupted"
 msgstr ""
@@ -562,6 +588,9 @@ msgstr ""
 msgid "Linux 6.7 or newer"
 msgstr "Linux 6.7 ou mais recente"
 
+msgid "Luau system menu"
+msgstr ""
+
 msgid "Memory"
 msgstr ""
 
@@ -595,6 +624,9 @@ msgstr "Valor ausente para --release."
 #, c++-format
 msgid "NVIDIA driver {0} or newer"
 msgstr "Driver NVIDIA {0} ou mais recente"
+
+msgid "New Open and Save dialogs"
+msgstr ""
 
 msgid "Next match"
 msgstr "Próxima correspondência"
@@ -683,6 +715,9 @@ msgstr "Notificar localização do servidor"
 msgid "OK"
 msgstr "OK"
 
+msgid "Occlusion worker threads"
+msgstr ""
+
 msgid "Off"
 msgstr ""
 
@@ -755,9 +790,9 @@ msgstr ""
 "Registra muito mais informações nos logs de sessão. Ative se estiver "
 "relatando um bug."
 
-#, fuzzy
-msgid "Reinstall"
-msgstr "Desinstalar"
+#, c++-format
+msgid "Reference ID: {0}"
+msgstr ""
 
 #, c++-format
 msgid "Release {0}"
@@ -791,10 +826,6 @@ msgstr "O release {0} não inclui um atualizador para o qual transferir."
 msgid "Release {0} publishes no updater to hand over to."
 msgstr "O release {0} não inclui um atualizador para o qual transferir."
 
-#, fuzzy, c++-format
-msgid "Remove {0}?"
-msgstr "Remover"
-
 msgid "Removes Roblox's cached files. They're created again when needed."
 msgstr ""
 
@@ -826,6 +857,13 @@ msgstr "Relatar"
 #, fuzzy
 msgid "Report a bug"
 msgstr "Relatar"
+
+#, fuzzy
+msgid "Report bug"
+msgstr "Relatar"
+
+msgid "Report session to TuxBlox?"
+msgstr ""
 
 msgid "Reset"
 msgstr ""
@@ -881,6 +919,9 @@ msgid ""
 "current release to install yet."
 msgstr ""
 
+msgid "Roblox is already installing"
+msgstr ""
+
 msgid ""
 "Roblox is not offering a newer version than the current release right now, "
 "so there is nothing to install."
@@ -921,9 +962,6 @@ msgstr ""
 
 #, c++-format
 msgid "Running · {0}"
-msgstr ""
-
-msgid "Save"
 msgstr ""
 
 #, fuzzy
@@ -1027,6 +1065,9 @@ msgstr "Parando…"
 msgid "Studio"
 msgstr "Iniciar Studio"
 
+msgid "Studio draws its own menu bar instead of asking the system for one"
+msgstr ""
+
 msgid ""
 "Synchronize Roblox's frame rate limit with your monitor's refresh rate at "
 "the presentation level"
@@ -1058,9 +1099,6 @@ msgid "The Studio MCP gateway is not installed."
 msgstr ""
 
 msgid "The cache could not be cleared. Close Roblox and try again."
-msgstr ""
-
-msgid "The client's files are deleted. Launching installs it again."
 msgstr ""
 
 msgid "The flags need to be in curly brackets, like {\"FlagName\": \"true\"}."
@@ -1148,6 +1186,11 @@ msgstr ""
 #, c++-format
 msgid "This is not valid JSON: {0}"
 msgstr "Este não é um JSON válido: {0}"
+
+msgid ""
+"This will report the session logs and necessary device information to "
+"TuxBlox. Check our Privacy Policy for what is collected:"
+msgstr ""
 
 msgid "TuxBlox"
 msgstr "TuxBlox"
@@ -1273,6 +1316,10 @@ msgid ""
 msgstr ""
 "TuxBlox: recusa executar como root. Execute como um usuário normal ou passe "
 "--allow-root se tiver um motivo específico."
+
+#, fuzzy
+msgid "Unable to report session"
+msgstr "Encerrar sessão"
 
 msgid "Uninstall"
 msgstr "Desinstalar"
@@ -1489,6 +1536,14 @@ msgstr "Deseja atualizar?"
 msgid "You can change these later in {0}."
 msgstr ""
 
+#, fuzzy
+msgid ""
+"You seem to be offline. You need to be online to report sessions. If you are "
+"online, please check your internet connection and try again later."
+msgstr ""
+"Algo deu errado ao tentar atualizar o Roblox, então a atualização foi "
+"ignorada. Verifique sua conexão com a internet e tente novamente."
+
 msgid "already running"
 msgstr "já em execução"
 
@@ -1578,11 +1633,17 @@ msgid_plural "{} sessions running"
 msgstr[0] "Nada em execução"
 msgstr[1] "Nada em execução"
 
-#, c++-format
-msgid "{} unsaved change"
-msgid_plural "{} unsaved changes"
-msgstr[0] ""
-msgstr[1] ""
+#, fuzzy
+#~ msgid "Reinstall"
+#~ msgstr "Desinstalar"
+
+#, fuzzy, c++-format
+#~ msgid "Remove {0}?"
+#~ msgstr "Remover"
+
+#, fuzzy
+#~ msgid "Automatic Roblox updates"
+#~ msgstr "Atualizações automáticas"
 
 #~ msgid "Channel"
 #~ msgstr "Canal"
@@ -1758,9 +1819,6 @@ msgstr[1] ""
 
 #~ msgid "Set active"
 #~ msgstr "Definir como ativa"
-
-#~ msgid "Stop session"
-#~ msgstr "Encerrar sessão"
 
 #~ msgid "Takes effect after restarting TuxBlox."
 #~ msgstr "Aplica-se após reiniciar o TuxBlox."

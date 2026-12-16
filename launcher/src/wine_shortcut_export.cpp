@@ -76,28 +76,6 @@ std::string trimCR(std::string s) {
     return s;
 }
 
-std::string windowsBasename(const std::string& winPath) {
-    const size_t slash = winPath.find_last_of("\\/");
-    return slash == std::string::npos ? winPath : winPath.substr(slash + 1);
-}
-
-// Reads a flat key=value .desktop file. proton_shortcuts entries have exactly
-// one [Desktop Entry] group, so no group tracking is needed.
-std::string desktopValue(const std::string& contents, const std::string& key) {
-    size_t pos = 0;
-    while (pos <= contents.size()) {
-        size_t end = contents.find('\n', pos);
-        if (end == std::string::npos) end = contents.size();
-        const std::string line = trimCR(contents.substr(pos, end - pos));
-        if (line.compare(0, key.size(), key) == 0 && line.size() > key.size() &&
-            line[key.size()] == '=')
-            return line.substr(key.size() + 1);
-        if (end == contents.size()) break;
-        pos = end + 1;
-    }
-    return "";
-}
-
 std::string readWholeFile(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) return "";
@@ -216,36 +194,6 @@ std::string writeMacClientIcon(const std::string& installDir, const std::string&
         player ? kAssetRobloxPlayerLen : kAssetRobloxStudioLen);
     if (!writeFileAtomic(dir / (name + ".svg"), svg)) return std::string();
     return name;
-}
-
-// Copies the icon named by the source entry into every size bucket that has
-// one, under a deterministic TuxBlox-owned name. Returns the Icon= value to
-// write, or "" if nothing was copied. Each copy lands via a temp file +
-// rename() for the same reason writeFileAtomic() does.
-std::string copyIcons(const fs::path& srcIconsRoot, const std::string& sourceIconName,
-                       const fs::path& iconsDir, const std::string& slug) {
-    if (sourceIconName.empty()) return "";
-    const std::string destName = std::string("tuxblox-roblox-") + slug;
-    bool copiedAny = false;
-    for (const int side : kIconSides) {
-        const fs::path src = srcIconsRoot / sizeDir(side) / "apps" / (sourceIconName + ".png");
-        std::error_code ec;
-        if (!fs::exists(src, ec) || ec) continue;
-        const fs::path destDir = iconsDir / sizeDir(side) / "apps";
-        fs::create_directories(destDir, ec);
-        if (ec) continue;
-        const fs::path dest = destDir / (destName + ".png");
-        const fs::path tmp = fs::path(dest.string() + tempSuffix());
-        fs::copy_file(src, tmp, fs::copy_options::overwrite_existing, ec);
-        if (ec) continue;
-        fs::rename(tmp, dest, ec);
-        if (ec) {
-            fs::remove(tmp, ec);
-            continue;
-        }
-        copiedAny = true;
-    }
-    return copiedAny ? destName : "";
 }
 
 } // namespace
@@ -503,9 +451,6 @@ int removeGeneratedDesktopShortcuts(const std::string& desktopDir) {
 void exportPrefixShortcutsTo(const std::string& installDir, const std::string& launcherExePath,
                              const std::string& appsDir, const std::string& iconsDir) {
     try {
-        const fs::path shortcutsDir =
-            fs::path(installDir) / "runtime" / "pfx" / "drive_c" / "proton_shortcuts";
-
         // Correction to the brief: the real call path (watch_launch.cpp, after
         // a session ends) has no reason to have created ~/.local/share/applications
         // first, so this must create it rather than assume the caller did.
@@ -515,76 +460,8 @@ void exportPrefixShortcutsTo(const std::string& installDir, const std::string& l
         const bool macPlayer = macclient::hasInstalledClient(installDir);
         const bool macStudio = macclient::hasInstalledClient(installDir, LaunchTarget::Studio);
 
-        std::vector<std::string> produced;
-
-        std::error_code ec;
-        fs::directory_iterator it(shortcutsDir, ec);
-        if (!ec) {
-            for (const auto& entry : it) {
-                if (entry.path().extension() != ".desktop") continue;
-
-                const std::string contents = readWholeFile(entry.path());
-                // Keep the escaped substring as-is for the Exec= line we write
-                // below (a desktop-entry value needs backslashes re-escaped,
-                // and winemenubuilder's own four-backslash form already
-                // round-trips through GIO correctly -- see
-                // unescapeWinemenubuilderPath()'s comment for where that form
-                // comes from). Only the basename match needs the unescaped
-                // path.
-                const std::string escapedExe = quotedExecValue(desktopValue(contents, "Exec"));
-                const std::string exe = unescapeWinemenubuilderPath(escapedExe);
-                if (exe.empty()) continue;
-
-                const std::string leaf = toLower(windowsBasename(exe));
-                const char* slug = nullptr;
-                for (const auto& t : exportTargets())
-                    if (leaf == t.exeLeaf) slug = t.slug;
-                if (!slug) continue; // not Roblox -- don't publish it
-                if (macPlayer && std::string(slug) == "player") continue;
-                if (macStudio && std::string(slug) == "studio") continue;
-
-                std::string name = desktopValue(contents, "Name");
-                if (name.empty()) name = windowsBasename(exe);
-                const std::string wmClass = desktopValue(contents, "StartupWMClass");
-
-                std::string icon = copyIcons(shortcutsDir / "icons",
-                                              desktopValue(contents, "Icon"), iconsDir, slug);
-                if (icon.empty()) icon = "tuxblox";
-
-                const std::string id = std::string("tuxblox-roblox-") + slug + ".desktop";
-                std::ostringstream out;
-                out << "[Desktop Entry]\n"
-                       "Type=Application\n"
-                       "Name=" << name << "\n"
-                       "Comment=via TuxBlox\n"
-                       // Application searches read Keywords but not Comment,
-                       // so without these an entry named "Roblox Studio" is
-                       // unfindable by "tuxblox" or "wine".
-                       "Keywords=Wine;TuxBlox;Roblox;Game;\n"
-                       // --run-exe re-resolves the current version rather than
-                       // launching this recorded path, so the entry keeps
-                       // working after Roblox updates -- see main.cpp. The
-                       // path is written back in its still-escaped form
-                       // (escapedExe), not the human-readable `exe` -- see
-                       // the comment above where escapedExe is computed.
-                       "Exec=\"" << launcherCommandPath(launcherExePath) << "\" --run-exe \"" << escapedExe << "\"\n"
-                       "Icon=" << icon << "\n"
-                       "Terminal=false\n"
-                       "StartupNotify=true\n";
-                if (!wmClass.empty()) out << "StartupWMClass=" << wmClass << "\n";
-                out << "Categories=Game;\n";
-                if (writeFileAtomic(fs::path(appsDir) / id, out.str())) produced.push_back(id);
-            }
-        }
-
-        // No Windows shortcut produced this one. Write our own entry while the
-        // program is installed, and remove it only once it has gone (Roblox
-        // uninstalled, prefix wiped). Only ever touches the ids this function owns.
         for (const auto& t : exportTargets()) {
             const std::string legacyId = std::string("tuxblox-roblox-") + t.slug + ".desktop";
-            bool stillThere = false;
-            for (const auto& p : produced) if (p == legacyId) stillThere = true;
-            if (stillThere) continue;
             // The macOS backend keeps the Player outside the Windows version
             // tree, so the usual check cannot see it. The entry is only useful
             // while the backend is on: with the flag off, --launch-player would

@@ -188,6 +188,29 @@ int main() {
         assert(fs::is_symlink(account / "files" / "elsewhere"));
     }
 
+    // home paths need no link, hidden ones still do
+    {
+        const fs::path homeInstall = tmp / "home-install";
+        const fs::path homeDriveC = homeInstall / "runtime" / "pfx" / "drive_c";
+        fs::create_directories(homeDriveC / "users" / "cherry");
+
+        const fs::path home = tmp / "home-of-cherry";
+        fs::create_directories(home / "Projects" / "maps");
+        writeAll(home / "Projects" / "maps" / "town.rbxl", "x");
+        fs::create_directories(home / ".hidden");
+        writeAll(home / ".hidden" / "secret.rbxl", "x");
+        setenv("HOME", home.c_str(), 1);
+
+        const std::string mapped = bridgeHostPathIntoPrefix(
+                homeInstall.string(), (home / "Projects" / "maps" / "town.rbxl").string());
+        assert(mapped == "C:\\Users\\cherry\\files\\Projects\\maps\\town.rbxl");
+        assert(!fs::exists(homeDriveC / "users" / "cherry" / "files"));
+
+        const std::string hidden = bridgeHostPathIntoPrefix(
+                homeInstall.string(), (home / ".hidden" / "secret.rbxl").string());
+        assert(hidden == bridgeWindowsRoot(homeInstall.string()) + "\\.hidden\\secret.rbxl");
+    }
+
     fs::remove_all(tmp);
     std::printf("prefix_file_bridge: all tests passed\n");
     return 0;

@@ -2537,8 +2537,7 @@ static UINT monitor_get_dpi( struct monitor *monitor, MONITOR_DPI_TYPE type, UIN
         num = source->physical.dmPelsWidth;
         den = source->current.dmPelsWidth;
         d = gcd( num * dpi, den );
-        assert( num * dpi / d < 65536 );
-        assert( den / d < 65536 );
+        if (num * dpi / d >= 65536 || den / d >= 65536) goto plain;
         den /= d;
         if (den == 1) den = 0;
         *dpi_x = (den << 16) | (num * dpi / d);
@@ -2546,8 +2545,7 @@ static UINT monitor_get_dpi( struct monitor *monitor, MONITOR_DPI_TYPE type, UIN
         num = source->physical.dmPelsHeight;
         den = source->current.dmPelsHeight;
         d = gcd( num * dpi, den );
-        assert( num * dpi / d < 65536 );
-        assert( den / d < 65536 );
+        if (num * dpi / d >= 65536 || den / d >= 65536) goto plain;
         den /= d;
         if (den == 1) den = 0;
         *dpi_y = (den << 16) | (num * dpi / d);
@@ -2556,8 +2554,10 @@ static UINT monitor_get_dpi( struct monitor *monitor, MONITOR_DPI_TYPE type, UIN
             dpi_ret = *dpi_x;
         else
             dpi_ret = *dpi_y;
+        return dpi_ret;
     }
-    else dpi_ret = *dpi_x = *dpi_y = dpi;
+plain:
+    dpi_ret = *dpi_x = *dpi_y = dpi;
 
     return dpi_ret;
 }
@@ -5928,7 +5928,7 @@ static TWIPS_ENTRY( ICONHORIZONTALSPACING, -1125, METRICS_KEY, "IconSpacing" );
 static TWIPS_ENTRY( ICONVERTICALSPACING, -1125, METRICS_KEY, "IconVerticalSpacing" );
 static TWIPS_ENTRY( MENUHEIGHT, -270, METRICS_KEY, "MenuHeight" );
 static TWIPS_ENTRY( MENUWIDTH, -270, METRICS_KEY, "MenuWidth" );
-static TWIPS_ENTRY( PADDEDBORDERWIDTH, 0, METRICS_KEY, "PaddedBorderWidth" );
+static TWIPS_ENTRY( PADDEDBORDERWIDTH, -120, METRICS_KEY, "PaddedBorderWidth" );
 static TWIPS_ENTRY( SCROLLHEIGHT, -240, METRICS_KEY, "ScrollHeight" );
 static TWIPS_ENTRY( SCROLLWIDTH, -240, METRICS_KEY, "ScrollWidth" );
 static TWIPS_ENTRY( SMCAPTIONHEIGHT, -225, METRICS_KEY, "SmCaptionHeight" );
@@ -7517,6 +7517,9 @@ int get_system_metrics_for_dpi( int index, unsigned int dpi )
         get_entry_dpi( &entry_BORDER, 0, &ret, dpi );
         ret = max( ret, 1 );
         return get_system_metrics_for_dpi( SM_CYDLGFRAME, dpi ) + ret;
+    case SM_CXPADDEDBORDER:
+        get_entry_dpi( &entry_PADDEDBORDERWIDTH, 0, &ret, dpi );
+        return ret;
     case SM_CXICONSPACING:
         im.cbSize = sizeof(im);
         NtUserSystemParametersInfoForDpi( SPI_GETICONMETRICS, sizeof(im), &im, 0, dpi );

@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace tuxblox;
@@ -64,6 +65,13 @@ void a_missing_cache_measures_zero() {
 void the_path_follows_the_drive_rather_than_the_install_root() {
     const std::string expected = robloxDataDir("/opt/tuxblox") + "/rbx-storage";
     assert(clientCachePath("/opt/tuxblox") == expected);
+}
+
+void both_halves_are_measured() {
+    const std::vector<std::string> paths = clientCachePaths("/opt/tuxblox");
+    assert(paths.size() == 2);
+    assert(paths[0] == clientCachePath("/opt/tuxblox"));
+    assert(paths[1] == "/opt/tuxblox/RobloxPlayer/rbx-storage");
 }
 
 void clearing_leaves_the_folder_behind() {
@@ -121,6 +129,7 @@ int main() {
     it_adds_up_the_shards();
     a_missing_cache_measures_zero();
     the_path_follows_the_drive_rather_than_the_install_root();
+    both_halves_are_measured();
     clearing_leaves_the_folder_behind();
     clearing_a_path_that_is_not_a_cache_is_refused();
     clearing_something_that_is_not_there_is_refused();

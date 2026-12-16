@@ -31,6 +31,102 @@ pub struct Lights {
     pub zoomable: bool,
 }
 
+impl Lights {
+    pub fn has(self, part: Part) -> bool {
+        match part {
+            Part::Close => self.closable,
+            Part::Minimize => self.minimizable,
+            Part::Zoom => self.zoomable,
+            _ => false,
+        }
+    }
+}
+
+/// What a light is drawn from, apart from the theme.
+#[derive(Clone, Copy, Debug)]
+pub struct LightState {
+    pub lights: Lights,
+    /// Whether the window is the key window.
+    pub active: bool,
+    /// Any of the three is hovered; all the glyphs then show.
+    pub group_hovered: bool,
+    pub pressed: bool,
+}
+
+/// Draw one window button at `rect`.
+pub fn paint_light(
+    canvas: &mut Canvas,
+    part: Part,
+    rect: Rect,
+    theme: &Theme,
+    state: LightState,
+) {
+    let center = rect.center();
+    let radius = theme.light_diameter / 2.0;
+    let enabled = state.lights.has(part);
+    let colored = enabled && (state.active || state.group_hovered);
+    let mut fill = match (colored, part) {
+        (false, _) => theme.light_inactive,
+        (true, Part::Close) => theme.close,
+        (true, Part::Minimize) => theme.minimize,
+        (true, _) => theme.zoom,
+    };
+    if enabled && state.pressed {
+        fill = fill.mix(Color::rgb(0, 0, 0), 0.2);
+    }
+    canvas.fill_circle(center, radius, fill);
+    let ring = Rect::new(
+        center.x - radius,
+        center.y - radius,
+        radius * 2.0,
+        radius * 2.0,
+    );
+    canvas.stroke_rounded_rect(ring, radius, 0.5, theme.light_border);
+    if !(enabled && state.group_hovered) {
+        return;
+    }
+    let glyph = theme.light_glyph;
+    let arm = radius * 0.45;
+    let width = 1.1;
+    match part {
+        Part::Close => {
+            canvas.stroke_line(
+                Point::new(center.x - arm, center.y - arm),
+                Point::new(center.x + arm, center.y + arm),
+                width,
+                glyph,
+            );
+            canvas.stroke_line(
+                Point::new(center.x - arm, center.y + arm),
+                Point::new(center.x + arm, center.y - arm),
+                width,
+                glyph,
+            );
+        }
+        Part::Minimize => canvas.stroke_line(
+            Point::new(center.x - arm * 1.2, center.y),
+            Point::new(center.x + arm * 1.2, center.y),
+            width,
+            glyph,
+        ),
+        _ => {
+            let arm = arm * 1.2;
+            canvas.stroke_line(
+                Point::new(center.x - arm, center.y),
+                Point::new(center.x + arm, center.y),
+                width,
+                glyph,
+            );
+            canvas.stroke_line(
+                Point::new(center.x, center.y - arm),
+                Point::new(center.x, center.y + arm),
+                width,
+                glyph,
+            );
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MenuTitle {
     pub title: String,
@@ -113,84 +209,22 @@ impl Bar {
             .collect()
     }
 
-    fn light_enabled(&self, part: Part) -> bool {
-        let Some(lights) = self.lights else {
-            return false;
-        };
-        match part {
-            Part::Close => lights.closable,
-            Part::Minimize => lights.minimizable,
-            Part::Zoom => lights.zoomable,
-            _ => false,
-        }
-    }
-
     fn paint_light(&self, canvas: &mut Canvas, part: Part, rect: Rect, theme: &Theme) {
-        let center = rect.center();
-        let radius = theme.light_diameter / 2.0;
-        let enabled = self.light_enabled(part);
-        let group_hovered = self.hover.is_some_and(Part::is_light);
-        let colored = enabled && (self.active || group_hovered);
-        let mut fill = match (colored, part) {
-            (false, _) => theme.light_inactive,
-            (true, Part::Close) => theme.close,
-            (true, Part::Minimize) => theme.minimize,
-            (true, _) => theme.zoom,
-        };
-        if enabled && self.pressed == Some(part) {
-            fill = fill.mix(Color::rgb(0, 0, 0), 0.2);
-        }
-        canvas.fill_circle(center, radius, fill);
-        let ring = Rect::new(
-            center.x - radius,
-            center.y - radius,
-            radius * 2.0,
-            radius * 2.0,
-        );
-        canvas.stroke_rounded_rect(ring, radius, 0.5, theme.light_border);
-        if !(enabled && group_hovered) {
+        let Some(lights) = self.lights else {
             return;
-        }
-        let glyph = theme.light_glyph;
-        let arm = radius * 0.45;
-        let width = 1.1;
-        match part {
-            Part::Close => {
-                canvas.stroke_line(
-                    Point::new(center.x - arm, center.y - arm),
-                    Point::new(center.x + arm, center.y + arm),
-                    width,
-                    glyph,
-                );
-                canvas.stroke_line(
-                    Point::new(center.x - arm, center.y + arm),
-                    Point::new(center.x + arm, center.y - arm),
-                    width,
-                    glyph,
-                );
-            }
-            Part::Minimize => canvas.stroke_line(
-                Point::new(center.x - arm * 1.2, center.y),
-                Point::new(center.x + arm * 1.2, center.y),
-                width,
-                glyph,
-            ),
-            _ => {
-                let arm = arm * 1.2;
-                canvas.stroke_line(
-                    Point::new(center.x - arm, center.y),
-                    Point::new(center.x + arm, center.y),
-                    width,
-                    glyph,
-                );
-                canvas.stroke_line(
-                    Point::new(center.x, center.y - arm),
-                    Point::new(center.x, center.y + arm),
-                    width,
-                    glyph,
-                );
-            }
-        }
+        };
+        paint_light(
+            canvas,
+            part,
+            rect,
+            theme,
+            LightState {
+                lights,
+                active: self.active,
+                group_hovered: self.hover.is_some_and(Part::is_light),
+                pressed: self.pressed == Some(part),
+            },
+        );
     }
 }
 

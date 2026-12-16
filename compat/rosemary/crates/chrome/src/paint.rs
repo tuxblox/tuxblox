@@ -534,6 +534,46 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Draw `mask` into `rect` in `color`, taking only its alpha.
+    pub fn draw_mask(&mut self, mask: &Image, rect: Rect, color: Color) {
+        if mask.width == 0 || mask.height == 0 || mask.pixels.len() < mask.width * mask.height * 4 {
+            return;
+        }
+        let s = self.scale;
+        let area = Area {
+            left: (rect.x * s).round() as i32,
+            top: (rect.y * s).round() as i32,
+            right: (rect.right() * s).round() as i32,
+            bottom: (rect.bottom() * s).round() as i32,
+        };
+        let clip = area.intersection(self.clip());
+        if area.is_empty() || clip.is_empty() {
+            return;
+        }
+        let across = mask.width as f32 / (area.right - area.left) as f32;
+        let down = mask.height as f32 / (area.bottom - area.top) as f32;
+        let span = |start: f32, step: f32, limit: usize| {
+            let first = (start.floor() as usize).min(limit - 1);
+            let last = ((start + step).ceil() as usize).clamp(first + 1, limit);
+            first..last
+        };
+        for y in clip.top..clip.bottom {
+            let rows = span((y - area.top) as f32 * down, down, mask.height);
+            for x in clip.left..clip.right {
+                let columns = span((x - area.left) as f32 * across, across, mask.width);
+                let mut sum = 0.0f32;
+                let mut count = 0.0;
+                for row in rows.clone() {
+                    for column in columns.clone() {
+                        sum += f32::from(mask.pixels[(row * mask.width + column) * 4 + 3]) / 255.0;
+                        count += 1.0;
+                    }
+                }
+                self.blend(x, y, color, sum / count);
+            }
+        }
+    }
+
     fn blend(&mut self, x: i32, y: i32, color: Color, coverage: f32) {
         let alpha = (color.a * coverage).clamp(0.0, 1.0);
         if alpha <= 0.0 || x < 0 || y < 0 || x as usize >= self.width || y as usize >= self.height {

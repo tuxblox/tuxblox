@@ -33,11 +33,9 @@ private:
     struct Card {
         LaunchTarget target;
         GtkLabel *pState = nullptr;
-        GtkLabel *pVersion = nullptr;
         GtkButton *pButton = nullptr;
         GtkLabel *pButtonLabel = nullptr;
         GtkWidget *pButtonIcon = nullptr;
-        GtkWidget *pMenu = nullptr;
         std::string appliedLaunchLabel;
         bool appliedStops = false;
         bool appliedInstalled = false;
@@ -53,16 +51,11 @@ private:
     };
 
     GtkWidget *buildCard(Card &card, const char *pTitle);
-    GtkWidget *buildCardMenu(Card &card);
-    GtkWidget *menuItem(Card &card, const char *pLabel, GCallback onClicked);
-    void setCard(Card &card, bool installed, int sessions, bool stopping, bool launchPending,
-                 const std::string &version, bool busy);
+    void setCard(Card &card, bool installed, int sessions, bool stopping, bool launchPending);
     GtkWidget *buildPanel();
     void setPanel(const AppSnapshot &snap);
     void setUpdateState(const std::string &text, const std::string &styleClass);
     static void onLaunchClicked(GtkButton *pButton, gpointer data);
-    static void onReinstallClicked(GtkButton *pButton, gpointer data);
-    static void onUninstallClicked(GtkButton *pButton, gpointer data);
     static void onShowClicked(GtkButton *pButton, gpointer data);
     static void onStopRowClicked(GtkButton *pButton, gpointer data);
     static void onOpenSessionsClicked(GtkButton *pButton, gpointer data);

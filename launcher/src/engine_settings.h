@@ -16,8 +16,10 @@
 
 
 #pragma once
+#include "lnk_resolver.h"
 #include "settings.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -36,6 +38,7 @@ struct EngineSetting {
     std::string section;
     std::string title;
     std::string subtitle;
+    std::optional<LaunchTarget> only;
     EngineControl control = EngineControl::Choice;
     std::vector<EngineOption> options;
     std::string sliderFlag;

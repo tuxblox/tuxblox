@@ -765,7 +765,7 @@ void controller_push_geometry_to_native(ICoreWebView2Controller *iface);
  * SetWinEventHook call for why in-context is required rather than preferred. */
 extern HINSTANCE webview2loader_instance;
 
-typedef void (CALLBACK *window_sync_callback)(void *user_data);
+typedef void (CALLBACK *window_sync_callback)(void *user_data, UINT message);
 BOOL window_hook_track(HWND hwnd, window_sync_callback callback, void *user_data, DWORD *tid_out);
 void window_hook_untrack(DWORD tid, HWND hwnd, window_sync_callback callback, void *user_data);
 

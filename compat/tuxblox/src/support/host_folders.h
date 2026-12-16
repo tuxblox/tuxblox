@@ -62,31 +62,11 @@ enum class HostFolderLink {
 HostFolderLink linkHostFolder(const std::filesystem::path& prefixFolder,
                               const std::filesystem::path& hostFolder);
 
-// One folder inside Roblox's own data directory that the experimental Linux
-// integration keeps somewhere else, because what it holds is not application
-// data and the desktop has a place of its own for it.
-struct RobloxDataSplit {
-    // The folder's name inside Roblox's data directory, e.g. "logs".
-    std::string name;
-    // The base directory it belongs in, e.g. "XDG_STATE_HOME".
-    std::string xdgKey;
-};
+// moves what it can; the count is the remainder
+size_t drainInto(const std::filesystem::path& from, const std::filesystem::path& to);
 
-// The folders carved out of Roblox's data directory, and where each one goes.
-// Everything not named here stays in the data directory itself.
-const std::vector<RobloxDataSplit>& robloxDataSplits();
-
-// True when this is running inside a Flatpak sandbox.
-bool inFlatpakSandbox();
-
-// Where the desktop keeps one of the base directories it defines, read from the
-// environment and falling back to what the specification says to use. Knows
-// XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME. A value that is not an
-// absolute path is ignored, as the specification requires, and a name it does
-// not know or an empty home folder give "". When `sandboxed`, the value comes
-// from flatpak's HOST_XDG_ copy of the variable instead, because the ordinary
-// one names the sandbox's own private folder rather than the user's.
-std::string xdgBaseDir(const std::string& xdgKey, const std::string& home, bool sandboxed);
+// drains, then links, leaving a real folder when anything stayed
+bool moveOutOfPrefix(const std::filesystem::path& from, const std::filesystem::path& to);
 
 // Roblox's scratch folder, always the home cache, never XDG_CACHE_HOME.
 std::string robloxCacheDir(const std::string& client, const std::string& home);

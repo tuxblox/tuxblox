@@ -140,7 +140,10 @@ std::string envValueFromEnviron(const std::string& environBlob, const std::strin
     return "";
 }
 
-std::vector<int> collectPrefixPidsIn(const std::string& procRoot, const std::string& prefixDir) {
+namespace {
+
+std::vector<int> collectPidsByEnvIn(const std::string& procRoot, const char* key,
+                                    const std::string& prefixDir) {
     std::vector<int> pids;
     const std::string want = normalizePath(prefixDir);
     if (want.empty()) return pids; // never match every process on the machine
@@ -157,27 +160,41 @@ std::vector<int> collectPrefixPidsIn(const std::string& procRoot, const std::str
         const int pid = std::atoi(name.c_str());
         if (pid <= 0 || pid == self) continue;
 
-        if (wineprefixFromEnviron(readWholeFile(entry.path() / "environ")) != want) continue;
+        const std::string blob = readWholeFile(entry.path() / "environ");
+        if (normalizePath(envValueFromEnviron(blob, key)) != want) continue;
         pids.push_back(pid);
     }
     return pids;
 }
 
-int terminatePrefixProcesses(const std::string& prefixDir) {
-    std::vector<int> pids = collectPrefixPidsIn("/proc", prefixDir);
-    for (int pid : pids) ::kill(pid, SIGTERM);
+int terminatePidsEscalating(const std::vector<int>& pids) {
     if (pids.empty()) return 0;
+    for (int pid : pids) ::kill(pid, SIGTERM);
 
     for (int waited = 0; waited < 3000; waited += 100) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        bool anyAlive = false;
-        for (int pid : pids) {
-            if (::kill(pid, 0) == 0) { anyAlive = true; break; }
-        }
-        if (!anyAlive) return static_cast<int>(pids.size());
+        if (!anyAlive(pids)) return static_cast<int>(pids.size());
     }
     for (int pid : pids) ::kill(pid, SIGKILL);
     return static_cast<int>(pids.size());
+}
+
+} // namespace
+
+std::vector<int> collectPrefixPidsIn(const std::string& procRoot, const std::string& prefixDir) {
+    return collectPidsByEnvIn(procRoot, "WINEPREFIX", prefixDir);
+}
+
+std::vector<int> collectRosemaryPidsIn(const std::string& procRoot, const std::string& prefixDir) {
+    return collectPidsByEnvIn(procRoot, "ROSEMARY_PREFIX", prefixDir);
+}
+
+int terminatePrefixProcesses(const std::string& prefixDir) {
+    return terminatePidsEscalating(collectPrefixPidsIn("/proc", prefixDir));
+}
+
+int terminateRosemaryProcesses(const std::string& prefixDir) {
+    return terminatePidsEscalating(collectRosemaryPidsIn("/proc", prefixDir));
 }
 
 std::string wineImageNameFromCmdline(const std::string& firstCmdlineToken) {

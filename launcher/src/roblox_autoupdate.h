@@ -30,15 +30,15 @@ std::string robloxVersionsDir(const std::string& installDir);
 
 bool robloxInstallerDoesFirstInstall(const std::string& installDir, LaunchTarget target);
 
-bool shouldRunUpdateCheck(const Settings& settings);
+// a version without Roblox's own installer cannot update itself.
+void ensureVersionInstallers(const std::string& installDir, LaunchTarget target);
 
-bool canRunUpdateCheck(const Settings& settings, const std::optional<std::string>& exe);
+bool canRunUpdateCheck(const std::optional<std::string>& exe);
 
 // the "NAME=VALUE" pairs the check is run with.
 std::vector<std::string> updateEnvironment(const std::string& installDir, LaunchTarget target);
 
-void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target,
-                           const Settings& settings);
+void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target);
 
 void removeSupersededVersions(const std::string& installDir, LaunchTarget target,
                                const std::string& keepHash);

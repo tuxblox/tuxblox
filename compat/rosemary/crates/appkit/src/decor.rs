@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use chrome::controls::{Controls, ControlsLayout, Icons};
 use chrome::menu::{Item, Panel, PanelLayout};
 use chrome::titlebar::{Bar, BarLayout, Lights, MenuTitle, Part};
 use chrome::{Canvas, Point, Rect, Theme, View};
@@ -24,6 +25,9 @@ use static_init::dynamic;
 pub const DECORATIONS_ENV: &str = "ROSEMARY_DECORATIONS";
 /// `ROSEMARY_MENU`: `titlebar`, `strip` or `none`.
 pub const MENU_ENV: &str = "ROSEMARY_MENU";
+/// `ROSEMARY_WINDOW_CONTROLS`: a folder of the desktop's window-control
+/// icons as PNG alpha masks. Without one the buttons are a Mac's lights.
+pub const CONTROL_ICONS_ENV: &str = "ROSEMARY_WINDOW_CONTROLS";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decorations {
@@ -117,13 +121,17 @@ pub fn config() -> Config {
 /// guest's, so it follows the desktop even though AppKit here answers Aqua.
 static DARK: AtomicBool = AtomicBool::new(false);
 
-fn theme() -> &'static Theme {
+fn theme_for(dark: bool) -> &'static Theme {
     static LIGHT: OnceLock<Theme> = OnceLock::new();
     static DARK_THEME: OnceLock<Theme> = OnceLock::new();
-    match DARK.load(Ordering::Relaxed) {
+    match dark {
         true => DARK_THEME.get_or_init(Theme::dark),
         false => LIGHT.get_or_init(Theme::light),
     }
+}
+
+fn theme() -> &'static Theme {
+    theme_for(DARK.load(Ordering::Relaxed))
 }
 
 /// Follow the desktop's theme; true when it flipped. An unknown theme keeps
@@ -162,6 +170,13 @@ pub(crate) struct Facts {
     /// Straight RGBA the titlebar is filled with, for a window whose titlebar
     /// appears transparent; `None` draws the usual bar.
     pub titlebar_color: Option<[u8; 4]>,
+    /// The guest draws this window's titlebar over the whole of its content.
+    pub custom_titlebar: bool,
+    /// Whether another window owns this one.
+    pub child: bool,
+    pub maximized: bool,
+    /// Minimized: still a window of the desktop's, just not on screen.
+    pub miniaturized: bool,
 }
 
 /// The height of chrome above a window's content, in points.
@@ -211,6 +226,62 @@ pub struct Pixels {
     /// ones. The top corners are already cut out of `pixels`; the bottom ones
     /// are the presenter's to cut.
     pub radius: f32,
+    /// Whether these rows go over the guest's content rather than in place
+    /// of it: a guest that drew its own titlebar keeps every pixel, and only
+    /// the window buttons are drawn on top. The presenter cuts all four
+    /// corners then, since the rows bring none of their own.
+    pub over_content: bool,
+    /// The buttons' span in pixels, as x and width, empty when there are none.
+    /// The presenter samples the guest's frame there to tell how dark it is.
+    pub band: (u32, u32),
+}
+
+/// How light the guest's frame is behind the buttons, 0 to 1, as the presenter
+/// last sampled it. Written from whichever thread presents, read when the
+/// buttons are repainted.
+static BACKDROPS: Mutex<Option<HashMap<usize, f32>>> = Mutex::new(None);
+
+/// Report how light `sdl`'s content is where its buttons sit.
+pub fn note_backdrop(sdl: sdl3::Window, light: f32) {
+    BACKDROPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(HashMap::new)
+        .insert(sdl as usize, light.clamp(0.0, 1.0));
+}
+
+fn backdrop(sdl: sdl3::Window) -> Option<f32> {
+    BACKDROPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()?
+        .get(&(sdl as usize))
+        .copied()
+}
+
+fn forget_backdrop(sdl: sdl3::Window) {
+    if let Some(backdrops) = BACKDROPS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        backdrops.remove(&(sdl as usize));
+    }
+}
+
+/// Whether the buttons on `sdl` are drawn for a dark backdrop. `was` is what
+/// they were drawn for last, which a sample has to beat by a margin to flip:
+/// text over a gradient would otherwise switch colour every frame.
+fn backdrop_dark(sdl: sdl3::Window, was: bool) -> bool {
+    let Some(light) = backdrop(sdl) else {
+        return DARK.load(Ordering::Relaxed);
+    };
+    // Light and dark ink read equally well at a relative luminance of about
+    // 0.179; the gap around it is what stops a gradient flickering.
+    match was {
+        true => light < 0.25,
+        false => light < 0.13,
+    }
 }
 
 /// Keyed by SDL window address, for whichever thread presents it.
@@ -316,14 +387,23 @@ pub(crate) fn destroyed(sdl: sdl3::Window) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .retain(|opaque| *opaque != sdl as usize);
+    OPAQUE_REGIONS.with(|regions| regions.borrow_mut().remove(&(sdl as usize)));
+    CORNER_SHAPES.with(|shapes| shapes.borrow_mut().remove(&(sdl as usize)));
+}
+
+/// Whether a window's corners may be cut at all: a maximized or full-screen
+/// window fills its space edge to edge.
+fn can_round(sdl: sdl3::Window) -> bool {
+    let flags = sdl3::video::window_flags(sdl);
+    flags & (sdl3::video::flags::MAXIMIZED | sdl3::video::flags::FULLSCREEN) == 0
 }
 
 /// Whether a decorated window's corners are rounded: it has to be see-through
 /// where they are cut, and a maximized window fills its space edge to edge.
 fn rounds(sdl: sdl3::Window) -> bool {
     let flags = sdl3::video::window_flags(sdl);
-    flags & sdl3::video::flags::TRANSPARENT != 0
-        && flags & (sdl3::video::flags::MAXIMIZED | sdl3::video::flags::FULLSCREEN) == 0
+    can_round(sdl)
+        && flags & sdl3::video::flags::TRANSPARENT != 0
         && !OPAQUE
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -581,6 +661,12 @@ pub(crate) fn pump() {
             continue;
         }
         let sdl = facts.sdl as sdl3::Window;
+        // Nothing of a minimized window's is redrawn: what it last showed
+        // is what the desktop animates.
+        if facts.miniaturized {
+            live.push(window as usize);
+            continue;
+        }
         let (Some((width, height)), Some((pixel_width, _))) = (
             sdl3::video::window_size(sdl),
             sdl3::video::window_size_in_pixels(sdl),
@@ -670,6 +756,8 @@ pub(crate) fn pump() {
                 pixels,
                 generation,
                 radius,
+                over_content: false,
+                band: (0, 0),
             });
             chromes.insert(
                 window as usize,
@@ -746,12 +834,14 @@ pub(crate) fn pump() {
     for (_, sdl) in gone {
         forget_sdl(sdl as sdl3::Window);
     }
+    step_buttons();
     step_reveal();
 }
 
 /// Drop everything kept for an SDL window, before it is destroyed or when it
 /// no longer has chrome.
 pub(crate) fn forget_sdl(sdl: sdl3::Window) {
+    forget_backdrop(sdl);
     let had_pixels = PIXELS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -850,6 +940,9 @@ pub(crate) fn pointer_moved(id: u32, x: f32, y: f32) -> bool {
             (window, y)
         }
     };
+    if has_buttons(window) {
+        return buttons_pointer_moved(window, x, y);
+    }
     let Some((row, part)) = locate(window, x, y) else {
         set_hover(window, None);
         return false;
@@ -874,6 +967,10 @@ pub(crate) fn is_chrome_popup(id: u32) -> bool {
 
 /// The pointer left a window.
 pub(crate) fn pointer_left(id: u32) {
+    let buttons = crate::event::object_for(id);
+    if !buttons.is_null() {
+        set_button_state(buttons, None, Some(None));
+    }
     let window = match reveal_of_popup(id) {
         Some((window, _)) => window,
         None => crate::event::object_for(id),
@@ -904,6 +1001,9 @@ pub(crate) fn pointer_button(id: u32, button: u8, down: bool, clicks: u8, x: f32
             (window, located)
         }
     };
+    if has_buttons(window) {
+        return buttons_pointer_button(window, button, down, x, y);
+    }
     let full_screen = crate::window::is_full_screen_titled(window);
     // A press anywhere but on a menu title ends menu tracking, and does
     // nothing else: it is the click that dismisses the menu.
@@ -1248,6 +1348,428 @@ fn paint_reveal(popup: sdl3::Window, chrome: &Pixels) {
         rows > 0 && columns > 0
     });
 }
+
+/// The radius `sdl`'s corners are cut to, in pixels; 0 for square ones.
+pub fn corner_radius(sdl: sdl3::Window) -> f32 {
+    pixels(sdl).map_or(0.0, |chrome| chrome.radius.max(0.0))
+}
+
+// What each window's opaque region and corner shape were last set from, so
+// each is set again only when it would say something different.
+thread_local! {
+    static OPAQUE_REGIONS: RefCell<HashMap<usize, (i32, i32, i32)>> =
+        RefCell::new(HashMap::new());
+    static CORNER_SHAPES: RefCell<HashMap<usize, (i32, i32, i32)>> =
+        RefCell::new(HashMap::new());
+}
+
+/// Whether the host cuts a window's corners out of its frame rather than
+/// showing the alpha painted into them. X11 has no alpha for a window its
+/// compositor does not redirect.
+fn shapes_windows() -> bool {
+    !sdl3::video::is_wayland() && !sdl3::desktop::active()
+}
+
+/// A rounded rectangle as rows, for a path that cannot blend its edges.
+fn rounded_bands(width: i32, height: i32, radius: f32) -> Vec<sdl3::Rect> {
+    let rect = |x, y, w, h| sdl3::Rect { x, y, w, h };
+    let spans = chrome::corners::outside(radius);
+    let rows = spans.len() as i32;
+    if rows == 0 || width <= 2 * rows || height <= 2 * rows {
+        return vec![rect(0, 0, width, height)];
+    }
+    let mut bands = Vec::with_capacity(spans.len() * 2 + 1);
+    for (row, cut) in spans.iter().enumerate() {
+        let (row, cut) = (row as i32, *cut as i32);
+        bands.push(rect(cut, row, width - 2 * cut, 1));
+    }
+    bands.push(rect(0, rows, width, height - 2 * rows));
+    for (row, cut) in spans.iter().enumerate() {
+        let (row, cut) = (row as i32, *cut as i32);
+        bands.push(rect(cut, height - 1 - row, width - 2 * cut, 1));
+    }
+    bands
+}
+
+/// Cut a window's corners out of its frame, where that is how they are cut.
+fn sync_corner_shape(sdl: sdl3::Window, radius_points: f32) {
+    if !shapes_windows() {
+        return;
+    }
+    let Some((width, height)) = sdl3::video::window_size(sdl) else {
+        return;
+    };
+    let radius = radius_points.ceil().max(0.0) as i32;
+    let fresh = (width, height, radius);
+    let unchanged =
+        CORNER_SHAPES.with(|shapes| shapes.borrow().get(&(sdl as usize)) == Some(&fresh));
+    if unchanged {
+        return;
+    }
+    let bands = match radius > 0 {
+        true => rounded_bands(width, height, radius_points),
+        false => Vec::new(),
+    };
+    if sdl3::video::set_window_corner_shape(sdl, &bands) {
+        CORNER_SHAPES.with(|shapes| {
+            shapes.borrow_mut().insert(sdl as usize, fresh);
+        });
+    }
+}
+
+/// Tell the compositor which of a see-through window it may treat as
+/// opaque: everything but its rounded corners.
+///
+/// SDL sets no opaque region on a window it made transparent, and every
+/// titled window is made that way in case the guest draws its own titlebar,
+/// so without this a square window would be blended for nothing and the
+/// guest's own alpha would show through it.
+fn sync_opaque_region(sdl: sdl3::Window, radius_points: f32) {
+    if sdl3::video::window_flags(sdl) & sdl3::video::flags::TRANSPARENT == 0 {
+        return;
+    }
+    let Some((width, height)) = sdl3::video::window_size(sdl) else {
+        return;
+    };
+    let radius = radius_points.ceil().max(0.0) as i32;
+    let fresh = (width, height, radius);
+    let unchanged =
+        OPAQUE_REGIONS.with(|regions| regions.borrow().get(&(sdl as usize)) == Some(&fresh));
+    if unchanged {
+        return;
+    }
+    let rect = |x, y, w, h| sdl3::Rect { x, y, w, h };
+    let rects = match radius > 0 && width > 2 * radius && height > 2 * radius {
+        true => vec![
+            rect(0, radius, width, height - 2 * radius),
+            rect(radius, 0, width - 2 * radius, radius),
+            rect(radius, height - radius, width - 2 * radius, radius),
+        ],
+        false => vec![rect(0, 0, width, height)],
+    };
+    if sdl3::video::set_window_opaque_region(sdl, &rects) {
+        OPAQUE_REGIONS.with(|regions| {
+            regions.borrow_mut().insert(sdl as usize, fresh);
+        });
+    }
+}
+
+// The buttons a guest-drawn titlebar has none of.
+//
+// A full-size content view covers the whole window, so AppKit floats the
+// window buttons over the guest's own titlebar. They are drawn into the
+// window's own top rows rather than a window of this runtime's: a separate
+// window would stack, minimize and animate on its own, and a child surface
+// is not blended against its parent on X11.
+
+fn control_icons() -> Option<Arc<Icons>> {
+    static ICONS: OnceLock<Option<Arc<Icons>>> = OnceLock::new();
+    ICONS
+        .get_or_init(|| {
+            let dir = std::path::PathBuf::from(std::env::var_os(CONTROL_ICONS_ENV)?);
+            let load = |name: &str| {
+                [".symbolic.png", ".png"].into_iter().find_map(|suffix| {
+                    let bytes = std::fs::read(dir.join(format!("{name}{suffix}"))).ok()?;
+                    let bitmap = crate::raster::decode(&bytes)?;
+                    Some(chrome::Image {
+                        width: bitmap.width as usize,
+                        height: bitmap.height as usize,
+                        pixels: bitmap.pixels,
+                    })
+                })
+            };
+            let icons = Icons {
+                minimize: load("window-minimize-symbolic")?,
+                maximize: load("window-maximize-symbolic")?,
+                restore: load("window-restore-symbolic")?,
+                close: load("window-close-symbolic")?,
+            };
+            Some(Arc::new(icons))
+        })
+        .clone()
+}
+
+/// One window's buttons, as last drawn.
+struct Buttons {
+    sdl: usize,
+    /// What the pointer has done to them, as it happens.
+    controls: Controls,
+    /// What the rows now on the screen were painted from. The pointer moves
+    /// `controls` on its own, so this is what a repaint is decided against.
+    drawn: Controls,
+    layout: ControlsLayout,
+    /// The strip's size in pixels, and the window's in points.
+    size: (u32, u32),
+    points: (i32, i32),
+    dark: bool,
+    generation: u64,
+}
+
+thread_local! {
+    static BUTTONS: RefCell<HashMap<usize, Buttons>> = RefCell::new(HashMap::new());
+}
+
+/// Whether a window gets buttons of this runtime's drawn over its content.
+///
+/// Only a main window: a panel, a child window and a full-screen window are
+/// all ones AppKit leaves alone.
+fn wants_buttons(facts: &Facts) -> bool {
+    // A minimized window counts: the desktop animates what it last showed,
+    // and tearing the rows down mid-animation squares its corners.
+    facts.custom_titlebar
+        && (facts.shown || facts.miniaturized)
+        && !facts.panel
+        && !facts.child
+        && !facts.fullscreen
+}
+
+fn controls_for(facts: &Facts) -> Controls {
+    Controls {
+        closable: facts.closable,
+        minimizable: facts.miniaturizable,
+        zoomable: facts.resizable,
+        maximized: facts.maximized,
+        active: facts.key,
+        hover: None,
+        pressed: None,
+        icons: control_icons(),
+    }
+}
+
+/// The span `layout`'s buttons cover, in pixels, clamped to `width`.
+fn band_of(layout: &ControlsLayout, scale: f32, width: u32) -> (u32, u32) {
+    let mut left = f32::MAX;
+    let mut right = f32::MIN;
+    for (_, rect) in &layout.parts {
+        left = left.min(rect.x);
+        right = right.max(rect.right());
+    }
+    if left > right {
+        return (0, 0);
+    }
+    let start = (left * scale).floor().max(0.0) as u32;
+    let end = ((right * scale).ceil().max(0.0) as u32).min(width);
+    (start.min(width), end.saturating_sub(start))
+}
+
+/// Bring every window's corners and buttons up to date, once per pump.
+fn step_buttons() {
+    let mut live = Vec::new();
+    for window in crate::window::all() {
+        let Some(facts) = crate::window::facts(window) else {
+            continue;
+        };
+        let sdl = facts.sdl as sdl3::Window;
+        // The guest draws the titlebar these sit on, so the desktop's theme
+        // says nothing about what is behind them.
+        let was = BUTTONS.with(|buttons| {
+            buttons
+                .borrow()
+                .get(&(window as usize))
+                .map(|existing| existing.dark)
+        });
+        let dark = backdrop_dark(sdl, was.unwrap_or_else(|| DARK.load(Ordering::Relaxed)));
+        let theme = theme_for(dark);
+        if !wants_buttons(&facts) {
+            // Chrome of this runtime's carries its own corners and rows.
+            if with_chromes(|chromes| !chromes.contains_key(&(window as usize))) {
+                sync_opaque_region(sdl, 0.0);
+                sync_corner_shape(sdl, 0.0);
+            }
+            continue;
+        }
+        // Nothing of a minimized window's is redrawn: what it last showed
+        // is what the desktop animates.
+        if facts.miniaturized {
+            live.push(window as usize);
+            continue;
+        }
+        let (Some((width, height)), Some((pixel_width, _))) = (
+            sdl3::video::window_size(sdl),
+            sdl3::video::window_size_in_pixels(sdl),
+        ) else {
+            continue;
+        };
+        let scale = match width > 0 {
+            true => pixel_width as f32 / width as f32,
+            false => 1.0,
+        };
+        // Wayland shows the alpha painted into the corners; X11 cuts them
+        // out of the frame, which needs no alpha at all.
+        let rounds = match shapes_windows() {
+            true => can_round(sdl),
+            false => rounds(sdl),
+        };
+        let radius_points = match rounds {
+            true => theme.window_corner_radius,
+            false => 0.0,
+        };
+        sync_opaque_region(sdl, radius_points);
+        sync_corner_shape(sdl, radius_points);
+        live.push(window as usize);
+        let mut controls = controls_for(&facts);
+        let strip_height = theme.titlebar_height;
+        let size = (
+            pixel_width.max(1) as u32,
+            (strip_height * scale).round().max(1.0) as u32,
+        );
+        let painted = BUTTONS.with(|buttons| {
+            let mut buttons = buttons.borrow_mut();
+            let existing = buttons.get(&(window as usize));
+            if let Some(existing) = existing {
+                controls.hover = existing.controls.hover;
+                controls.pressed = existing.controls.pressed;
+                if existing.sdl == sdl as usize
+                    && existing.drawn == controls
+                    && existing.size == size
+                    && existing.points == (width, height)
+                    && existing.dark == dark
+                {
+                    return None;
+                }
+            }
+            let layout = controls.layout(
+                Rect::new(0.0, 0.0, width as f32, strip_height),
+                theme,
+            );
+            let mut pixels = vec![0u8; size.0 as usize * size.1 as usize * 4];
+            {
+                let mut canvas = Canvas::new(
+                    &mut pixels,
+                    size.0 as usize,
+                    size.1 as usize,
+                    size.0 as usize * 4,
+                    scale,
+                );
+                controls.paint(&mut canvas, &layout, theme);
+            }
+            let generation = existing.map_or(1, |existing| existing.generation + 1);
+            let pixels = Arc::new(Pixels {
+                width: size.0,
+                height: size.1,
+                pixels,
+                generation,
+                radius: match shapes_windows() {
+                    true => 0.0,
+                    false => radius_points * scale,
+                },
+                over_content: true,
+                band: band_of(&layout, scale, size.0),
+            });
+            buttons.insert(
+                window as usize,
+                Buttons {
+                    sdl: sdl as usize,
+                    drawn: controls.clone(),
+                    controls,
+                    layout,
+                    size,
+                    points: (width, height),
+                    dark,
+                    generation,
+                },
+            );
+            Some(pixels)
+        });
+        let Some(pixels) = painted else {
+            continue;
+        };
+        PIXELS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(HashMap::new)
+            .insert(sdl as usize, pixels);
+        crate::backing::chrome_changed(sdl);
+    }
+    let gone: Vec<(usize, usize)> = BUTTONS.with(|buttons| {
+        buttons
+            .borrow()
+            .iter()
+            .filter(|(window, _)| !live.contains(window))
+            .map(|(window, buttons)| (*window, buttons.sdl))
+            .collect()
+    });
+    for (window, sdl) in gone {
+        BUTTONS.with(|buttons| buttons.borrow_mut().remove(&window));
+        forget_sdl(sdl as sdl3::Window);
+    }
+}
+
+/// Which button is at `x`, `y` of a window, in its points.
+fn locate_button(window: Id, x: f32, y: f32) -> Option<chrome::controls::Part> {
+    BUTTONS.with(|buttons| {
+        let buttons = buttons.borrow();
+        let entry = buttons.get(&(window as usize))?;
+        entry.controls.hit(&entry.layout, Point::new(x, y))
+    })
+}
+
+/// Whether a window has buttons of this runtime's over its content.
+fn has_buttons(window: Id) -> bool {
+    BUTTONS.with(|buttons| buttons.borrow().contains_key(&(window as usize)))
+}
+
+/// Give a window's buttons a new hover or pressed button; true when it
+/// changed and they have to be drawn again.
+fn set_button_state(
+    window: Id,
+    hover: Option<chrome::controls::Part>,
+    pressed: Option<Option<chrome::controls::Part>>,
+) -> bool {
+    BUTTONS.with(|buttons| {
+        let mut buttons = buttons.borrow_mut();
+        let Some(entry) = buttons.get_mut(&(window as usize)) else {
+            return false;
+        };
+        let before = (entry.controls.hover, entry.controls.pressed);
+        entry.controls.hover = hover;
+        if let Some(pressed) = pressed {
+            entry.controls.pressed = pressed;
+        }
+        before != (entry.controls.hover, entry.controls.pressed)
+    })
+}
+
+/// Pointer motion over a window with buttons; true when they took it.
+fn buttons_pointer_moved(window: Id, x: f32, y: f32) -> bool {
+    if !has_buttons(window) {
+        return false;
+    }
+    let at = locate_button(window, x, y);
+    set_button_state(window, at, None);
+    at.is_some()
+}
+
+/// A press or release over a window's buttons; true when they took it.
+fn buttons_pointer_button(window: Id, button: u8, down: bool, x: f32, y: f32) -> bool {
+    use chrome::controls::Part as Button;
+    const LEFT: u8 = 1;
+    if !has_buttons(window) || button != LEFT {
+        return false;
+    }
+    let at = locate_button(window, x, y);
+    let pressed = BUTTONS.with(|buttons| {
+        buttons
+            .borrow()
+            .get(&(window as usize))
+            .and_then(|entry| entry.controls.pressed)
+    });
+    set_button_state(window, at, Some(if down { at } else { None }));
+    if down {
+        return at.is_some();
+    }
+    // A click is a press and a release on the same button, as a Mac's is.
+    let Some(pressed) = pressed.filter(|pressed| Some(*pressed) == at) else {
+        return pressed.is_some();
+    };
+    match pressed {
+        Button::Close => send(window, "performClose:"),
+        Button::Minimize => send(window, "performMiniaturize:"),
+        Button::Maximize => send(window, "performZoom:"),
+    }
+    true
+}
+
 
 // Menu tracking.
 
@@ -1917,5 +2439,191 @@ mod tests {
         assert_eq!(at(399, 299), R::ResizeBottomRight);
         assert_eq!(at(200, 1), R::ResizeTop);
         HIT_MAPS.lock().unwrap().as_mut().unwrap().remove(&key);
+    }
+
+    fn custom_titlebar_facts() -> Facts {
+        Facts {
+            titled: false,
+            closable: true,
+            miniaturizable: true,
+            resizable: true,
+            shown: true,
+            custom_titlebar: true,
+            ..Facts::default()
+        }
+    }
+
+    #[test]
+    fn the_bands_a_frame_is_cut_to_are_a_rounded_rectangle() {
+        let (width, height) = (400, 300);
+        let bands = rounded_bands(width, height, 10.0);
+        assert!(bands.len() > 3, "a corner needs a row each");
+        assert!(
+            bands.iter().all(|band| band.x >= 0
+                && band.y >= 0
+                && band.x + band.w <= width
+                && band.y + band.h <= height),
+            "no band leaves the window"
+        );
+        let first = bands.first().expect("a first row");
+        assert!(first.x > 0, "the top row is cut in from the left");
+        assert_eq!(first.x + first.w, width - first.x, "and by as much right");
+        let middle = bands
+            .iter()
+            .find(|band| band.h > 1)
+            .expect("a band between the corners");
+        assert_eq!((middle.x, middle.w), (0, width), "the middle is full width");
+        let bottom = bands
+            .iter()
+            .find(|band| band.y == height - 1)
+            .expect("a bottom row");
+        assert_eq!(
+            (bottom.x, bottom.w),
+            (first.x, first.w),
+            "the bottom corners match the top"
+        );
+
+        let square = rounded_bands(width, height, 0.0);
+        assert_eq!(square.len(), 1, "a square window is one band");
+        assert_eq!((square[0].w, square[0].h), (width, height));
+    }
+
+    #[test]
+    fn hovering_a_button_leaves_the_rows_needing_a_repaint() {
+        use chrome::controls::Part as Button;
+        let window = 0x5eef_usize as Id;
+        let controls = controls_for(&custom_titlebar_facts());
+        let theme = Theme::light();
+        BUTTONS.with(|buttons| {
+            buttons.borrow_mut().insert(
+                window as usize,
+                Buttons {
+                    sdl: 1,
+                    drawn: controls.clone(),
+                    layout: controls.layout(Rect::new(0.0, 0.0, 400.0, 32.0), &theme),
+                    controls,
+                    size: (400, 32),
+                    points: (400, 300),
+                    dark: false,
+                    generation: 1,
+                },
+            );
+        });
+        assert!(set_button_state(window, Some(Button::Close), None));
+        BUTTONS.with(|buttons| {
+            let buttons = buttons.borrow();
+            let entry = buttons.get(&(window as usize)).expect("the entry");
+            assert_ne!(
+                entry.controls, entry.drawn,
+                "the pump has to see the hover as a change"
+            );
+        });
+        BUTTONS.with(|buttons| buttons.borrow_mut().remove(&(window as usize)));
+    }
+
+    #[test]
+    fn a_minimized_window_keeps_its_buttons_for_the_animation() {
+        let mut facts = custom_titlebar_facts();
+        facts.shown = false;
+        facts.miniaturized = true;
+        assert!(wants_buttons(&facts));
+    }
+
+    #[test]
+    fn the_band_spans_the_buttons_in_pixels() {
+        use chrome::controls::{ControlsLayout, Part};
+        let layout = ControlsLayout {
+            bounds: Rect::new(0.0, 0.0, 500.0, 32.0),
+            parts: vec![
+                (Part::Minimize, Rect::new(412.0, 0.0, 28.0, 32.0)),
+                (Part::Maximize, Rect::new(440.0, 0.0, 28.0, 32.0)),
+                (Part::Close, Rect::new(468.0, 0.0, 28.0, 32.0)),
+            ],
+        };
+        assert_eq!(band_of(&layout, 1.0, 500), (412, 84));
+        assert_eq!(band_of(&layout, 2.0, 1000), (824, 168));
+        // Never past the rows that were painted.
+        assert_eq!(band_of(&layout, 2.0, 900), (824, 76));
+        let empty = ControlsLayout {
+            bounds: Rect::new(0.0, 0.0, 500.0, 32.0),
+            parts: Vec::new(),
+        };
+        assert_eq!(band_of(&empty, 1.0, 500), (0, 0));
+    }
+
+    #[test]
+    fn the_ink_follows_the_frame_and_only_flips_past_a_margin() {
+        let key = 0x9ab0 as sdl3::Window;
+        forget_backdrop(key);
+        // Nothing sampled yet: the desktop's theme is all there is to go on.
+        assert_eq!(backdrop_dark(key, false), DARK.load(Ordering::Relaxed));
+        note_backdrop(key, 0.9);
+        assert!(!backdrop_dark(key, true), "a white page wants dark ink");
+        note_backdrop(key, 0.02);
+        assert!(backdrop_dark(key, false), "a black page wants light ink");
+        // Inside the margin, whatever was drawn last holds rather than flickering.
+        note_backdrop(key, 0.18);
+        assert!(backdrop_dark(key, true));
+        assert!(!backdrop_dark(key, false));
+        forget_backdrop(key);
+        assert_eq!(backdrop_dark(key, false), DARK.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn only_a_main_window_with_its_own_titlebar_gets_buttons() {
+        assert!(wants_buttons(&custom_titlebar_facts()));
+        let without = |change: fn(&mut Facts)| {
+            let mut facts = custom_titlebar_facts();
+            change(&mut facts);
+            wants_buttons(&facts)
+        };
+        assert!(!without(|f| f.custom_titlebar = false), "a plain titlebar");
+        assert!(!without(|f| f.panel = true), "a utility panel");
+        assert!(!without(|f| f.child = true), "a child window");
+        assert!(!without(|f| f.fullscreen = true), "full screen");
+        assert!(!without(|f| f.shown = false), "a hidden window");
+    }
+
+    #[test]
+    fn the_buttons_follow_what_the_window_can_do() {
+        let mut facts = custom_titlebar_facts();
+        facts.miniaturizable = false;
+        let controls = controls_for(&facts);
+        assert!(controls.closable && controls.zoomable && !controls.minimizable);
+        assert!(controls.any());
+
+        facts.closable = false;
+        facts.resizable = false;
+        let controls = controls_for(&facts);
+        assert!(!controls.any(), "a window with no buttons shows none");
+    }
+
+    #[test]
+    fn a_windows_corners_come_from_the_rows_it_last_painted() {
+        let key = 0x5ead_usize;
+        assert_eq!(
+            corner_radius(key as sdl3::Window),
+            0.0,
+            "a window with nothing painted is square"
+        );
+        PIXELS
+            .lock()
+            .unwrap()
+            .get_or_insert_with(HashMap::new)
+            .insert(
+                key,
+                Arc::new(Pixels {
+                    width: 1,
+                    height: 1,
+                    pixels: vec![0; 4],
+                    generation: 1,
+                    radius: 12.0,
+                    over_content: true,
+                    band: (0, 0),
+                }),
+            );
+        assert_eq!(corner_radius(key as sdl3::Window), 12.0);
+        PIXELS.lock().unwrap().as_mut().unwrap().remove(&key);
+        assert_eq!(corner_radius(key as sdl3::Window), 0.0);
     }
 }

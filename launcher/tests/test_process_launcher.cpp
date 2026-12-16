@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cassert>
 #include <chrono>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -193,6 +194,23 @@ int main() {
     }
 
     {
+        assert(wasForceTerminated(128 + SIGTERM));
+        assert(wasForceTerminated(128 + SIGKILL));
+        assert(wasForceTerminated(128 + SIGINT));
+        assert(wasForceTerminated(128 + SIGHUP));
+
+        // a fault is a crash and must still be reported
+        assert(!wasForceTerminated(139));
+        assert(!wasForceTerminated(134));
+        assert(!wasForceTerminated(132));
+        assert(!wasForceTerminated(0));
+        assert(!wasForceTerminated(1));
+        assert(!wasForceTerminated(2));
+        assert(!wasForceTerminated(static_cast<int>(0xC0000005)));
+        assert(!wasForceTerminated(static_cast<int>(0xC00000FD)));
+    }
+
+    {
         TrackedProcess p;
         assert(p.start({"sh", "-c", "exit 7"}));
         std::this_thread::sleep_for(200ms);
@@ -302,6 +320,37 @@ int main() {
 
     {
         namespace fs = std::filesystem;
+        fs::path logPath = fs::temp_directory_path() / "tuxblox_test_fault_then_signal_log.txt";
+        {
+            std::ofstream out(logPath);
+            out << "TUXBLOX_REAL_EXIT_CODE=-1073741819\n";
+            out << "TUXBLOX_REAL_EXIT_CODE=143\n";
+        }
+        auto real = findRealExitCodeInLog(logPath.string());
+        assert(real.has_value());
+        assert(*real == -1073741819);
+        assert(!wasForceTerminated(*real));
+        fs::remove(logPath);
+    }
+
+    {
+        // only signals: still a force terminate
+        namespace fs = std::filesystem;
+        fs::path logPath = fs::temp_directory_path() / "tuxblox_test_signal_only_log.txt";
+        {
+            std::ofstream out(logPath);
+            out << "TUXBLOX_REAL_EXIT_CODE=137\n";
+            out << "TUXBLOX_REAL_EXIT_CODE=143\n";
+        }
+        auto real = findRealExitCodeInLog(logPath.string());
+        assert(real.has_value());
+        assert(*real == 143);
+        assert(wasForceTerminated(*real));
+        fs::remove(logPath);
+    }
+
+    {
+        namespace fs = std::filesystem;
         fs::path logPath = fs::temp_directory_path() / "tuxblox_test_real_exit_code_log_empty.txt";
         {
             std::ofstream out(logPath);
@@ -395,6 +444,55 @@ int main() {
         assert(entries[1].source == LogSource::TuxBlox);
         assert(entries[1].text == "TuxBlox: Exit Code: 0");
         assert(entries[1].time.size() == 12 && entries[1].time[2] == ':');
+
+        fs::remove_all(tmp);
+    }
+
+    {
+        fs::path tmp = fs::temp_directory_path() / "tuxblox_test_cap_session_log";
+        fs::remove_all(tmp);
+        fs::create_directories(tmp);
+        const std::string log = (tmp / "Studio-20261115T000000Z-1.log").string();
+
+        auto numbered = [](int i) {
+            std::string text = "line " + std::to_string(i);
+            text.resize(49, '.');
+            return text;
+        };
+
+        {
+            std::ofstream out(log, std::ios::binary);
+            for (int i = 0; i < 1000; ++i) out << numbered(i) << "\n";
+        }
+        const auto full = static_cast<long long>(fs::file_size(log));
+
+        assert(!capSessionLog(log, full + 1));
+        assert(static_cast<long long>(fs::file_size(log)) == full);
+
+        assert(capSessionLog(log, 10000));
+        assert(static_cast<long long>(fs::file_size(log)) <= 10000 + 64);
+
+        std::vector<std::string> kept;
+        {
+            std::ifstream in(log);
+            std::string line;
+            while (std::getline(in, line)) kept.push_back(line);
+        }
+        assert(kept.front() == numbered(0));
+        assert(kept.back() == numbered(999));
+
+        int markers = 0;
+        long long dropped = 0;
+        for (const std::string& line : kept) {
+            if (line.rfind("(", 0) != 0 || line.find(" lines truncated)") == std::string::npos) continue;
+            ++markers;
+            dropped = std::atoll(line.c_str() + 1);
+        }
+        assert(markers == 1);
+        assert(dropped > 0);
+        assert(static_cast<long long>(kept.size()) - 1 + dropped == 1000);
+
+        assert(!capSessionLog("/nonexistent/tuxblox_test_no_such_log.txt", 10));
 
         fs::remove_all(tmp);
     }

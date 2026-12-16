@@ -18,6 +18,8 @@
 #include "FlagManager.h"
 #include "user_agent.h"
 #include "ca_bundle.h"
+#include "i18n.h"
+#include <cctype>
 #include <cstdio>
 #include <ctime>
 #include <curl/curl.h>
@@ -43,8 +45,26 @@ std::string isoTimestampUtc() {
     return buf;
 }
 
-size_t curlDiscardResponse(char* /*ptr*/, size_t size, size_t nmemb, void* /*userdata*/) {
-    return size * nmemb; // response body is irrelevant -- just drain it
+constexpr size_t kMaxResponseBytes = 8 * 1024;
+
+size_t curlCollectResponse(char* ptr, size_t size, size_t nmemb, void* userdata) {
+    const size_t bytes = size * nmemb;
+    auto* body = static_cast<std::string*>(userdata);
+    if (body->size() + bytes <= kMaxResponseBytes) body->append(ptr, bytes);
+    return bytes;
+}
+
+std::string referenceIdFrom(const std::string& body) {
+    const auto parsed = nlohmann::json::parse(body, nullptr, false);
+    if (!parsed.is_object()) return "";
+    const auto found = parsed.find("reference_id");
+    if (found == parsed.end() || !found->is_string()) return "";
+    const std::string id = found->get<std::string>();
+    if (id.empty() || id.size() > 64) return "";
+    for (unsigned char c : id) {
+        if (!std::isalnum(c) && c != '-') return "";
+    }
+    return id;
 }
 
 } // namespace
@@ -78,9 +98,9 @@ nlohmann::json buildReportJson(const CrashReport& report, const std::string& tim
     return j;
 }
 
-void uploadCrashReport(const CrashReport& report) {
+ReportResult uploadCrashReport(const CrashReport& report) {
     CURL* curl = curl_easy_init();
-    if (!curl) return;
+    if (!curl) return {};
     tuxblox::applyCaBundle(curl);
 
     std::string jsonBody = buildReportJson(report, isoTimestampUtc()).dump();
@@ -105,14 +125,70 @@ void uploadCrashReport(const CrashReport& report) {
     applyFlaggedHttpVersion(curl, kTelemetryUrl);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, userAgent().c_str());
     curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
-    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlDiscardResponse);
+    std::string responseBody;
+    curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, curlCollectResponse);
+    curl_easy_setopt(curl, CURLOPT_WRITEDATA, &responseBody);
     curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
 
-    curl_easy_perform(curl); // fire-and-forget -- failure is silently ignored
+    const CURLcode outcome = curl_easy_perform(curl);
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
 
     curl_mime_free(mime);
     curl_easy_cleanup(curl);
+
+    if (outcome == CURLE_OPERATION_TIMEDOUT) return {ReportOutcome::Timeout, ""};
+    if (outcome == CURLE_COULDNT_RESOLVE_HOST || outcome == CURLE_COULDNT_RESOLVE_PROXY) {
+        return {ReportOutcome::Offline, ""};
+    }
+    if (outcome != CURLE_OK) return {ReportOutcome::Unknown, ""};
+    if (status == 429) return {ReportOutcome::RateLimited, ""};
+    if (status >= 500 && status < 600) return {ReportOutcome::ServerError, ""};
+    if (status != 200) return {ReportOutcome::Unknown, ""};
+    return {ReportOutcome::Sent, referenceIdFrom(responseBody)};
+}
+
+static std::string reportFailureBody(ReportOutcome outcome) {
+    switch (outcome) {
+    case ReportOutcome::RateLimited:
+        return i18n::tr("Failed to send the bug report because you are currently being rate limited by the "
+                        "server. Please try again later.");
+    case ReportOutcome::ServerError:
+        return i18n::tr("Failed to send the bug report due to a server error. This is most likely not an "
+                        "issue on your side. Please try again later.");
+    case ReportOutcome::Timeout:
+        return i18n::tr("Failed to send the bug report because the server took too long to respond. Please "
+                        "try again later.");
+    default:
+        return i18n::tr("Failed to send the bug report because of an unknown error. Please try again later.");
+    }
+}
+
+ReportMessage reportResultMessage(const ReportResult& result) {
+    if (result.outcome != ReportOutcome::Sent) {
+        return {i18n::tr("Failed to Send Bug Report"), reportFailureBody(result.outcome)};
+    }
+    return {i18n::tr("Bug Report Sent"),
+            i18n::trf("Bug report has been sent successfully. Thanks for helping TuxBlox.\n"
+                      "Reference ID: {0}",
+                      {result.referenceId})};
+}
+
+bool telemetryReachable() {
+    CURL* curl = curl_easy_init();
+    if (!curl) return false;
+    tuxblox::applyCaBundle(curl);
+
+    curl_easy_setopt(curl, CURLOPT_URL, kTelemetryUrl);
+    curl_easy_setopt(curl, CURLOPT_USERAGENT, userAgent().c_str());
+    curl_easy_setopt(curl, CURLOPT_CONNECT_ONLY, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 3L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 5L);
+
+    const CURLcode outcome = curl_easy_perform(curl);
+    curl_easy_cleanup(curl);
+    return outcome == CURLE_OK;
 }
 
 } // namespace tuxblox

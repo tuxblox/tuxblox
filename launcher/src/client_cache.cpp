@@ -37,6 +37,11 @@ std::string clientCachePath(const std::string& installDir) {
     return robloxDataDir(installDir) + "/" + kCacheFolder;
 }
 
+std::vector<std::string> clientCachePaths(const std::string& installDir) {
+    return {clientCachePath(installDir),
+            (fs::path(installDir) / "RobloxPlayer" / kCacheFolder).string()};
+}
+
 bool clientCacheExists(const std::string& path) {
     std::error_code ec;
     return fs::is_directory(path, ec);

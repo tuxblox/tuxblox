@@ -44,6 +44,7 @@ private:
         GtkLabel *pSubtitle = nullptr;
         GtkWidget *pSeparator = nullptr;
         bool washed = false;
+        guint timer = 0;
     };
 
     struct Section {
@@ -54,37 +55,37 @@ private:
     GtkWidget *buildToolbar();
     GtkWidget *buildSections();
     GtkWidget *buildRow(Row &row);
-    GtkWidget *buildUnsavedBar();
+    // GtkWidget *buildUnsavedBar();
     LaunchTarget target() const;
-    // What the row shows: the pending edit if there is one, else what the saved flags say.
     std::string valueOf(const EngineSetting &setting) const;
     void seedControls();
-    void applyWash();
+    // void applyWash();
     void applyFilter();
-    void refreshUnsaved();
-    void setPending(const EngineSetting &setting, const std::string &value);
+    // void refreshUnsaved();
+    void applySetting(const EngineSetting &setting, const std::string &value);
 
     static void onTargetToggled(GtkToggleButton *pButton, gpointer data);
     static void onSearchChanged(GtkEditable *pEntry, gpointer data);
     static void onChoiceChanged(GObject *pDropdown, GParamSpec *pSpec, gpointer data);
     static void onToggled(GObject *pSwitch, GParamSpec *pSpec, gpointer data);
     static void onSliderChanged(GtkRange *pRange, gpointer data);
-    static void onSave(GtkButton *pButton, gpointer data);
-    static void onCancel(GtkButton *pButton, gpointer data);
+    static gboolean onSliderSettled(gpointer data);
+    // static void onSave(GtkButton *pButton, gpointer data);
+    // static void onCancel(GtkButton *pButton, gpointer data);
 
     App &app_;
     GtkWidget *pRoot_ = nullptr;
     GtkWidget *pPlayerToggle_ = nullptr;
     GtkWidget *pStudioToggle_ = nullptr;
     GtkWidget *pSearch_ = nullptr;
-    GtkWidget *pUnsavedBar_ = nullptr;
-    GtkLabel *pUnsavedLabel_ = nullptr;
+    // GtkWidget *pUnsavedBar_ = nullptr;
+    // GtkLabel *pUnsavedLabel_ = nullptr;
     GtkWidget *pEmpty_ = nullptr;
     LaunchTarget active_ = LaunchTarget::Player;
     std::string searchTerm_;
     std::vector<Row> rows_;
     std::vector<Section> sections_;
-    std::map<std::string, std::string> pending_[2];
+    // std::map<std::string, std::string> pending_[2];
     FastFlagSet saved_;
     bool seeding_ = false;
     bool renderedOnce_ = false;

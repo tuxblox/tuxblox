@@ -103,6 +103,8 @@ public:
     App(std::string installDir, std::string launcherExePath);
     ~App();
 
+    const std::string& installDir() const { return installDir_; }
+
     void startUpdateCheck();
 
     bool waitForUpdateCheck(std::chrono::milliseconds timeout);

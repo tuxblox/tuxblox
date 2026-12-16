@@ -69,8 +69,15 @@ struct controller_impl
  * (window_sync_callback) to controller_push_geometry_to_native's
  * ICoreWebView2Controller* parameter -- see window_sync.c's own header
  * comment for why the hook exists at all. */
-static void CALLBACK controller_geometry_sync_callback(void *user_data)
+static HRESULT WINAPI controller_MoveFocus(ICoreWebView2Controller *iface, int reason);
+
+static void CALLBACK controller_geometry_sync_callback(void *user_data, UINT message)
 {
+    if (message == WM_SETFOCUS)
+    {
+        controller_MoveFocus((ICoreWebView2Controller *)user_data, 0);
+        return;
+    }
     controller_push_geometry_to_native((ICoreWebView2Controller *)user_data);
 }
 

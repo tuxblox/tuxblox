@@ -42,23 +42,14 @@ int main() {
            "/home/a/.tuxblox/runtime/pfx/drive_c/users/user/AppData/Local/Roblox/Versions");
 
     {
-        Settings on;
-        on.autoUpdateRoblox = true;
-        Settings off;
-        off.autoUpdateRoblox = false;
-        assert(shouldRunUpdateCheck(on));
-        assert(!shouldRunUpdateCheck(off));
-
         assert(ownExePath().has_value());
         assert(!ownExePath()->empty());
         assert(ownExePath()->front() == '/');
 
         const std::optional<std::string> none;
         const std::optional<std::string> some{"/usr/bin/true"};
-        assert(canRunUpdateCheck(on, some));
-        assert(!canRunUpdateCheck(on, none));
-        assert(!canRunUpdateCheck(off, some));
-        assert(!canRunUpdateCheck(off, none));
+        assert(canRunUpdateCheck(some));
+        assert(!canRunUpdateCheck(none));
     }
 
     {
@@ -210,9 +201,7 @@ int main() {
         assert(f);
         fclose(f);
 
-        Settings settings;
-        settings.autoUpdateRoblox = true;
-        runRobloxUpdateCheck(base.string(), LaunchTarget::Player, settings);
+        runRobloxUpdateCheck(base.string(), LaunchTarget::Player);
         assert(fs::exists(versions / "version-leftover"));
         fs::remove_all(base);
     }

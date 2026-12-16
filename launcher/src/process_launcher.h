@@ -32,9 +32,13 @@ struct ExitEvent {
 
 const char* exitCodeTitle(int exitCode);
 
+bool wasForceTerminated(int exitCode);
+
 std::optional<int> findRealExitCodeInLog(const std::string& logPath);
 
 void appendSessionLine(const std::string& logPath, const std::string& message);
+
+bool capSessionLog(const std::string& logPath, long long maxBytes);
 
 class TrackedProcess {
 public:

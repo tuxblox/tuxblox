@@ -26,6 +26,7 @@
 #include <string>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <signal.h>
@@ -110,19 +111,55 @@ void createRosemaryPrefix(const std::filesystem::path& rosemary,
 }
 
 // Roblox fills the guest's temporary folder and never clears it.
-void linkGuestTempDir(const std::filesystem::path& prefix) {
+bool linkGuestTempDir(const std::filesystem::path& prefix) {
     const char *pHome = std::getenv("HOME");
     const std::string cache =
         tuxblox::robloxCacheDir("player", pHome != nullptr ? pHome : "");
     if (cache.empty()) {
-        return; // no home folder: the prefix keeps its own
+        return false; // no home folder: the prefix keeps its own
     }
 
     // the guest's /tmp links here, and the runtime reads it.
     const std::filesystem::path guestTemp = prefix / "root/private/tmp";
     tuxblox::makeDirs(guestTemp.parent_path());
     tuxblox::makeDirs(cache);
-    tuxblox::linkHostFolder(guestTemp, cache);
+    return tuxblox::linkHostFolder(guestTemp, cache) != tuxblox::HostFolderLink::Kept;
+}
+
+// read back, because the runtime names it
+std::filesystem::path guestAccountDir(const std::filesystem::path& prefix) {
+    std::error_code error;
+    std::filesystem::directory_iterator entries(prefix / "root/Users", error);
+    if (error) return {};
+
+    std::filesystem::path found;
+    for (const std::filesystem::directory_entry& entry : entries) {
+        if (entry.path().filename() == "Shared" || !entry.is_directory(error) || error) continue;
+        if (!found.empty()) return {}; // two accounts, so nothing here can pick one
+        found = entry.path();
+    }
+    return found;
+}
+
+// kept outside the prefix, which wiping the drive deletes
+std::string linkPlayerData(const std::filesystem::path& prefix,
+                           const std::filesystem::path& installRoot) {
+    const std::filesystem::path account = guestAccountDir(prefix);
+    if (account.empty()) return "";
+
+    const std::pair<const char *, const char *> folders[] = {
+        {"Library/Roblox", "RobloxPlayer"},
+        {"Library/Logs/Roblox", "RobloxPlayer/logs"},
+    };
+
+    std::string relocated;
+    for (const auto& [guestRelative, hostRelative] : folders) {
+        const std::filesystem::path guest = account / guestRelative;
+        tuxblox::makeDirs(guest.parent_path());
+        if (!tuxblox::moveOutOfPrefix(guest, installRoot / hostRelative)) continue;
+        relocated += std::string("~/") + guestRelative + "\n";
+    }
+    return relocated;
 }
 
 int execRosemary(const std::filesystem::path& layerDir, const std::string& tuxbloxPrefix,
@@ -140,7 +177,14 @@ int execRosemary(const std::filesystem::path& layerDir, const std::string& tuxbl
         std::filesystem::exists(bundle, error)) {
         createRosemaryPrefix(rosemary, prefix, bundle);
     }
-    linkGuestTempDir(prefix);
+    std::string relocated;
+    if (linkGuestTempDir(prefix)) relocated += "/private/tmp\n";
+
+    const std::filesystem::path installRoot =
+        std::filesystem::weakly_canonical(std::filesystem::path(tuxbloxPrefix), error).parent_path();
+    if (installRoot.is_absolute()) relocated += linkPlayerData(prefix, installRoot);
+
+    if (!relocated.empty()) ::setenv("ROSEMARY_PREFIX_RELOCATED", relocated.c_str(), 1);
 
     std::vector<std::string> arguments{rosemary.string(), "run"};
     arguments.insert(arguments.end(), target.begin(), target.end());

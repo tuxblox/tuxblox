@@ -113,6 +113,8 @@ void noTwoSettingsShareAFlag() {
     for (const EngineSetting &a : engineSettings()) {
         for (const EngineSetting &b : engineSettings()) {
             if (a.key == b.key) continue;
+            // one app's flags are a different file from the other's
+            if (a.only && b.only && *a.only != *b.only) continue;
             for (const std::string &name : engineFlagNames(a)) {
                 for (const std::string &other : engineFlagNames(b)) {
                     assert(name != other);

@@ -47,7 +47,7 @@ private:
     };
 
     GtkWidget *buildSections();
-    GtkWidget *buildUnsavedBar();
+    // GtkWidget *buildUnsavedBar();
     GtkWidget *section(const char *pCaption, GtkWidget *pTrailing, Card &card, const char *pCaptionClass = nullptr);
     void addRow(Card &card, GtkWidget *pRow);
     GtkWidget *settingRow(const std::string &title, const std::string &subtitle, GtkWidget *pControl);
@@ -64,15 +64,17 @@ private:
     void buildDangerZone();
 
     void seed(const Settings &settings);
-    void refreshUnsaved();
-    int unsavedCount(const Settings &saved);
+    void commit();
+    // void refreshUnsaved();
+    // int unsavedCount(const Settings &saved);
 
     static void onToggled(GObject *pSwitch, GParamSpec *, gpointer data);
     static void onChoiceChanged(GObject *pControl, GParamSpec *, gpointer data);
     static void onEnvironmentChanged(GtkEditable *, gpointer data);
+    static gboolean onEnvironmentSettled(gpointer data);
     static void onDiscordExpand(GtkButton *pButton, gpointer data);
-    static void onSave(GtkButton *, gpointer data);
-    static void onCancel(GtkButton *, gpointer data);
+    // static void onSave(GtkButton *, gpointer data);
+    // static void onCancel(GtkButton *, gpointer data);
     static void onRegistryEditor(GtkButton *pButton, gpointer data);
     static void onCopyMcpPath(GtkButton *pButton, gpointer data);
     static void onClearCache(GtkButton *pButton, gpointer data);
@@ -97,13 +99,14 @@ private:
     GtkWidget *pEnvironment_ = nullptr;
     GtkWidget *pDiscordNested_ = nullptr;
     GtkWidget *pDiscordChevron_ = nullptr;
+    guint envTimer_ = 0;
 
     GtkLabel *pCacheSize_ = nullptr;
     GtkWidget *pClearCache_ = nullptr;
     bool askedCacheSize_ = false;
 
-    GtkWidget *pUnsavedBar_ = nullptr;
-    GtkLabel *pUnsavedLabel_ = nullptr;
+    // GtkWidget *pUnsavedBar_ = nullptr;
+    // GtkLabel *pUnsavedLabel_ = nullptr;
     GtkButton *pTerminate_ = nullptr;
     bool terminateAwaited_ = false;
     GtkButton *pWipe_ = nullptr;

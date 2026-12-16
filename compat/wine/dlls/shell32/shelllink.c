@@ -323,23 +323,6 @@ BOOL run_winemenubuilder( const WCHAR *args )
     return ret;
 }
 
-static BOOL StartLinkProcessor( LPCOLESTR szLink )
-{
-    LONG len;
-    LPWSTR buffer;
-    BOOL ret;
-
-    len = (lstrlenW( szLink ) + 7) * sizeof(WCHAR);
-    buffer = malloc( len );
-    if( !buffer )
-        return FALSE;
-
-    swprintf( buffer, len, L" -w \"%s\"", szLink );
-    ret = run_winemenubuilder( buffer );
-    free( buffer );
-    return ret;
-}
-
 static HRESULT WINAPI IPersistFile_fnSave(IPersistFile* iface, LPCOLESTR pszFileName, BOOL fRemember)
 {
     IShellLinkImpl *This = impl_from_IPersistFile(iface);
@@ -365,8 +348,6 @@ static HRESULT WINAPI IPersistFile_fnSave(IPersistFile* iface, LPCOLESTR pszFile
 
         if( SUCCEEDED( r ) )
 	{
-            StartLinkProcessor( pszFileName );
-
             if (fRemember)
             {
                 /* update file path */

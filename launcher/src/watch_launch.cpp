@@ -41,6 +41,8 @@
 namespace tuxblox {
 
 constexpr long kMaxLogCopyBytes = 4 * 1024 * 1024;
+constexpr long long kMaxSessionLogBytes = 8LL * 1024 * 1024;
+
 
 int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const std::string& uri,
                        const std::string& currentVersion) {
@@ -51,7 +53,7 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
     Settings settings = loadSettings(installDir);
     i18n::initializeFromSetting(settings.language);
 
-    runRobloxUpdateCheck(installDir, target, settings);
+    runRobloxUpdateCheck(installDir, target);
     exportPrefixShortcuts(installDir, selfExePath());
     claimLaunchAssociations(installDir, target);
     auto extraEnv = launchEnvPairs(settings);
@@ -84,12 +86,15 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
         appendRobloxSessionLogs(installDir, launchStart, outcome.logPath, player);
     removeAppendedRobloxLogs(installDir, appendedLogs, player);
 
-    const std::optional<int> endedWith =
-        ev ? std::optional<int>(ev->exitCode) : findRealExitCodeInLog(outcome.logPath);
+    const std::optional<int> loggedExitCode =
+        (!ev || ev->exitCode == 2) ? findRealExitCodeInLog(outcome.logPath) : std::nullopt;
+
+    const std::optional<int> endedWith = ev ? std::optional<int>(ev->exitCode) : loggedExitCode;
     if (endedWith.has_value()) {
         appendSessionLine(outcome.logPath,
                           i18n::trf("Exit Code: {0}", {std::to_string(*endedWith)}));
     }
+    capSessionLog(outcome.logPath, kMaxSessionLogBytes);
     exportPrefixShortcuts(installDir, selfExePath());
 
     if (outcome.wasBootstrapInstall && ev && !ev->stopRequested && ev->exitCode == 0) {
@@ -106,9 +111,13 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
     int protonExitCode = ev->exitCode;
     std::optional<int> robloxExitCode;
     if (ev->exitCode == 2) {
-        robloxExitCode = findRealExitCodeInLog(outcome.logPath);
+        robloxExitCode = loggedExitCode;
     }
     int displayCode = robloxExitCode.value_or(protonExitCode);
+
+    if (wasForceTerminated(displayCode)) {
+        return 0;
+    }
 
     const char* title = exitCodeTitle(displayCode);
     std::string exitCodeLine = i18n::trf("Exit Code: {0}", {std::to_string(displayCode)});
@@ -144,16 +153,24 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
         report.robloxExitCode = robloxExitCode;
         report.logPath = outcome.logPath;
         report.systemInfo = collectSystemInfo();
-        uploadCrashReport(report);
+        return uploadCrashReport(report);
     };
 
-    if (!launcherFlags().crashTelemetry) {
-        showErrorMessageBoxWithCopy(popupTitle, message, readLogTail(outcome.logPath, kMaxLogCopyBytes));
+    auto withReference = [&](const std::string& reference) {
+        if (reference.empty()) return message;
+        return message + "\n" + i18n::trf("Reference ID: {0}", {reference});
+    };
+
+    const std::string logTail = readLogTail(outcome.logPath, kMaxLogCopyBytes);
+    const bool canReport = launcherFlags().crashTelemetry && telemetryReachable();
+
+    if (!canReport) {
+        showErrorMessageBoxWithCopy(popupTitle, message, logTail);
     } else if (settings.sendCrashReports) {
-        sendReport();
-        showErrorMessageBoxWithCopy(popupTitle, message, readLogTail(outcome.logPath, kMaxLogCopyBytes));
+        showErrorMessageBoxWithCopy(popupTitle, withReference(sendReport().referenceId), logTail);
     } else if (showErrorMessageBoxWithAction(popupTitle, message, i18n::tr("Report"))) {
-        sendReport();
+        const ReportMessage told = reportResultMessage(sendReport());
+        showErrorMessageBox(told.title, told.body);
     }
 
     return 1;

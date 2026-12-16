@@ -2609,7 +2609,11 @@ mod chrome_blit {
         // SAFETY: a current context, and entry points of its GL.
         unsafe {
             if transparent {
-                let top = chrome.as_ref().map_or(0, |chrome| chrome.height as i32);
+                // Rows over a guest's own titlebar are content, and opaque.
+                let top = chrome
+                    .as_ref()
+                    .filter(|chrome| !chrome.over_content)
+                    .map_or(0, |chrome| chrome.height as i32);
                 let radius = chrome.as_ref().map_or(0.0, |chrome| chrome.radius);
                 seal(gl, width, height, top, radius);
             }

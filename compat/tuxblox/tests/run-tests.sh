@@ -49,8 +49,9 @@ g++ -std=c++17 -O0 -g -Wall -Wextra -UNDEBUG \
     -o "$out/test_account_migration" test_account_migration.cpp ../src/support/account_name.cpp
 "$out/test_account_migration"
 
-g++ -std=c++17 -O0 -g -Wall -Wextra -UNDEBUG \
-    -o "$out/test_host_folders" test_host_folders.cpp ../src/support/host_folders.cpp
+g++ -std=c++17 -O0 -g -Wall -Wextra -UNDEBUG -I../src \
+    -o "$out/test_host_folders" test_host_folders.cpp ../src/support/host_folders.cpp \
+    ../src/support/util.cpp
 "$out/test_host_folders"
 
 g++ -std=c++17 -O0 -g -Wall -Wextra -UNDEBUG \

@@ -5,6 +5,7 @@
 
 pub mod alert;
 pub mod checkbox;
+pub mod controls;
 pub mod corners;
 pub mod fonts;
 pub mod geometry;

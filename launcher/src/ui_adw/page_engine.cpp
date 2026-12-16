@@ -68,7 +68,7 @@ EnginePage::EnginePage(App &app) : app_(app) {
     pRoot_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(pRoot_, "tbx-page");
     gtk_box_append(GTK_BOX(pRoot_), pScroll);
-    gtk_box_append(GTK_BOX(pRoot_), buildUnsavedBar());
+    // gtk_box_append(GTK_BOX(pRoot_), buildUnsavedBar());
 }
 
 GtkWidget *EnginePage::widget() const { return pRoot_; }
@@ -184,38 +184,35 @@ GtkWidget *EnginePage::buildSections() {
     return pBox;
 }
 
-GtkWidget *EnginePage::buildUnsavedBar() {
-    GtkWidget *pLabel = tbxLabel("", "tbx-unsaved-text");
-    pUnsavedLabel_ = GTK_LABEL(pLabel);
-    gtk_widget_set_hexpand(pLabel, TRUE);
-    gtk_widget_set_valign(pLabel, GTK_ALIGN_CENTER);
+// GtkWidget *EnginePage::buildUnsavedBar() {
+    // GtkWidget *pLabel = tbxLabel("", "tbx-unsaved-text");
+    // pUnsavedLabel_ = GTK_LABEL(pLabel);
+    // gtk_widget_set_hexpand(pLabel, TRUE);
+    // gtk_widget_set_valign(pLabel, GTK_ALIGN_CENTER);
 
-    GtkWidget *pCancel = gtk_button_new_with_label(i18n::tr("Cancel"));
-    gtk_widget_add_css_class(pCancel, "tbx-btn-outline");
-    gtk_widget_add_css_class(pCancel, "tbx-btn-sm");
-    g_signal_connect(pCancel, "clicked", G_CALLBACK(onCancel), this);
+    // GtkWidget *pCancel = gtk_button_new_with_label(i18n::tr("Cancel"));
+    // gtk_widget_add_css_class(pCancel, "tbx-btn-outline");
+    // gtk_widget_add_css_class(pCancel, "tbx-btn-sm");
+    // g_signal_connect(pCancel, "clicked", G_CALLBACK(onCancel), this);
 
-    GtkWidget *pSave = gtk_button_new_with_label(i18n::tr("Save"));
-    gtk_widget_add_css_class(pSave, "tbx-btn-primary");
-    gtk_widget_add_css_class(pSave, "tbx-btn-sm");
-    g_signal_connect(pSave, "clicked", G_CALLBACK(onSave), this);
+    // GtkWidget *pSave = gtk_button_new_with_label(i18n::tr("Save"));
+    // gtk_widget_add_css_class(pSave, "tbx-btn-primary");
+    // gtk_widget_add_css_class(pSave, "tbx-btn-sm");
+    // g_signal_connect(pSave, "clicked", G_CALLBACK(onSave), this);
 
-    pUnsavedBar_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_widget_add_css_class(pUnsavedBar_, "tbx-unsaved-bar");
-    gtk_box_append(GTK_BOX(pUnsavedBar_), tbxDot(7, "tbx-dot-amber"));
-    gtk_box_append(GTK_BOX(pUnsavedBar_), pLabel);
-    gtk_box_append(GTK_BOX(pUnsavedBar_), pCancel);
-    gtk_box_append(GTK_BOX(pUnsavedBar_), pSave);
-    gtk_widget_set_visible(pUnsavedBar_, FALSE);
-    return pUnsavedBar_;
-}
+    // pUnsavedBar_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    // gtk_widget_add_css_class(pUnsavedBar_, "tbx-unsaved-bar");
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), tbxDot(7, "tbx-dot-amber"));
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), pLabel);
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), pCancel);
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), pSave);
+    // gtk_widget_set_visible(pUnsavedBar_, FALSE);
+    // return pUnsavedBar_;
+// }
 
 LaunchTarget EnginePage::target() const { return active_; }
 
 std::string EnginePage::valueOf(const EngineSetting &setting) const {
-    const auto &pending = pending_[active_ == LaunchTarget::Player ? 0 : 1];
-    const auto it = pending.find(setting.key);
-    if (it != pending.end()) return it->second;
     const std::vector<FastFlag> &flags =
         active_ == LaunchTarget::Player ? saved_.player : saved_.studio;
     return engineValue(setting, flags);
@@ -244,23 +241,23 @@ void EnginePage::seedControls() {
         gtk_widget_set_visible(GTK_WIDGET(row.pSubtitle), !setting.subtitle.empty());
     }
     seeding_ = false;
-    applyWash();
-    refreshUnsaved();
+    // applyWash();
+    // refreshUnsaved();
 }
 
-void EnginePage::applyWash() {
-    const auto &pending = pending_[active_ == LaunchTarget::Player ? 0 : 1];
-    for (Row &row : rows_) {
-        const bool changed = pending.count(row.pSetting->key) != 0;
-        if (changed == row.washed) continue;
-        row.washed = changed;
-        if (changed) {
-            gtk_widget_add_css_class(row.pBox, "tbx-wash-unsaved");
-        } else {
-            gtk_widget_remove_css_class(row.pBox, "tbx-wash-unsaved");
-        }
-    }
-}
+// void EnginePage::applyWash() {
+    // const auto &pending = pending_[active_ == LaunchTarget::Player ? 0 : 1];
+    // for (Row &row : rows_) {
+        // const bool changed = pending.count(row.pSetting->key) != 0;
+        // if (changed == row.washed) continue;
+        // row.washed = changed;
+        // if (changed) {
+            // gtk_widget_add_css_class(row.pBox, "tbx-wash-unsaved");
+        // } else {
+            // gtk_widget_remove_css_class(row.pBox, "tbx-wash-unsaved");
+        // }
+    // }
+// }
 
 void EnginePage::applyFilter() {
     const std::string term = lowered(searchTerm_);
@@ -268,8 +265,10 @@ void EnginePage::applyFilter() {
     std::string lastVisibleSection;
     for (Row &row : rows_) {
         const EngineSetting &setting = *row.pSetting;
-        const bool matches = term.empty() || lowered(setting.title).find(term) != std::string::npos ||
-                             lowered(setting.subtitle).find(term) != std::string::npos;
+        const bool offered = !setting.only || *setting.only == active_;
+        const bool matches = offered && (term.empty() ||
+                                         lowered(setting.title).find(term) != std::string::npos ||
+                                         lowered(setting.subtitle).find(term) != std::string::npos);
         gtk_widget_set_visible(row.pBox, matches);
         if (row.pSeparator != nullptr) {
             gtk_widget_set_visible(row.pSeparator, matches && setting.section == lastVisibleSection);
@@ -289,25 +288,21 @@ void EnginePage::applyFilter() {
     gtk_widget_set_visible(pEmpty_, shown == 0);
 }
 
-void EnginePage::refreshUnsaved() {
-    const size_t count = pending_[0].size() + pending_[1].size();
-    gtk_widget_set_visible(pUnsavedBar_, count != 0);
-    if (count == 0) return;
-    setLabelText(pUnsavedLabel_,
-                 i18n::trn("{} unsaved change", "{} unsaved changes", static_cast<long long>(count)));
-}
+// void EnginePage::refreshUnsaved() {
+    // const size_t count = pending_[0].size() + pending_[1].size();
+    // gtk_widget_set_visible(pUnsavedBar_, count != 0);
+    // if (count == 0) return;
+    // setLabelText(pUnsavedLabel_,
+                 // i18n::trn("{} unsaved change", "{} unsaved changes", static_cast<long long>(count)));
+// }
 
-void EnginePage::setPending(const EngineSetting &setting, const std::string &value) {
-    auto &pending = pending_[active_ == LaunchTarget::Player ? 0 : 1];
-    const std::vector<FastFlag> &flags =
-        active_ == LaunchTarget::Player ? saved_.player : saved_.studio;
-    if (engineValue(setting, flags) == value) {
-        pending.erase(setting.key);
-    } else {
-        pending[setting.key] = value;
-    }
-    applyWash();
-    refreshUnsaved();
+void EnginePage::applySetting(const EngineSetting &setting, const std::string &value) {
+    Settings updated = app_.snapshot().settings;
+    std::vector<FastFlag> &flags =
+        active_ == LaunchTarget::Player ? updated.fastFlags.player : updated.fastFlags.studio;
+    applyEngineSetting(flags, setting, value);
+    saved_ = updated.fastFlags;
+    app_.updateSettings(updated);
 }
 
 void EnginePage::update(const AppSnapshot &snap) {
@@ -331,6 +326,7 @@ void EnginePage::onTargetToggled(GtkToggleButton *pButton, gpointer data) {
     auto *pSelf = static_cast<EnginePage *>(data);
     pSelf->active_ = gtk_toggle_button_get_active(pButton) ? LaunchTarget::Player : LaunchTarget::Studio;
     pSelf->seedControls();
+    pSelf->applyFilter();
 }
 
 void EnginePage::onSearchChanged(GtkEditable *pEntry, gpointer data) {
@@ -344,14 +340,14 @@ void EnginePage::onChoiceChanged(GObject *pDropdown, GParamSpec *, gpointer data
     if (pRow->pOwner->seeding_) return;
     const unsigned selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(pDropdown));
     if (selected >= pRow->pSetting->options.size()) return;
-    pRow->pOwner->setPending(*pRow->pSetting, pRow->pSetting->options[selected].value);
+    pRow->pOwner->applySetting(*pRow->pSetting, pRow->pSetting->options[selected].value);
 }
 
 void EnginePage::onToggled(GObject *pSwitch, GParamSpec *, gpointer data) {
     auto *pRow = static_cast<Row *>(data);
     if (pRow->pOwner->seeding_) return;
-    pRow->pOwner->setPending(*pRow->pSetting,
-                             gtk_switch_get_active(GTK_SWITCH(pSwitch)) ? "on" : std::string());
+    pRow->pOwner->applySetting(*pRow->pSetting,
+                               gtk_switch_get_active(GTK_SWITCH(pSwitch)) ? "on" : std::string());
 }
 
 void EnginePage::onSliderChanged(GtkRange *pRange, gpointer data) {
@@ -359,32 +355,42 @@ void EnginePage::onSliderChanged(GtkRange *pRange, gpointer data) {
     const int number = static_cast<int>(gtk_range_get_value(pRange) + 0.5);
     setLabelText(pRow->pValue, std::to_string(number) + pRow->pSetting->suffix);
     if (pRow->pOwner->seeding_) return;
+    if (pRow->timer != 0) g_source_remove(pRow->timer);
+    pRow->timer = g_timeout_add(400, onSliderSettled, pRow);
+}
+
+gboolean EnginePage::onSliderSettled(gpointer data) {
+    auto *pRow = static_cast<Row *>(data);
+    EnginePage &self = *pRow->pOwner;
+    pRow->timer = 0;
+    const int number = static_cast<int>(gtk_range_get_value(GTK_RANGE(pRow->pControl)) + 0.5);
     const bool automatic = number == pRow->pSetting->max;
-    pRow->pOwner->setPending(*pRow->pSetting, automatic ? std::string() : std::to_string(number));
+    self.applySetting(*pRow->pSetting, automatic ? std::string() : std::to_string(number));
+    return G_SOURCE_REMOVE;
 }
 
-void EnginePage::onSave(GtkButton *, gpointer data) {
-    auto *pSelf = static_cast<EnginePage *>(data);
-    Settings updated = pSelf->app_.snapshot().settings;
-    for (int half = 0; half < 2; ++half) {
-        std::vector<FastFlag> &flags = half == 0 ? updated.fastFlags.player : updated.fastFlags.studio;
-        for (const auto &entry : pSelf->pending_[half]) {
-            for (const EngineSetting &setting : engineSettings()) {
-                if (setting.key == entry.first) applyEngineSetting(flags, setting, entry.second);
-            }
-        }
-        pSelf->pending_[half].clear();
-    }
-    pSelf->saved_ = updated.fastFlags;
-    pSelf->app_.updateSettings(updated);
-    pSelf->seedControls();
-}
+// void EnginePage::onSave(GtkButton *, gpointer data) {
+    // auto *pSelf = static_cast<EnginePage *>(data);
+    // Settings updated = pSelf->app_.snapshot().settings;
+    // for (int half = 0; half < 2; ++half) {
+        // std::vector<FastFlag> &flags = half == 0 ? updated.fastFlags.player : updated.fastFlags.studio;
+        // for (const auto &entry : pSelf->pending_[half]) {
+            // for (const EngineSetting &setting : engineSettings()) {
+                // if (setting.key == entry.first) applyEngineSetting(flags, setting, entry.second);
+            // }
+        // }
+        // pSelf->pending_[half].clear();
+    // }
+    // pSelf->saved_ = updated.fastFlags;
+    // pSelf->app_.updateSettings(updated);
+    // pSelf->seedControls();
+// }
 
-void EnginePage::onCancel(GtkButton *, gpointer data) {
-    auto *pSelf = static_cast<EnginePage *>(data);
-    pSelf->pending_[0].clear();
-    pSelf->pending_[1].clear();
-    pSelf->seedControls();
-}
+// void EnginePage::onCancel(GtkButton *, gpointer data) {
+    // auto *pSelf = static_cast<EnginePage *>(data);
+    // pSelf->pending_[0].clear();
+    // pSelf->pending_[1].clear();
+    // pSelf->seedControls();
+// }
 
 } // namespace tuxblox

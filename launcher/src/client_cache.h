@@ -16,11 +16,15 @@
 
 #pragma once
 #include <string>
+#include <vector>
 
 namespace tuxblox {
 
 // Roblox's content store, sharded into hex folders.
 std::string clientCachePath(const std::string& installDir);
+
+// both halves: Studio's inside the drive, the Player's beside it
+std::vector<std::string> clientCachePaths(const std::string& installDir);
 
 // true when the store is there at all.
 bool clientCacheExists(const std::string& path);

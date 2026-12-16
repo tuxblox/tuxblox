@@ -223,6 +223,7 @@ const WL_SEAT_GET_POINTER: u32 = 0;
 const WL_COMPOSITOR_CREATE_REGION: u32 = 1;
 const WL_REGION_DESTROY: u32 = 0;
 const WL_REGION_ADD: u32 = 1;
+const WL_SURFACE_SET_OPAQUE_REGION: u32 = 4;
 const WL_SURFACE_SET_INPUT_REGION: u32 = 5;
 const WL_SURFACE_COMMIT: u32 = 6;
 const WL_MARSHAL_FLAG_DESTROY: u32 = 1;
@@ -346,6 +347,19 @@ pub(crate) fn commit(surface: *mut c_void) {
 /// False until the display's `wl_compositor` is known, a turn of SDL's event
 /// pump after the first window is made.
 pub(crate) fn set_input_region(surface: *mut c_void, rects: &[crate::Rect]) -> bool {
+    set_region(surface, WL_SURFACE_SET_INPUT_REGION, rects)
+}
+
+/// Let the compositor treat only `rects` of `surface` as opaque, so alpha
+/// shows everywhere else. An empty list keeps the whole surface see-through.
+///
+/// SDL leaves this alone on a window it made transparent, so what is set
+/// here stands until the next call; a resized window needs it again.
+pub(crate) fn set_opaque_region(surface: *mut c_void, rects: &[crate::Rect]) -> bool {
+    set_region(surface, WL_SURFACE_SET_OPAQUE_REGION, rects)
+}
+
+fn set_region(surface: *mut c_void, request: u32, rects: &[crate::Rect]) -> bool {
     let Some(client) = client() else {
         return false;
     };
@@ -384,7 +398,7 @@ pub(crate) fn set_input_region(surface: *mut c_void, rects: &[crate::Rect]) -> b
         }
         (client.wl_proxy_marshal_flags)(
             surface,
-            WL_SURFACE_SET_INPUT_REGION,
+            request,
             std::ptr::null(),
             (client.wl_proxy_get_version)(surface),
             0,

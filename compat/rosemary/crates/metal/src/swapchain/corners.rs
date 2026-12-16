@@ -33,10 +33,20 @@ const GROUP: u32 = 8;
 pub(super) struct Shape {
     pub width: u32,
     pub height: u32,
-    /// How many rows at the top are the chrome's, whose alpha is its own.
+    /// How many rows at the top the chrome owns.
     pub top: u32,
     /// The corners' radius in pixels; 0 keeps them square.
     pub radius: f32,
+    /// Whether those rows are drawn over the guest's content rather than in
+    /// place of it: a guest that drew its own titlebar keeps every pixel,
+    /// and only the window buttons go on top.
+    pub blend: u32,
+    /// How wide the chrome's own rows are. The image the pass writes can be
+    /// larger than the window, so this is not `width`.
+    pub strip: u32,
+    /// The buttons' span in pixels, as x and width. Read back from the
+    /// guest's frame rather than pushed to the shader.
+    pub probe: (u32, u32),
 }
 
 impl Shape {
@@ -50,15 +60,30 @@ impl Shape {
             top: chrome
                 .as_ref()
                 .map_or(0, |chrome| chrome.height.min(height)),
-            radius: chrome.as_ref().map_or(0.0, |chrome| chrome.radius.max(0.0)),
+            radius: appkit::decor::corner_radius(window).max(0.0),
+            blend: u32::from(chrome.as_ref().is_some_and(|chrome| chrome.over_content)),
+            strip: chrome.as_ref().map_or(0, |chrome| chrome.width),
+            probe: chrome.as_ref().map_or((0, 0), |chrome| chrome.band),
         }
     }
 
-    fn bytes(&self) -> [u8; 16] {
-        let mut bytes = [0; 16];
-        for (at, word) in [self.width, self.height, self.top, self.radius.to_bits()]
-            .into_iter()
-            .enumerate()
+    /// Whether the pass would change anything at all.
+    pub(super) fn is_noop(&self) -> bool {
+        self.top == 0 && self.radius <= 0.0
+    }
+
+    fn bytes(&self) -> [u8; 24] {
+        let mut bytes = [0; 24];
+        for (at, word) in [
+            self.width,
+            self.height,
+            self.top,
+            self.radius.to_bits(),
+            self.blend,
+            self.strip,
+        ]
+        .into_iter()
+        .enumerate()
         {
             bytes[at * 4..at * 4 + 4].copy_from_slice(&word.to_ne_bytes());
         }
@@ -75,6 +100,15 @@ pub(super) struct Corners {
     sets: Vec<vk::DescriptorSet>,
     /// What is blitted into the swapchain image, made at the composite's size.
     output: Option<GpuImage>,
+    /// The chrome's rows, as the shader reads them.
+    strip: Option<crate::gpu::GpuBuffer>,
+    /// Which generation of the chrome `strip` holds.
+    strip_generation: u64,
+    /// One row of the guest's frame from under the buttons, per frame in
+    /// flight, so a slot is only read once its fence has been waited.
+    probes: Vec<crate::gpu::GpuBuffer>,
+    /// How wide a row each probe holds.
+    probe_width: u32,
 }
 
 impl Corners {
@@ -85,6 +119,7 @@ impl Corners {
             &[
                 (0, vk::DescriptorType::STORAGE_IMAGE),
                 (1, vk::DescriptorType::STORAGE_IMAGE),
+                (2, vk::DescriptorType::STORAGE_BUFFER),
             ],
             vk::ShaderStageFlags::COMPUTE,
             false,
@@ -125,9 +160,14 @@ impl Corners {
             unsafe { device.destroy_pipeline(pipeline, None) };
         });
 
-        let sizes = [vk::DescriptorPoolSize::default()
-            .ty(vk::DescriptorType::STORAGE_IMAGE)
-            .descriptor_count(2 * FRAMES_IN_FLIGHT as u32)];
+        let sizes = [
+            vk::DescriptorPoolSize::default()
+                .ty(vk::DescriptorType::STORAGE_IMAGE)
+                .descriptor_count(2 * FRAMES_IN_FLIGHT as u32),
+            vk::DescriptorPoolSize::default()
+                .ty(vk::DescriptorType::STORAGE_BUFFER)
+                .descriptor_count(FRAMES_IN_FLIGHT as u32),
+        ];
         let info = vk::DescriptorPoolCreateInfo::default()
             .max_sets(FRAMES_IN_FLIGHT as u32)
             .pool_sizes(&sizes);
@@ -153,7 +193,53 @@ impl Corners {
             pool: pool.take(),
             sets,
             output: None,
+            strip: None,
+            strip_generation: 0,
+            probes: Vec::new(),
+            probe_width: 0,
         })
+    }
+
+    /// Put `chrome`'s rows where the shader reads them, if they are not
+    /// there already. Straight premultiplied floats, so the shader needs no
+    /// unpacking of its own.
+    pub(super) fn carry_strip(&mut self, chrome: &appkit::decor::Pixels) -> Result<(), String> {
+        let texels = chrome.width as usize * chrome.height as usize;
+        let length = (texels.max(1) * 4 * size_of::<f32>()) as u64;
+        if self
+            .strip
+            .as_ref()
+            .is_some_and(|strip| strip.length < length)
+        {
+            self.gpu
+                .destroy_buffer(self.strip.take().expect("checked above"));
+            self.strip_generation = 0;
+        }
+        if self.strip.is_none() {
+            self.strip = Some(self.gpu.create_buffer(length)?);
+            self.strip_generation = 0;
+        }
+        let strip = self.strip.as_ref().expect("made above");
+        if self.strip_generation == chrome.generation || strip.contents.is_null() {
+            return Ok(());
+        }
+        let mut floats = Vec::with_capacity(texels * 4);
+        for texel in chrome.pixels.as_chunks::<4>().0 {
+            // The chrome paints premultiplied B, G, R, A.
+            for channel in [texel[2], texel[1], texel[0], texel[3]] {
+                floats.push(f32::from(channel) / 255.0);
+            }
+        }
+        // SAFETY: a host-visible mapping at least `length` bytes long.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                floats.as_ptr().cast::<u8>(),
+                strip.contents,
+                floats.len() * size_of::<f32>(),
+            )
+        };
+        self.strip_generation = chrome.generation;
+        Ok(())
     }
 
     /// Make the image the pass writes at `width` by `height`, if it is not
@@ -173,7 +259,45 @@ impl Corners {
         if self.output.is_none() {
             self.output = Some(self.gpu.create_image(&storage(width, height))?);
         }
+        // The shader reads the strip whether or not a window has chrome, so
+        // there is always a buffer bound, even an empty one.
+        if self.strip.is_none() {
+            self.strip = Some(self.gpu.create_buffer(4 * size_of::<f32>() as u64)?);
+            self.strip_generation = 0;
+        }
+        if self.probe_width < width {
+            for probe in self.probes.drain(..) {
+                self.gpu.destroy_buffer(probe);
+            }
+            self.probe_width = 0;
+        }
+        while self.probes.len() < self.sets.len() {
+            self.probes.push(self.gpu.create_buffer(u64::from(width.max(1)) * 4)?);
+        }
+        self.probe_width = width;
         Ok(())
+    }
+
+    /// How light the guest's frame was under the buttons in `slot`, 0 to 1,
+    /// as relative luminance: a theme's colour is judged by how it reads
+    /// against ink, not by how bright its channels happen to be.
+    pub(super) fn backdrop(&self, slot: usize, probe: (u32, u32)) -> Option<f32> {
+        let (start, width) = probe;
+        if width == 0 || self.probes.is_empty() {
+            return None;
+        }
+        let buffer = self.probes.get(slot % self.probes.len())?;
+        if buffer.contents.is_null() {
+            return None;
+        }
+        let taken = width.min(self.probe_width.saturating_sub(start)) as usize;
+        if taken == 0 {
+            return None;
+        }
+        // SAFETY: a host-visible mapping of `probe_width` texels, written by
+        // a frame whose fence the caller has waited.
+        let row = unsafe { std::slice::from_raw_parts(buffer.contents, taken * 4) };
+        Some(luminance(row))
     }
 
     /// Drop the output, for a swapchain whose images - and composite - are
@@ -181,6 +305,82 @@ impl Corners {
     pub(super) fn forget_output(&mut self) {
         if let Some(output) = self.output.take() {
             self.gpu.destroy_image(output);
+        }
+    }
+
+    /// Copy the row of `composite` that runs through the buttons into this
+    /// slot's probe, for [`Self::backdrop`] to read once the frame retires.
+    ///
+    /// # Safety
+    ///
+    /// Recording into `command_buffer`, with `composite` in `GENERAL` and
+    /// written by transfers earlier in it.
+    unsafe fn probe(
+        &self,
+        command_buffer: vk::CommandBuffer,
+        slot: usize,
+        composite: vk::Image,
+        shape: Shape,
+    ) {
+        if shape.top == 0 || shape.probe.1 == 0 || self.probes.is_empty() {
+            return;
+        }
+        let start = shape.probe.0.min(shape.width);
+        let taken = shape.probe.1.min(shape.width - start).min(self.probe_width);
+        if taken == 0 {
+            return;
+        }
+        let probe = &self.probes[slot % self.probes.len()];
+        let device = &self.gpu.device;
+        // SAFETY: as the caller promises.
+        unsafe {
+            barriers(
+                device,
+                command_buffer,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::TRANSFER,
+                &[(
+                    composite,
+                    vk::AccessFlags::TRANSFER_WRITE,
+                    vk::AccessFlags::TRANSFER_READ,
+                )],
+            );
+            // Halfway down the strip, which clears the cut corner at either end.
+            let region = [vk::BufferImageCopy::default()
+                .image_subresource(
+                    vk::ImageSubresourceLayers::default()
+                        .aspect_mask(vk::ImageAspectFlags::COLOR)
+                        .layer_count(1),
+                )
+                .image_offset(vk::Offset3D {
+                    x: start as i32,
+                    y: (shape.top / 2) as i32,
+                    z: 0,
+                })
+                .image_extent(vk::Extent3D {
+                    width: taken,
+                    height: 1,
+                    depth: 1,
+                })];
+            device.cmd_copy_image_to_buffer(
+                command_buffer,
+                composite,
+                vk::ImageLayout::GENERAL,
+                probe.buffer,
+                &region,
+            );
+            let host = [vk::MemoryBarrier::default()
+                .src_access_mask(vk::AccessFlags::TRANSFER_WRITE)
+                .dst_access_mask(vk::AccessFlags::HOST_READ)];
+            device.cmd_pipeline_barrier(
+                command_buffer,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::HOST,
+                vk::DependencyFlags::empty(),
+                &host,
+                &[],
+                &[],
+            );
         }
     }
 
@@ -214,6 +414,11 @@ impl Corners {
         let target = [vk::DescriptorImageInfo::default()
             .image_view(output_view)
             .image_layout(vk::ImageLayout::GENERAL)];
+        let strip = self.strip.as_ref().expect("a strip made by carry_strip");
+        let rows = [vk::DescriptorBufferInfo::default()
+            .buffer(strip.buffer)
+            .offset(0)
+            .range(vk::WHOLE_SIZE)];
         let writes = [
             vk::WriteDescriptorSet::default()
                 .dst_set(set)
@@ -225,12 +430,18 @@ impl Corners {
                 .dst_binding(1)
                 .descriptor_type(vk::DescriptorType::STORAGE_IMAGE)
                 .image_info(&target),
+            vk::WriteDescriptorSet::default()
+                .dst_set(set)
+                .dst_binding(2)
+                .descriptor_type(vk::DescriptorType::STORAGE_BUFFER)
+                .buffer_info(&rows),
         ];
         let device = &self.gpu.device;
         // SAFETY: the set belongs to a frame whose submission has retired,
         // and the caller's contract covers the recording.
         unsafe {
             device.update_descriptor_sets(&writes, &[]);
+            self.probe(command_buffer, slot, composite.image, shape);
             // The composite's blits land before the shader reads it; the
             // last frame's blit out of the output is done before this one
             // overwrites it.
@@ -306,6 +517,9 @@ impl Corners {
 impl Drop for Corners {
     /// The owning swapchain has waited for every frame in flight.
     fn drop(&mut self) {
+        for probe in self.probes.drain(..) {
+            self.gpu.destroy_buffer(probe);
+        }
         self.forget_output();
         let device = &self.gpu.device;
         // SAFETY: objects of this device's that no pending work refers to.
@@ -339,6 +553,32 @@ pub(super) fn storage(width: u32, height: u32) -> ImageDescription {
 ///
 /// Recording into `command_buffer`; every image belongs to `device` and is
 /// in `GENERAL`.
+/// The mean relative luminance of a row of premultiplied B, G, R, A texels.
+///
+/// Relative luminance rather than plain brightness, because a theme can paint
+/// the strip any colour: a saturated blue is dark to read against even though
+/// its blue channel is full.
+fn luminance(row: &[u8]) -> f32 {
+    let texels = row.as_chunks::<4>().0;
+    if texels.is_empty() {
+        return 0.0;
+    }
+    let channel = |value: u8| {
+        let value = f32::from(value) / 255.0;
+        match value <= 0.04045 {
+            true => value / 12.92,
+            false => ((value + 0.055) / 1.055).powf(2.4),
+        }
+    };
+    let mut total = 0.0;
+    for texel in texels {
+        total += 0.2126 * channel(texel[2])
+            + 0.7152 * channel(texel[1])
+            + 0.0722 * channel(texel[0]);
+    }
+    total / texels.len() as f32
+}
+
 unsafe fn barriers(
     device: &ash::Device,
     command_buffer: vk::CommandBuffer,
@@ -414,7 +654,8 @@ fn shader() -> Vec<u32> {
 fn build_shader() -> Result<Vec<u32>, rspirv::dr::Error> {
     use spirv::{Decoration, StorageClass};
     let mut b = Builder::new();
-    b.set_version(1, 0);
+    // 1.3 for the StorageBuffer storage class the chrome's rows are read in.
+    b.set_version(1, 3);
     b.capability(spirv::Capability::Shader);
     let glsl = b.ext_inst_import("GLSL.std.450");
     b.memory_model(spirv::AddressingModel::Logical, spirv::MemoryModel::GLSL450);
@@ -459,9 +700,26 @@ fn build_shader() -> Result<Vec<u32>, rspirv::dr::Error> {
         b.decorate(variable, access, []);
     }
 
-    let shape = b.type_struct([uint, uint, uint, float]);
+    // The chrome's rows, premultiplied R, G, B, A, one vec4 a pixel.
+    let rows = b.type_runtime_array(vec4);
+    b.decorate(rows, Decoration::ArrayStride, [Operand::LiteralBit32(16)]);
+    let strip_block = b.type_struct([rows]);
+    b.decorate(strip_block, Decoration::Block, []);
+    b.member_decorate(strip_block, 0, Decoration::Offset, [Operand::LiteralBit32(0)]);
+    let strip_pointer = b.type_pointer(None, StorageClass::StorageBuffer, strip_block);
+    let strip = b.variable(strip_pointer, None, StorageClass::StorageBuffer, None);
+    b.decorate(
+        strip,
+        Decoration::DescriptorSet,
+        [Operand::LiteralBit32(0)],
+    );
+    b.decorate(strip, Decoration::Binding, [Operand::LiteralBit32(2)]);
+    b.decorate(strip, Decoration::NonWritable, []);
+    let strip_vec_pointer = b.type_pointer(None, StorageClass::StorageBuffer, vec4);
+
+    let shape = b.type_struct([uint, uint, uint, float, uint, uint]);
     b.decorate(shape, Decoration::Block, []);
-    for member in 0..4 {
+    for member in 0..6 {
         b.member_decorate(
             shape,
             member,
@@ -501,6 +759,8 @@ fn build_shader() -> Result<Vec<u32>, rspirv::dr::Error> {
     let height = member(&mut b, 1, uint_constant_pointer, uint)?;
     let top = member(&mut b, 2, uint_constant_pointer, uint)?;
     let radius = member(&mut b, 3, float_constant_pointer, float)?;
+    let blend = member(&mut b, 4, uint_constant_pointer, uint)?;
+    let strip_width = member(&mut b, 5, uint_constant_pointer, uint)?;
     let global = b.load(uvec3, None, id, None, [])?;
     let x = b.composite_extract(uint, None, global, [0])?;
     let y = b.composite_extract(uint, None, global, [1])?;
@@ -520,9 +780,33 @@ fn build_shader() -> Result<Vec<u32>, rspirv::dr::Error> {
     // Content rows are opaque. Premultiplied, that is the pixel as if drawn
     // over black - which is what an opaque window shows for it too.
     let content = b.u_greater_than_equal(boolean, None, y, top)?;
+    // A guest that drew its own titlebar keeps every row; the chrome's rows
+    // are drawn over the content there rather than in place of it, so they
+    // are opaque too.
+    let over = b.i_not_equal(boolean, None, blend, zero_uint)?;
+    let opaque = b.logical_or(boolean, None, content, over)?;
     let alpha = b.composite_extract(float, None, pixel, [3])?;
-    let alpha = b.select(float, None, content, one, alpha)?;
+    let alpha = b.select(float, None, opaque, one, alpha)?;
     let pixel = b.composite_insert(vec4, None, alpha, pixel, [3])?;
+
+    let in_strip = b.logical_not(boolean, None, content)?;
+    let in_strip = b.logical_and(boolean, None, in_strip, over)?;
+    // The rows are only as wide as the window, which the image need not be.
+    let within = b.u_less_than(boolean, None, x, strip_width)?;
+    let in_strip = b.logical_and(boolean, None, in_strip, within)?;
+    // Row 0 is always inside the buffer, so the read is in range either way.
+    let row = b.select(uint, None, in_strip, y, zero_uint)?;
+    let column = b.select(uint, None, in_strip, x, zero_uint)?;
+    let offset = b.i_mul(uint, None, row, strip_width)?;
+    let offset = b.i_add(uint, None, offset, column)?;
+    let first_member = index(&mut b, 0);
+    let slot = b.access_chain(strip_vec_pointer, None, strip, [first_member, offset])?;
+    let chrome = b.load(vec4, None, slot, None, [])?;
+    let chrome_alpha = b.composite_extract(float, None, chrome, [3])?;
+    let keep = b.f_sub(float, None, one, chrome_alpha)?;
+    let under = b.vector_times_scalar(vec4, None, pixel, keep)?;
+    let blended = b.f_add(vec4, None, chrome, under)?;
+    let pixel = b.select(vec4, None, in_strip, blended, pixel)?;
 
     let last_column = b.i_sub(uint, None, width, one_uint)?;
     let last_row = b.i_sub(uint, None, height, one_uint)?;
@@ -544,7 +828,8 @@ fn build_shader() -> Result<Vec<u32>, rspirv::dr::Error> {
         UMIN,
         [Operand::IdRef(y), Operand::IdRef(from_bottom)],
     )?;
-    let guest_top = b.i_equal(boolean, None, top, zero_uint)?;
+    let no_chrome = b.i_equal(boolean, None, top, zero_uint)?;
+    let guest_top = b.logical_or(boolean, None, no_chrome, over)?;
     let row = b.select(uint, None, guest_top, both, from_bottom)?;
     let column = b.convert_u_to_f(float, None, column)?;
     let row = b.convert_u_to_f(float, None, row)?;
@@ -587,6 +872,21 @@ fn build_shader() -> Result<Vec<u32>, rspirv::dr::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rows_luminance_judges_colour_not_brightness() {
+        let row = |blue: u8, green: u8, red: u8| vec![blue, green, red, 255, blue, green, red, 255];
+        assert!(luminance(&row(0xFF, 0xFF, 0xFF)) > 0.99);
+        assert!(luminance(&row(0, 0, 0)) < 0.01);
+        // Roblox's themes paint the strip in colour. A saturated blue is dark
+        // to read against and a pale orange is light, however full a channel
+        // either of them runs.
+        let blue = luminance(&row(0xFF, 0x3D, 0x25));
+        let orange = luminance(&row(0x66, 0xC0, 0xFF));
+        assert!(blue < 0.18, "a saturated blue reads dark, got {blue}");
+        assert!(orange > 0.18, "a pale orange reads light, got {orange}");
+        assert_eq!(luminance(&[]), 0.0);
+    }
 
     #[test]
     fn the_corners_shader_is_one_compute_entry_point() {
@@ -682,6 +982,9 @@ mod tests {
             height: 48,
             top: 10,
             radius: 8.0,
+            blend: 0,
+            strip: 0,
+            probe: (0, 0),
         };
         let Some(pixels) = run_pass(shape) else {
             return;
@@ -716,6 +1019,9 @@ mod tests {
             height: 48,
             top: 0,
             radius: 8.0,
+            blend: 0,
+            strip: 0,
+            probe: (0, 0),
         };
         let Some(pixels) = run_pass(shape) else {
             return;
@@ -741,10 +1047,35 @@ mod tests {
             height: 2,
             top: 3,
             radius: 4.0,
+            blend: 5,
+            strip: 6,
+            probe: (0, 0),
         };
         let bytes = shape.bytes();
         assert_eq!(&bytes[0..4], &1u32.to_ne_bytes());
         assert_eq!(&bytes[8..12], &3u32.to_ne_bytes());
         assert_eq!(&bytes[12..16], &4f32.to_bits().to_ne_bytes());
+        assert_eq!(&bytes[16..20], &5u32.to_ne_bytes());
+        assert_eq!(&bytes[20..24], &6u32.to_ne_bytes());
+    }
+
+    /// The rows are as wide as the window; the image the pass writes can be
+    /// wider, so one cannot be indexed with the other's width.
+    #[test]
+    fn the_rows_are_measured_by_their_own_width() {
+        let shape = Shape {
+            width: 2560,
+            height: 1440,
+            top: 32,
+            radius: 0.0,
+            blend: 1,
+            strip: 1000,
+            probe: (0, 0),
+        };
+        assert!(!shape.is_noop(), "rows to blend are work to do");
+        assert_ne!(
+            shape.strip, shape.width,
+            "the window and the image differ here"
+        );
     }
 }
