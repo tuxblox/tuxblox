@@ -251,14 +251,9 @@ void Session::initSession() {
         // those two prints every unwind and every syscall, which buries the one
         // line a report is for. +tuxbloxwebkit keeps the output of the panels
         // that are web pages instead of discarding it.
-        //
-        // Deliberately absent: +tuxblox, which is the fingerprint tracer and
-        // arms hardware breakpoints Roblox itself needs, and +d3d, +vulkan and
-        // +winex11, which each produce more per second than a session log can
-        // usefully hold.
         if (env.find("WINEDEBUG") == env.end()) {
             env["WINEDEBUG"] = "+timestamp,+pid,+tid,+threadname,err+seh,err+unwind,"
-                               "+debugstr,+loaddll,+winediag,+tuxbloxwebkit";
+                               "+loaddll,+winediag,+tuxbloxwebkit";
         }
         env.emplace("DXVK_LOG_LEVEL", "info");
         env.emplace("VKD3D_DEBUG", "warn");
@@ -282,7 +277,7 @@ void Session::initSession() {
     // device reaches Roblox as an opaque "device removed" and reaches us, at
     // "none", as nothing at all.
     // err+seh is the same bargain as DXVK's "error": silent until a fault is already killing the process, and then the only line naming the exception and the address it happened at. Without it an assertion or an abort inside the layer reaches us as a bare exit code and nothing else.
-    env.emplace("WINEDEBUG", "-all,err+seh");
+    env.emplace("WINEDEBUG", "-all,err+seh,err+module");
     env.emplace("DXVK_LOG_LEVEL", "error");
     env.emplace("VKD3D_DEBUG", "none");
     env.emplace("VKD3D_SHADER_DEBUG", "none");

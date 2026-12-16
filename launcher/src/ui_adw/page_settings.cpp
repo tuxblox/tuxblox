@@ -91,7 +91,7 @@ SettingsPage::SettingsPage(App &app) : app_(app) {
     pRoot_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_widget_add_css_class(pRoot_, "tbx-page");
     gtk_box_append(GTK_BOX(pRoot_), pScroll);
-    gtk_box_append(GTK_BOX(pRoot_), buildUnsavedBar());
+    // gtk_box_append(GTK_BOX(pRoot_), buildUnsavedBar());
 }
 
 GtkWidget *SettingsPage::widget() const { return pRoot_; }
@@ -203,9 +203,6 @@ void SettingsPage::buildLauncher() {
         gtk_widget_set_size_request(pChannel_, 160, -1);
         addRow(card, settingRow(i18n::tr("Update channel"), "", pChannel_));
     }
-
-    toggleRow(card, i18n::tr("Automatic Roblox updates"),
-              i18n::tr("Install a new Roblox version when one is out"), &Settings::autoUpdateRoblox);
 
     if (!isFlatpak()) {
         toggleRow(card, i18n::tr("Set TuxBlox as the default for Roblox protocols and files"), "",
@@ -358,39 +355,39 @@ void SettingsPage::buildDangerZone() {
     }
 }
 
-GtkWidget *SettingsPage::buildUnsavedBar() {
-    GtkWidget *pLabel = tbxLabel("", "tbx-unsaved-text");
-    pUnsavedLabel_ = GTK_LABEL(pLabel);
-    gtk_widget_set_hexpand(pLabel, TRUE);
-    gtk_widget_set_valign(pLabel, GTK_ALIGN_CENTER);
-    gtk_label_set_xalign(GTK_LABEL(pLabel), 0.0f);
+// GtkWidget *SettingsPage::buildUnsavedBar() {
+    // GtkWidget *pLabel = tbxLabel("", "tbx-unsaved-text");
+    // pUnsavedLabel_ = GTK_LABEL(pLabel);
+    // gtk_widget_set_hexpand(pLabel, TRUE);
+    // gtk_widget_set_valign(pLabel, GTK_ALIGN_CENTER);
+    // gtk_label_set_xalign(GTK_LABEL(pLabel), 0.0f);
 
-    GtkWidget *pCancel = gtk_button_new_with_label(i18n::tr("Cancel"));
-    gtk_widget_add_css_class(pCancel, "tbx-btn-outline");
-    gtk_widget_add_css_class(pCancel, "tbx-btn-sm");
-    g_signal_connect(pCancel, "clicked", G_CALLBACK(onCancel), this);
+    // GtkWidget *pCancel = gtk_button_new_with_label(i18n::tr("Cancel"));
+    // gtk_widget_add_css_class(pCancel, "tbx-btn-outline");
+    // gtk_widget_add_css_class(pCancel, "tbx-btn-sm");
+    // g_signal_connect(pCancel, "clicked", G_CALLBACK(onCancel), this);
 
-    GtkWidget *pSave = gtk_button_new_with_label(i18n::tr("Save"));
-    gtk_widget_add_css_class(pSave, "tbx-btn-primary");
-    gtk_widget_add_css_class(pSave, "tbx-btn-sm");
-    g_signal_connect(pSave, "clicked", G_CALLBACK(onSave), this);
+    // GtkWidget *pSave = gtk_button_new_with_label(i18n::tr("Save"));
+    // gtk_widget_add_css_class(pSave, "tbx-btn-primary");
+    // gtk_widget_add_css_class(pSave, "tbx-btn-sm");
+    // g_signal_connect(pSave, "clicked", G_CALLBACK(onSave), this);
 
-    pUnsavedBar_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    gtk_widget_add_css_class(pUnsavedBar_, "tbx-unsaved-bar");
-    gtk_box_append(GTK_BOX(pUnsavedBar_), tbxDot(7, "tbx-dot-amber"));
-    gtk_box_append(GTK_BOX(pUnsavedBar_), pLabel);
-    gtk_box_append(GTK_BOX(pUnsavedBar_), pCancel);
-    gtk_box_append(GTK_BOX(pUnsavedBar_), pSave);
-    gtk_widget_set_visible(pUnsavedBar_, FALSE);
-    return pUnsavedBar_;
-}
+    // pUnsavedBar_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    // gtk_widget_add_css_class(pUnsavedBar_, "tbx-unsaved-bar");
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), tbxDot(7, "tbx-dot-amber"));
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), pLabel);
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), pCancel);
+    // gtk_box_append(GTK_BOX(pUnsavedBar_), pSave);
+    // gtk_widget_set_visible(pUnsavedBar_, FALSE);
+    // return pUnsavedBar_;
+// }
 
 void SettingsPage::onToggled(GObject *pSwitch, GParamSpec *, gpointer data) {
     auto *pToggle = static_cast<Toggle *>(data);
     SettingsPage &self = *pToggle->pOwner;
     if (self.seeding_) return;
     self.pending_.*(pToggle->pField) = gtk_switch_get_active(GTK_SWITCH(pSwitch));
-    self.refreshUnsaved();
+    self.commit();
 }
 
 void SettingsPage::onChoiceChanged(GObject *pControl, GParamSpec *, gpointer data) {
@@ -398,25 +395,51 @@ void SettingsPage::onChoiceChanged(GObject *pControl, GParamSpec *, gpointer dat
     if (pSelf->seeding_) return;
     const guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(pControl));
     GtkWidget *pWidget = GTK_WIDGET(pControl);
+    bool languageMoved = false;
 
     if (pWidget == pSelf->pTheme_ && selected < themeCount()) {
         pSelf->pending_.theme = Themes[selected];
         applyLauncherTheme(pSelf->pending_.theme);
     } else if (pWidget == pSelf->pLanguage_ && selected < pSelf->languageTags_.size()) {
         pSelf->pending_.language = pSelf->languageTags_[selected];
+        languageMoved = pSelf->pending_.language != pSelf->app_.snapshot().settings.language;
     } else if (pWidget == pSelf->pChannel_ && selected < G_N_ELEMENTS(Channels)) {
         pSelf->pending_.channel = Channels[selected];
     } else if (pWidget == pSelf->pGpu_ && selected <= pSelf->gpus_.size()) {
         pSelf->pending_.gpu = selected == 0 ? "" : pSelf->gpus_[selected - 1].pciAddress;
     }
-    pSelf->refreshUnsaved();
+    pSelf->commit();
+    if (languageMoved) {
+        showNotice(pSelf->pRoot_, i18n::tr("Restart required"),
+                   i18n::tr("The new language will be used the next time TuxBlox starts."));
+    }
 }
 
 void SettingsPage::onEnvironmentChanged(GtkEditable *, gpointer data) {
     auto *pSelf = static_cast<SettingsPage *>(data);
     if (pSelf->seeding_) return;
     pSelf->pending_.envVars = gtk_editable_get_text(GTK_EDITABLE(pSelf->pEnvironment_));
-    pSelf->refreshUnsaved();
+    if (pSelf->envTimer_ != 0) g_source_remove(pSelf->envTimer_);
+    pSelf->envTimer_ = g_timeout_add(400, onEnvironmentSettled, pSelf);
+}
+
+gboolean SettingsPage::onEnvironmentSettled(gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    pSelf->envTimer_ = 0;
+    pSelf->commit();
+    return G_SOURCE_REMOVE;
+}
+
+void SettingsPage::commit() {
+    Settings updated = app_.snapshot().settings;
+    for (const auto &toggle : toggles_) updated.*(toggle->pField) = pending_.*(toggle->pField);
+    updated.theme = pending_.theme;
+    updated.language = pending_.language;
+    updated.channel = pending_.channel;
+    updated.gpu = pending_.gpu;
+    updated.envVars = pending_.envVars;
+    pending_ = updated;
+    app_.updateSettings(updated);
 }
 
 void SettingsPage::onDiscordExpand(GtkButton *, gpointer data) {
@@ -428,51 +451,51 @@ void SettingsPage::onDiscordExpand(GtkButton *, gpointer data) {
                               : iconImage(kAssetChevronDown, kAssetChevronDownLen, 14));
 }
 
-int SettingsPage::unsavedCount(const Settings &saved) {
-    int count = 0;
-    for (const auto &toggle : toggles_) {
-        if (pending_.*(toggle->pField) != saved.*(toggle->pField)) ++count;
-    }
+// int SettingsPage::unsavedCount(const Settings &saved) {
+    // int count = 0;
+    // for (const auto &toggle : toggles_) {
+        // if (pending_.*(toggle->pField) != saved.*(toggle->pField)) ++count;
+    // }
 
-    const bool changed[] = {
-        pending_.theme != saved.theme,
-        pending_.language != saved.language,
-        pending_.channel != saved.channel,
-        pending_.gpu != saved.gpu,
-        pending_.envVars != saved.envVars,
-    };
-    for (bool differs : changed) {
-        if (differs) ++count;
-    }
-    return count;
-}
+    // const bool changed[] = {
+        // pending_.theme != saved.theme,
+        // pending_.language != saved.language,
+        // pending_.channel != saved.channel,
+        // pending_.gpu != saved.gpu,
+        // pending_.envVars != saved.envVars,
+    // };
+    // for (bool differs : changed) {
+        // if (differs) ++count;
+    // }
+    // return count;
+// }
 
-void SettingsPage::refreshUnsaved() {
-    const int count = unsavedCount(app_.snapshot().settings);
-    gtk_widget_set_visible(pUnsavedBar_, count > 0);
-    if (count > 0) {
-        gtk_label_set_text(pUnsavedLabel_,
-                           i18n::trn("{} unsaved change", "{} unsaved changes", count).c_str());
-    }
-}
+// void SettingsPage::refreshUnsaved() {
+    // const int count = unsavedCount(app_.snapshot().settings);
+    // gtk_widget_set_visible(pUnsavedBar_, count > 0);
+    // if (count > 0) {
+        // gtk_label_set_text(pUnsavedLabel_,
+                           // i18n::trn("{} unsaved change", "{} unsaved changes", count).c_str());
+    // }
+// }
 
-void SettingsPage::onSave(GtkButton *, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    const bool languageMoved = pSelf->pending_.language != pSelf->app_.snapshot().settings.language;
-    pSelf->app_.updateSettings(pSelf->pending_);
-    pSelf->refreshUnsaved();
-    if (languageMoved) {
-        showNotice(pSelf->pRoot_, i18n::tr("Restart required"),
-                   i18n::tr("The new language will be used the next time TuxBlox starts."));
-    }
-}
+// void SettingsPage::onSave(GtkButton *, gpointer data) {
+    // auto *pSelf = static_cast<SettingsPage *>(data);
+    // const bool languageMoved = pSelf->pending_.language != pSelf->app_.snapshot().settings.language;
+    // pSelf->app_.updateSettings(pSelf->pending_);
+    // pSelf->refreshUnsaved();
+    // if (languageMoved) {
+        // showNotice(pSelf->pRoot_, i18n::tr("Restart required"),
+                   // i18n::tr("The new language will be used the next time TuxBlox starts."));
+    // }
+// }
 
-void SettingsPage::onCancel(GtkButton *, gpointer data) {
-    auto *pSelf = static_cast<SettingsPage *>(data);
-    pSelf->seed(pSelf->app_.snapshot().settings);
-    applyLauncherTheme(pSelf->pending_.theme);
-    pSelf->refreshUnsaved();
-}
+// void SettingsPage::onCancel(GtkButton *, gpointer data) {
+    // auto *pSelf = static_cast<SettingsPage *>(data);
+    // pSelf->seed(pSelf->app_.snapshot().settings);
+    // applyLauncherTheme(pSelf->pending_.theme);
+    // pSelf->refreshUnsaved();
+// }
 
 void SettingsPage::onRegistryEditor(GtkButton *pButton, gpointer data) {
     auto *pSelf = static_cast<SettingsPage *>(data);
@@ -568,7 +591,7 @@ void SettingsPage::seed(const Settings &settings) {
 void SettingsPage::update(const AppSnapshot &snap) {
     if (!seeded_) {
         seed(snap.settings);
-        refreshUnsaved();
+        // refreshUnsaved();
     }
 
     if (!askedCacheSize_) {
@@ -582,7 +605,7 @@ void SettingsPage::update(const AppSnapshot &snap) {
     } else {
         setLabelText(pCacheSize_, i18n::tr("measuring"));
     }
-    gtk_widget_set_sensitive(pClearCache_, snap.clientCacheBytes.has_value());
+    gtk_widget_set_sensitive(pClearCache_, snap.clientCacheBytes.value_or(0) > 0);
 
     gtk_widget_set_sensitive(GTK_WIDGET(pWipe_), !snap.wipePrefix.inProgress);
     setButtonLabel(pWipe_, snap.wipePrefix.inProgress ? i18n::tr("Resetting…") : i18n::tr("Reset"));

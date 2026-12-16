@@ -98,7 +98,9 @@ fn resolved() -> &'static Resolved {
         .into_iter()
         .flatten()
         .collect();
-        let table = Table::rooted_with_files(&prefix.drive(), &user, host_home(), &files);
+        let relocated = relocated(&prefix.drive(), &user);
+        let table =
+            Table::rooted_with_files(&prefix.drive(), &user, host_home(), &files, &relocated);
         Resolved {
             home: format!("/Users/{user}"),
             prefix: Some(prefix),
@@ -176,6 +178,41 @@ fn host_home() -> Option<&'static Path> {
             .map(PathBuf::from)
     });
     HOME.as_deref()
+}
+
+/// Guest directories the embedder keeps outside the prefix, named by
+/// `ROSEMARY_PREFIX_RELOCATED`, one guest path a line, `~` for the home.
+///
+/// The host target is read off the link rather than given, so the two cannot
+/// disagree. A mount rather than a link, because a guest that followed the
+/// link would see a symlink where the real Mac shows a folder, would climb
+/// `..` into the host, and could not use `O_RESOLVE_BENEATH` at all.
+fn relocated(root: &Path, user: &str) -> Vec<(String, PathBuf)> {
+    let Some(listed) = std::env::var_os("ROSEMARY_PREFIX_RELOCATED") else {
+        return Vec::new();
+    };
+    let home = format!("/Users/{user}");
+    let mut found = Vec::new();
+    for line in listed.to_string_lossy().lines() {
+        let guest = match line.trim() {
+            "" => continue,
+            path => match path.strip_prefix("~/") {
+                Some(rest) => format!("{home}/{rest}"),
+                None if path.starts_with('/') => path.to_string(),
+                None => continue,
+            },
+        };
+        let Some(rest) = guest.strip_prefix('/') else {
+            continue;
+        };
+        let Ok(target) = std::fs::read_link(root.join(rest)) else {
+            continue;
+        };
+        if target.is_absolute() && target.is_dir() {
+            found.push((guest, target));
+        }
+    }
+    found
 }
 
 /// Whether every translation is announced on stderr.

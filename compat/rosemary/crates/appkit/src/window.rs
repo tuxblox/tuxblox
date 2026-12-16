@@ -184,6 +184,11 @@ fn wants_titlebar(style_mask: usize) -> bool {
     style_mask & style::TITLED != 0 && style_mask & style::FULL_SIZE_CONTENT_VIEW == 0
 }
 
+/// Whether the guest draws this window's titlebar itself.
+fn custom_titlebar(style_mask: usize) -> bool {
+    style_mask & style::TITLED != 0 && style_mask & style::FULL_SIZE_CONTENT_VIEW != 0
+}
+
 /// The `NSWindowLevel`s that say what a window is *for*.
 ///
 /// A level is the only thing that distinguishes a menu from a frameless window
@@ -1422,7 +1427,21 @@ pub(crate) fn facts(object: Id) -> Option<crate::decor::Facts> {
             let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
             [byte(r), byte(g), byte(b), byte(a)]
         }),
+        custom_titlebar: custom_titlebar(mask),
+        child: !parent_of(object).is_null(),
+        maximized: sdl3::video::window_flags(sdl) & sdl3::video::flags::MAXIMIZED != 0,
+        miniaturized: window.shown != 0 && window.miniaturized != 0,
     })
+}
+
+/// The window that owns `object` through `-addChildWindow:ordered:`.
+fn parent_of(object: Id) -> Id {
+    children()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(_, child)| *child == object as usize)
+        .map_or(std::ptr::null_mut(), |(parent, _)| *parent as Id)
 }
 
 /// Give the content view the part of the window below the chrome, after the
@@ -1683,12 +1702,20 @@ fn creation_flags(style_mask: usize, api: Api) -> u64 {
     if style_mask & style::UTILITY != 0 {
         flags |= sdl3::video::flags::UTILITY;
     }
-    // Room for the chrome's rounded corners. Only on Wayland: an X11 window
-    // with alpha needs a compositing manager to be anything but black there,
-    // and its GL and Vulkan visuals would pass the guest's alpha through.
-    // The virtual desktop composites with alpha itself, whatever shows it.
+    // Room for rounded corners, this runtime's or a guest-drawn titlebar's.
+    // Only on Wayland: an X11 window with alpha needs a compositing manager
+    // to be anything but black there, and its GL and Vulkan visuals would
+    // pass the guest's alpha through. The virtual desktop composites with
+    // alpha itself, whatever shows it.
+    //
+    // A guest adds and drops the full-size content view long after its
+    // window is made, and SDL settles this at creation, so every titled
+    // window that may ever draw its own titlebar is made ready for it. The
+    // opaque region, not this flag, is what decides whether alpha counts;
+    // see `crate::decor`.
     let alpha = sdl3::video::is_wayland() || sdl3::desktop::active();
-    if wants_titlebar(style_mask) && draws_own_titlebar() && alpha {
+    let may_round = draws_own_titlebar() || !reject_custom_titlebar();
+    if style_mask & style::TITLED != 0 && may_round && alpha {
         flags |= sdl3::video::flags::TRANSPARENT;
     }
     flags
@@ -4000,12 +4027,7 @@ unsafe extern "C" fn child_windows(receiver: Id, _sel: Sel) -> Id {
 }
 
 unsafe extern "C" fn parent_window(receiver: Id, _sel: Sel) -> Id {
-    children()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .find(|(_, c)| *c == receiver as usize)
-        .map_or(std::ptr::null_mut(), |(p, _)| *p as Id)
+    parent_of(receiver)
 }
 
 unsafe extern "C" fn ignored_flag(_receiver: Id, _sel: Sel, _flag: u8) {}
@@ -4129,6 +4151,7 @@ unsafe extern "C" fn set_appearance(receiver: Id, _sel: Sel, appearance: Id) {
         unsafe { std::mem::replace(&mut (*(receiver as *mut Window)).appearance, appearance) };
     objc::arc::release(old);
 }
+
 
 unsafe extern "C" fn effective_appearance(receiver: Id, sel: Sel) -> Id {
     let own = unsafe { appearance(receiver, sel) };

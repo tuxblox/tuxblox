@@ -242,7 +242,8 @@ void App::requestTerminateProcesses() {
 void App::terminateThreadMain() {
     const int sessions = stopPrefixSessions(installDir_, LaunchTarget::Player) +
                           stopPrefixSessions(installDir_, LaunchTarget::Studio);
-    const int signalled = sessions + terminatePrefixProcesses(installDir_ + "/runtime/pfx");
+    const int signalled = sessions + terminatePrefixProcesses(installDir_ + "/runtime/pfx") +
+                          terminateRosemaryProcesses(installDir_ + "/runtime/prefix");
 
     PrefixSessions sessionsLeft = installSessions(installDir_);
     {
@@ -313,13 +314,13 @@ void App::requestClientCacheSize() {
     if (clientCacheBusy_.exchange(true)) return;
     if (clientCacheThread_.joinable()) clientCacheThread_.join();
     clientCacheThread_ = std::thread([this] {
-        const std::string path = clientCachePath(installDir_);
-        const bool there = clientCacheExists(path);
-        const unsigned long long bytes = there ? measureClientCache(path) : 0;
+        unsigned long long bytes = 0;
+        for (const std::string& path : clientCachePaths(installDir_)) {
+            if (clientCacheExists(path)) bytes += measureClientCache(path);
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (there) snapshot_.clientCacheBytes = bytes;
-            else snapshot_.clientCacheBytes.reset();
+            snapshot_.clientCacheBytes = bytes;
         }
         clientCacheBusy_.store(false);
     });
@@ -333,14 +334,16 @@ void App::requestClearClientCache() {
         snapshot_.clientCacheBytes.reset();
     }
     clientCacheThread_ = std::thread([this] {
-        const std::string path = clientCachePath(installDir_);
-        const bool cleared = clearClientCache(path) && clearRobloxScratch(robloxScratchPath());
-        const bool there = clientCacheExists(path);
-        const unsigned long long bytes = there ? measureClientCache(path) : 0;
+        bool cleared = clearRobloxScratch(robloxScratchPath());
+        unsigned long long bytes = 0;
+        for (const std::string& path : clientCachePaths(installDir_)) {
+            if (!clientCacheExists(path)) continue;
+            cleared = clearClientCache(path) && cleared;
+            bytes += measureClientCache(path);
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if (there) snapshot_.clientCacheBytes = bytes;
-            else snapshot_.clientCacheBytes.reset();
+            snapshot_.clientCacheBytes = bytes;
             snapshot_.clientCacheError =
                 cleared ? std::string() : i18n::tr("The cache could not be cleared. Close Roblox and try again.");
         }
@@ -453,7 +456,8 @@ void App::recordEndedSessions(const std::vector<Session>& previous,
 
 void App::sessionPollThreadMain() {
     while (!sessionPollStop_.load()) {
-        for (int waited = 0; waited < 1000 && !sessionPollStop_.load(); waited += 100) {
+        const int period = showSessionWhenItStarts_.load() ? 100 : 1000;
+        for (int waited = 0; waited < period && !sessionPollStop_.load(); waited += 100) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
         if (sessionPollStop_.load()) return;

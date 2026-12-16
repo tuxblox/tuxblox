@@ -33,4 +33,6 @@ unsigned shaderCompileThreads();
 
 std::string shaderCachePath(LaunchTarget target);
 
+std::string windowControlIconsPath();
+
 } // namespace tuxblox

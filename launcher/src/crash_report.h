@@ -52,6 +52,22 @@ std::string readLogTail(const std::string& path, long maxBytes);
 // host unreachable, non-2xx response) -- a failed telemetry upload must
 // never surface to the user or block the caller for long. Meant to be
 // called on its own thread; touches no shared state.
-void uploadCrashReport(const CrashReport& report);
+enum class ReportOutcome { Sent, RateLimited, ServerError, Timeout, Offline, Unknown };
+
+struct ReportResult {
+    ReportOutcome outcome = ReportOutcome::Unknown;
+    std::string referenceId;
+};
+
+ReportResult uploadCrashReport(const CrashReport& report);
+
+bool telemetryReachable();
+
+struct ReportMessage {
+    std::string title;
+    std::string body;
+};
+
+ReportMessage reportResultMessage(const ReportResult& result);
 
 } // namespace tuxblox

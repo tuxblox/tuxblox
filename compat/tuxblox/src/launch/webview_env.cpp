@@ -115,7 +115,6 @@ void setWebviewRelocationEnv(const std::string& bundleDir) {
 
     if (!useGpu) {
         setVar("LIBGL_DRIVERS_PATH", bundleDir + "/lib/x86_64-linux-gnu/dri");
-        setVar("LIBGL_ALWAYS_SOFTWARE", "1");
         setVar("__EGL_VENDOR_LIBRARY_FILENAMES",
                bundleDir + "/share/glvnd/egl_vendor.d/99_" + kGlvndSoftwareVendor + ".json");
         setVar("__GLX_VENDOR_LIBRARY_NAME", kGlvndSoftwareVendor);

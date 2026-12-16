@@ -2038,7 +2038,7 @@ static BOOL window_is_decorated( const WND *win )
 static void update_surface_region( HWND hwnd )
 {
     WND *win = get_win_ptr( hwnd );
-    HRGN region, corners, square_top, shape = 0;
+    HRGN region, corners, shape = 0;
     RECT visible;
 
     if (!win || win == WND_DESKTOP || win == WND_OTHER_PROCESS) return;
@@ -2054,18 +2054,11 @@ static void update_surface_region( HWND hwnd )
     }
     /* get_window_region only fills visible when the window has a region of its own, and
      * NtGdiCreateRoundRectRgn drops the right and bottom edge, so ask it for one more of each */
-    if (win->corner_radius && !(win->dwStyle & WS_MINIMIZE) && !window_is_decorated( win ) &&
+    if (win->corner_radius && !(win->dwStyle & (WS_MINIMIZE | WS_MAXIMIZE)) && !window_is_decorated( win ) &&
         (corners = NtGdiCreateRoundRectRgn( 0, 0, win->rects.visible.right - win->rects.visible.left + 1,
                                             win->rects.visible.bottom - win->rects.visible.top + 1,
                                             win->corner_radius * 2, win->corner_radius * 2 )))
     {
-        /* A program drawing its own title bar fills the top corners, so leave those square. */
-        if ((square_top = NtGdiCreateRectRgn( 0, 0, win->rects.visible.right - win->rects.visible.left + 1,
-                                              win->corner_radius )))
-        {
-            NtGdiCombineRgn( corners, corners, square_top, RGN_OR );
-            NtGdiDeleteObjectApp( square_top );
-        }
         if (!shape) shape = corners;
         else
         {

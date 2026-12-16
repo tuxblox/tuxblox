@@ -133,6 +133,12 @@ struct native_webview *webview_lookup(uint64_t handle)
  * closable by the user or window manager at all (only via the real API's
  * own Close()), so unconditionally stopping this signal is the correct
  * semantic fix, not just a crash workaround. */
+static void on_click_take_focus(GtkGestureClick *gesture, int n_press, double x, double y,
+                                void *user_data)
+{
+    geometry_focus((struct native_webview *)user_data);
+}
+
 static gboolean on_close_request(GtkWindow *window, void *user_data)
 {
     return TRUE; /* GDK_EVENT_STOP -- stop GTK4's own default handler,
@@ -789,6 +795,13 @@ struct native_webview *webview_create(int is_message_only)
 
     nv->message_only = is_message_only ? TRUE : FALSE;
     nv->window = gtk_window_new();
+    {
+        /* X delivers the click here, never to Wine. */
+        GtkGesture *click = gtk_gesture_click_new();
+        gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
+        g_signal_connect_data(click, "pressed", (GCallback)on_click_take_focus, nv, NULL, 0);
+        gtk_widget_add_controller(nv->window, GTK_EVENT_CONTROLLER(click));
+    }
     /* Task 7 crash fix, round 13 (original unixlib.c comment): set before
      * the window is ever shown (below) so the window manager never draws
      * chrome on it even momentarily; unconditional (not gated on

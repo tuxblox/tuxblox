@@ -72,7 +72,7 @@ static void test_module_loads(void)
  * there): set_window_pos is the single point that both sends
  * WM_WINDOWPOSCHANGED and emits EVENT_OBJECT_LOCATIONCHANGE. */
 static LONG g_hook_test_fire_count;
-static void CALLBACK hook_test_callback(void *user_data)
+static void CALLBACK hook_test_callback(void *user_data, UINT message)
 {
     InterlockedIncrement(&g_hook_test_fire_count);
 }

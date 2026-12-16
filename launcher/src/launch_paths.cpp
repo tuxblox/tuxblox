@@ -42,6 +42,22 @@ std::string shaderCachePath(LaunchTarget target) {
     return (fs::path(home) / ".cache" / "tuxblox" / "shadercache" / client).string();
 }
 
+std::string windowControlIconsPath() {
+    const char* xdg = std::getenv("XDG_CACHE_HOME");
+    fs::path base;
+    if (xdg != nullptr && xdg[0] == '/') {
+        base = xdg;
+    } else {
+        const char* home = std::getenv("HOME");
+        if (home == nullptr || home[0] != '/') return std::string();
+        base = fs::path(home) / ".cache";
+    }
+    const fs::path icons = base / "tuxblox" / "icons" / "TuxBloxSystem" / "32x32" / "actions";
+    std::error_code ec;
+    if (!fs::is_directory(icons, ec)) return std::string();
+    return icons.string();
+}
+
 std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, bool vsync,
                                        bool parallelShaders) {
     std::vector<std::string> env = {

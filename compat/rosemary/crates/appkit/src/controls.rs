@@ -1401,7 +1401,7 @@ fn button_surface(
         let alpha = if enabled { 0.85 } else { 0.35 };
         let line = font.truncate(&title, size, (w - 4.0).max(0.0));
         let advance = font.measure(&line, size);
-        let x = match read(buttons(), receiver, slot::TEXT_ALIGNMENT) as isize {
+        let x = match title_alignment(receiver) as isize {
             0 => 4.0,
             1 => w - 4.0 - advance,
             _ => (w - advance) / 2.0,
@@ -1723,9 +1723,35 @@ macro_rules! button_word {
 button_word! {
     button_set_key_modifiers, button_key_modifiers => KEY_MODIFIERS;
     button_set_bezel_style, button_bezel_style => BEZEL;
-    button_set_alignment, button_alignment => TEXT_ALIGNMENT;
     button_set_image_position, button_image_position => IMAGE_POSITION;
     button_set_image_scaling, button_image_scaling => BUTTON_IMAGE_SCALING;
+}
+
+/// `NSTextAlignmentCenter`, which is where an `NSButtonCell` puts its title
+/// until something sets an alignment. `NSCell` alone would say left.
+const CENTERED: usize = 2;
+
+/// The slot is zero until an alignment is set, and zero is a real alignment,
+/// so what is stored is one higher than what was asked for.
+unsafe extern "C" fn button_set_alignment(receiver: Id, _sel: Sel, value: usize) {
+    write(
+        buttons(),
+        receiver,
+        slot::TEXT_ALIGNMENT,
+        value.wrapping_add(1),
+    );
+    crate::backing::needs_display(receiver);
+}
+
+unsafe extern "C" fn button_alignment(receiver: Id, _sel: Sel) -> usize {
+    title_alignment(receiver)
+}
+
+fn title_alignment(receiver: Id) -> usize {
+    match read(buttons(), receiver, slot::TEXT_ALIGNMENT) {
+        0 => CENTERED,
+        stored => stored - 1,
+    }
 }
 
 /// Whether the state shows as the alternate contents, for a button built in
@@ -2830,6 +2856,18 @@ pub(crate) fn install() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_button_centres_its_title_until_an_alignment_is_set() {
+        let button = 0x5100 as Id;
+        assert_eq!(title_alignment(button), CENTERED);
+        // Left is alignment zero, which has to outlive the empty slot.
+        write(buttons(), button, slot::TEXT_ALIGNMENT, 0_usize.wrapping_add(1));
+        assert_eq!(title_alignment(button), 0);
+        write(buttons(), button, slot::TEXT_ALIGNMENT, 1_usize.wrapping_add(1));
+        assert_eq!(title_alignment(button), 1);
+        buttons().lock().unwrap().remove(&(button as usize));
+    }
+
     use super::*;
 
     #[test]

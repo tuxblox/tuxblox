@@ -23,14 +23,21 @@
 #include "asset_copy.h"
 #include "asset_filter.h"
 #include "asset_folder.h"
+#include "asset_info.h"
 #include "asset_roblox_player.h"
 #include "asset_roblox_studio.h"
 #include "asset_popout.h"
 #include "asset_save.h"
 #include "asset_search.h"
 #include "asset_stop.h"
+#include "crash_report.h"
+#include "dialog.h"
+#include "install_paths.h"
+#include "message_box.h"
 #include "open_url.h"
+#include "release_stamp.h"
 #include "session_facts.h"
+#include "system_info.h"
 #include "widgets.h"
 
 #include <algorithm>
@@ -407,6 +414,10 @@ GtkWidget *SessionsPage::buildActions() {
     GtkWidget *pPopOut = labelledIconButton(kAssetPopout, kAssetPopoutLen, i18n::tr("Pop out"));
     g_signal_connect(pPopOut, "clicked", G_CALLBACK(onPopOutClicked), this);
     gtk_box_append(GTK_BOX(pRow), pPopOut);
+
+    GtkWidget *pReport = labelledIconButton(kAssetInfo, kAssetInfoLen, i18n::tr("Report bug"));
+    g_signal_connect(pReport, "clicked", G_CALLBACK(onReportClicked), this);
+    gtk_box_append(GTK_BOX(pRow), pReport);
     return pRow;
 }
 
@@ -420,8 +431,11 @@ GtkWidget *SessionsPage::buildLogPane() {
 
     gtk_box_append(GTK_BOX(pPane), buildDetailHeader());
     gtk_box_append(GTK_BOX(pPane), buildStatCards());
+#if 0
     gtk_box_append(GTK_BOX(pPane), buildMemoryCard());
-    gtk_box_append(GTK_BOX(pPane), buildActions());
+#endif
+    pActions_ = buildActions();
+    gtk_box_append(GTK_BOX(pPane), pActions_);
 
     GtkWidget *pView = gtk_text_view_new();
     pLog_ = GTK_TEXT_VIEW(pView);
@@ -460,7 +474,8 @@ GtkWidget *SessionsPage::buildLogPane() {
     g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(pLogScroll_)),
                      "value-changed", G_CALLBACK(onLogPositionChanged), this);
 
-    gtk_box_append(GTK_BOX(pPane), buildFindBar());
+    pFindBar_ = buildFindBar();
+    gtk_box_append(GTK_BOX(pPane), pFindBar_);
     return pPane;
 }
 
@@ -717,11 +732,16 @@ void SessionsPage::refreshHeader(const AppSnapshot &snap) {
                            session.cpuPercent
                                ? (std::to_string(static_cast<int>(*session.cpuPercent + 0.5)) + "%").c_str()
                                : "--");
-        gtk_label_set_text(pPeak_, session.peakResidentBytes > 0
-                                       ? i18n::trf("peak {0}", {formatBytes(session.peakResidentBytes)}).c_str()
-                                       : "");
+        if (pPeak_) {
+            gtk_label_set_text(pPeak_, session.peakResidentBytes > 0
+                                           ? i18n::trf("peak {0}", {formatBytes(session.peakResidentBytes)}).c_str()
+                                           : "");
+        }
         chartSamples_.assign(session.memorySamples.begin(), session.memorySamples.end());
-        gtk_widget_queue_draw(pChart_);
+        if (pChart_) gtk_widget_queue_draw(pChart_);
+        gtk_widget_set_visible(pActions_, TRUE);
+        gtk_widget_set_visible(pLogScroll_, TRUE);
+        gtk_widget_set_visible(pFindBar_, TRUE);
         return;
     }
     gtk_label_set_text(pName_, i18n::tr("No session selected"));
@@ -729,10 +749,13 @@ void SessionsPage::refreshHeader(const AppSnapshot &snap) {
     gtk_label_set_text(pStatUptime_, "--");
     gtk_label_set_text(pStatMemory_, "--");
     gtk_label_set_text(pStatCpu_, "--");
-    gtk_label_set_text(pPeak_, "");
+    if (pPeak_) gtk_label_set_text(pPeak_, "");
     gtk_widget_set_visible(GTK_WIDGET(pState_), FALSE);
     chartSamples_.clear();
-    gtk_widget_queue_draw(pChart_);
+    if (pChart_) gtk_widget_queue_draw(pChart_);
+    gtk_widget_set_visible(pActions_, FALSE);
+    gtk_widget_set_visible(pLogScroll_, FALSE);
+    gtk_widget_set_visible(pFindBar_, FALSE);
 }
 
 void SessionsPage::update(const AppSnapshot &snap) {
@@ -870,6 +893,61 @@ void SessionsPage::onSaveChosen(GObject *pSource, GAsyncResult *pResult, gpointe
     g_free(pText);
     g_free(pPath);
     g_object_unref(pFile);
+}
+
+void SessionsPage::sendSessionReport(const Session &session) {
+    CrashReport report;
+    report.launcherVersion = releaseVersion();
+    report.protonVersion = readInstalledCompatVersion(app_.installDir()).value_or("");
+    report.target = session.target;
+    report.protonExitCode = 0;
+    report.robloxExitCode = std::nullopt;
+    report.logPath = session.capturedLogPath;
+    report.systemInfo = collectSystemInfo();
+
+    const ReportMessage told = reportResultMessage(uploadCrashReport(report));
+    showErrorMessageBox(told.title, told.body);
+}
+
+void SessionsPage::onReportClicked(GtkButton *pButton, gpointer data) {
+    auto *pSelf = static_cast<SessionsPage *>(data);
+    const AppSnapshot snap = pSelf->app_.snapshot();
+    const Session *pSession = nullptr;
+    for (const Session &session : snap.sessionList) {
+        if (session.pid == pSelf->selectedPid_) pSession = &session;
+    }
+    if (pSession == nullptr) return;
+
+    if (!telemetryReachable()) {
+        showErrorMessageBox(i18n::tr("Unable to report session"),
+                            i18n::tr("You seem to be offline. You need to be online to report sessions. If "
+                                     "you are online, please check your internet connection and try again "
+                                     "later."));
+        return;
+    }
+
+    const int pid = pSession->pid;
+    GtkWidget *pLink = gtk_label_new(nullptr);
+    gtk_label_set_markup(GTK_LABEL(pLink),
+                         "<a href=\"https://tuxblox.net/privacy\">https://tuxblox.net/privacy</a>");
+    gtk_label_set_xalign(GTK_LABEL(pLink), 0.0);
+
+    std::vector<DialogButton> buttons;
+    buttons.push_back({i18n::tr("Cancel"), nullptr, nullptr, false});
+    buttons.push_back({i18n::tr("Report"), "suggested-action", [pSelf, pid] {
+                           const AppSnapshot later = pSelf->app_.snapshot();
+                           for (const Session &session : later.sessionList) {
+                               if (session.pid == pid) pSelf->sendSessionReport(session);
+                           }
+                       },
+                       true});
+
+    AdwDialog *pDialog = buildDialog(i18n::tr("Report session to TuxBlox?"),
+                                     i18n::tr("This will report the session logs and necessary device "
+                                              "information to TuxBlox. Check our Privacy Policy for what is "
+                                              "collected:"),
+                                     std::move(buttons), pLink);
+    adw_dialog_present(pDialog, pSelf->pLogScroll_);
 }
 
 void SessionsPage::onPopOutClicked(GtkButton *pButton, gpointer data) {

@@ -472,7 +472,7 @@ static LRESULT handle_set_cursor( HWND hwnd, WPARAM wparam, LPARAM lparam )
 
     case HTCLIENT:
         cursor = (HCURSOR)get_class_long_ptr( hwnd, GCLP_HCURSOR, FALSE );
-        if (!cursor) return FALSE;
+        if (!cursor) break;
         NtUserSetCursor( cursor );
         return TRUE;
 
@@ -1982,7 +1982,8 @@ LRESULT handle_nc_hit_test( HWND hwnd, POINT pt )
     /* Check borders */
     if (has_thick_frame( style, ex_style ))
     {
-        InflateRect( &rects.window, -get_system_metrics( SM_CXFRAME ), -get_system_metrics( SM_CYFRAME ));
+        InflateRect( &rects.window, -(get_system_metrics( SM_CXFRAME ) + get_system_metrics( SM_CXPADDEDBORDER )),
+                     -(get_system_metrics( SM_CYFRAME ) + get_system_metrics( SM_CXPADDEDBORDER )));
         if (!PtInRect( &rects.window, pt ))
         {
             /* Check top sizing border */

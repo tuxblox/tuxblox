@@ -38,13 +38,6 @@ bool isKnownTheme(const std::string& theme) {
     return theme == "system" || theme == "dark" || theme == "grey" || theme == "light";
 }
 
-bool isKnownGraphics(const std::string& graphics) {
-    for (const char* choice : kGraphicsChoices) {
-        if (graphics == choice) return true;
-    }
-    return false;
-}
-
 bool isKnownChannel(const std::string& channel) {
     return channel == "stable" || channel == "canary" || channel == "experimental";
 }
@@ -117,7 +110,6 @@ Settings loadSettings(const std::string& installDir) {
         settings.vsync = j.value("vsync", true);
         settings.parallelShaderCompile = j.value("parallel_shader_compile", true);
         settings.minimizeToBackground = j.value("minimize_to_background", false);
-        settings.autoUpdateRoblox = j.value("auto_update_roblox", true);
         settings.setDefaultHandler = j.value("set_default_handler", true);
         settings.gpu = j.value("gpu", std::string(""));
         settings.discordRpc = j.value("discord_rpc", false);
@@ -128,8 +120,6 @@ Settings loadSettings(const std::string& installDir) {
         settings.theme = isKnownTheme(theme) ? theme : "system";
         settings.language = i18n::normalizeLanguageSetting(
             j.value("language", std::string("system")));
-        const std::string graphics = j.value("graphics", std::string("automatic"));
-        settings.graphics = isKnownGraphics(graphics) ? graphics : "automatic";
         const auto welcome = j.find("welcome_seen");
         settings.welcomeSeen = welcome != j.end() && welcome->is_boolean() && welcome->get<bool>();
 
@@ -162,7 +152,6 @@ void saveSettings(const std::string& installDir, const Settings& settings) {
         j["vsync"] = settings.vsync;
         j["parallel_shader_compile"] = settings.parallelShaderCompile;
         j["minimize_to_background"] = settings.minimizeToBackground;
-        j["auto_update_roblox"] = settings.autoUpdateRoblox;
         j["set_default_handler"] = settings.setDefaultHandler;
         j["gpu"] = settings.gpu;
         j["discord_rpc"] = settings.discordRpc;
@@ -171,7 +160,6 @@ void saveSettings(const std::string& installDir, const Settings& settings) {
         j["discord_game_status"] = settings.discordGameStatus;
         j["theme"] = settings.theme;
         j["language"] = settings.language;
-        j["graphics"] = settings.graphics;
         j["welcome_seen"] = settings.welcomeSeen;
         j["fast_flags"] = {{"player", fastFlagsToJson(settings.fastFlags.player)},
                             {"studio", fastFlagsToJson(settings.fastFlags.studio)}};

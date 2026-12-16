@@ -19,6 +19,7 @@
 #include <filesystem>
 #include "windows_paths.h"
 
+#include <cstdlib>
 #include <string>
 #include <system_error>
 
@@ -63,6 +64,36 @@ std::string windowsPathUnderLinkedFolder(const std::string& installDir, const fs
         return canonicalWindowsPathLiteral(win);
     }
     return "";
+}
+
+// the layer resolves this spelling back with nothing on disk
+std::string windowsPathUnderHome(const std::string& installDir, const fs::path& hostPath) {
+    const char *pHome = std::getenv("HOME");
+    if (pHome == nullptr || *pHome != '/') return "";
+
+    std::error_code ec;
+    const fs::path home = fs::canonical(pHome, ec);
+    if (ec || home == home.root_path()) return "";
+
+    // resolved first, so no ".." survives into the spelling
+    const fs::path target = fs::weakly_canonical(hostPath, ec);
+    if (ec) return "";
+
+    const fs::path rel = target.lexically_relative(home);
+    if (rel.empty()) return "";
+    const std::string relStr = rel.generic_string();
+    if (relStr == "." || relStr.rfind("..", 0) == 0) return "";
+
+    const fs::path root = fs::weakly_canonical(installDir, ec);
+    if (!ec) {
+        const std::string rootStr = root.generic_string();
+        const std::string targetStr = target.generic_string();
+        if (targetStr == rootStr || targetStr.rfind(rootStr + "/", 0) == 0) return "";
+    }
+
+    std::string win = "C:\\users\\" + prefixUserName(driveCDir(installDir)) + "\\files\\" + relStr;
+    for (char& c : win) if (c == '/') c = '\\';
+    return canonicalWindowsPathLiteral(win);
 }
 
 // A host path under drive_c is already reachable -- turn it into an ordinary
@@ -130,6 +161,9 @@ std::string bridgeHostPathIntoPrefix(const std::string& installDir, const std::s
 
         const std::string linked = windowsPathUnderLinkedFolder(installDir, canonical);
         if (!linked.empty()) return linked;
+
+        const std::string underHome = windowsPathUnderHome(installDir, canonical);
+        if (!underHome.empty()) return underHome;
 
         const fs::path parent = canonical.parent_path();
 

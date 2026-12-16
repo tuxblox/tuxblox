@@ -3630,6 +3630,22 @@ fn copy_chrome(store: &mut Store, chrome: &crate::decor::Pixels) {
     for row in 0..store.height.min(chrome.height) as usize {
         let from = row * chrome.width as usize * 4;
         let to = row * store.width as usize * 4;
+        // Rows drawn over a guest's own titlebar keep what is under them.
+        if chrome.over_content {
+            for column in 0..columns {
+                let source: [u8; 4] = chrome.pixels[from + column * 4..from + column * 4 + 4]
+                    .try_into()
+                    .expect("four bytes");
+                let under = &mut store.pixels[to + column * 4..to + column * 4 + 4];
+                let keep = 255 - u32::from(source[3]);
+                for channel in 0..4 {
+                    let blended = u32::from(source[channel])
+                        + (u32::from(under[channel]) * keep).div_ceil(255);
+                    under[channel] = blended.min(255) as u8;
+                }
+            }
+            continue;
+        }
         store.pixels[to..to + columns * 4]
             .copy_from_slice(&chrome.pixels[from..from + columns * 4]);
     }
@@ -4067,7 +4083,11 @@ fn present_dirty() {
                     std::slice::from_raw_parts_mut(surface.pixels, surface.pitch as usize * rows)
                 };
                 let pitch = surface.pitch as usize;
-                let chrome_rows = chrome.as_ref().map_or(0, |chrome| chrome.height as usize);
+                // Rows over a guest's own titlebar are content, and opaque.
+                let chrome_rows = chrome
+                    .as_ref()
+                    .filter(|chrome| !chrome.over_content)
+                    .map_or(0, |chrome| chrome.height as usize);
                 make_opaque(pixels, columns, rows, pitch, chrome_rows);
                 if let Some(chrome) = chrome.as_ref().filter(|chrome| chrome.radius > 0.0) {
                     chrome::corners::clip(pixels, columns, rows, pitch, chrome.radius, false, true);

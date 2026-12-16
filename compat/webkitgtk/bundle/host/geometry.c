@@ -846,6 +846,7 @@ gboolean geometry_sync(struct native_webview *nv, struct wv2l_rect bounds, gbool
                 dest_x = bounds.left;
                 dest_y = bounds.top;
             }
+            gtk_widget_set_visible(nv->window, TRUE);
             XMoveResizeWindow(display, xid, dest_x, dest_y, (unsigned int)width, (unsigned int)height);
 
             /* Re-map after the reparent above. XReparentWindow is defined to

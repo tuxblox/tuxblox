@@ -1897,7 +1897,7 @@ static BOOL map_raw_event_coords( XIRawEvent *event, INPUT *input, BOOL send_raw
     const double *values = event->valuators.values, *raw_values = event->raw_values;
     const UINT absolute_flags = MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
     double x_raw = 0, y_raw = 0, x_value = 0, y_value = 0, x_scale, y_scale;
-    RECT virtual_rect;
+    RECT virtual_rect = {0};
     int i;
 
     if (x->number < 0 || y->number < 0) return FALSE;
@@ -1912,8 +1912,11 @@ static BOOL map_raw_event_coords( XIRawEvent *event, INPUT *input, BOOL send_raw
     else
         FIXME( "Unsupported relative/absolute X/Y axis mismatch\n." );
 
-    if (input->mi.dwFlags & MOUSEEVENTF_VIRTUALDESK) SetRect( &virtual_rect, 0, 0, 65535, 65535 );
-    else virtual_rect = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
+    if (x->max > x->min || y->max > y->min)
+    {
+        if (input->mi.dwFlags & MOUSEEVENTF_VIRTUALDESK) SetRect( &virtual_rect, 0, 0, 65535, 65535 );
+        else virtual_rect = NtUserGetVirtualScreenRect( MDT_RAW_DPI );
+    }
 
     if (x->max <= x->min) x_scale = 1;
     else x_scale = (virtual_rect.right - virtual_rect.left) / (x->max - x->min);

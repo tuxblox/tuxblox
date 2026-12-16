@@ -16,11 +16,13 @@
 
 #include "host_folders.h"
 
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
-#include <utility>
+
+#include <unistd.h>
+
+#include "util.h"
 
 namespace tuxblox {
 
@@ -52,7 +54,94 @@ std::string readUserDirsValue(const std::string& home, const std::string& key) {
     return found;
 }
 
+// a rename cannot cross a filesystem, so copy first
+bool copyAcross(const std::filesystem::path& from, const std::filesystem::path& to) {
+    namespace fs = std::filesystem;
+    std::error_code error;
+
+    const fs::path staged = to.parent_path() / (to.filename().string() + ".tuxblox-part");
+    fs::remove_all(staged, error);
+    fs::copy(from, staged,
+             fs::copy_options::recursive | fs::copy_options::copy_symlinks, error);
+    if (!error) {
+        ::sync();
+        fs::rename(staged, to, error);
+    }
+    if (error) {
+        std::error_code cleanup;
+        fs::remove_all(staged, cleanup);
+        return false;
+    }
+    return true;
+}
+
 } // namespace
+
+size_t drainInto(const std::filesystem::path& from, const std::filesystem::path& to) {
+    namespace fs = std::filesystem;
+    std::error_code error;
+
+    fs::directory_iterator entries(from, error);
+    if (error) return 1; // unreadable, so the caller must leave it alone
+
+    size_t stayed = 0;
+    for (const fs::directory_entry& entry : entries) {
+        const fs::path destination = to / entry.path().filename();
+        std::error_code probe;
+
+        if (fs::is_symlink(entry.symlink_status(probe)) && !probe &&
+            fs::is_directory(entry.path(), probe) && !probe) {
+            const fs::path target = fs::read_symlink(entry.path(), probe);
+            if (probe || !target.is_absolute()) {
+                stayed++;
+                continue;
+            }
+            makeDirs(destination);
+            if (drainInto(target, destination) != 0) {
+                stayed++;
+                continue;
+            }
+            std::error_code unlink;
+            fs::remove(target, unlink);
+            fs::remove(entry.path(), unlink);
+            continue;
+        }
+
+        if (fileExists(destination, false)) {
+            stayed++;
+            continue;
+        }
+
+        std::error_code moveError;
+        fs::rename(entry.path(), destination, moveError);
+        if (!moveError) continue;
+        if (moveError == std::errc::cross_device_link && copyAcross(entry.path(), destination)) {
+            std::error_code unlink;
+            fs::remove_all(entry.path(), unlink);
+            continue;
+        }
+        stayed++;
+    }
+    return stayed;
+}
+
+bool moveOutOfPrefix(const std::filesystem::path& from, const std::filesystem::path& to) {
+    namespace fs = std::filesystem;
+    std::error_code error;
+
+    makeDirs(to);
+    if (isSymlink(from)) {
+        if (fs::read_symlink(from, error) == to && !error) return true;
+        fs::remove(from, error);
+    } else if (fs::is_directory(from, error)) {
+        if (drainInto(from, to) != 0) return false;
+        fs::remove(from, error);
+        if (error) return false;
+    }
+
+    fs::create_directory_symlink(to, from, error);
+    return !error;
+}
 
 const std::vector<HostFolder>& hostFolderMappings() {
     static const std::vector<HostFolder> Folders = {
@@ -64,48 +153,6 @@ const std::vector<HostFolder>& hostFolderMappings() {
         {"Videos", "XDG_VIDEOS_DIR"},
     };
     return Folders;
-}
-
-const std::vector<RobloxDataSplit>& robloxDataSplits() {
-    static const std::vector<RobloxDataSplit> Splits = {
-        // What Roblox should keep between runs but is not the installation.
-        {"logs", "XDG_STATE_HOME"},
-        {"placeIDEState", "XDG_STATE_HOME"},
-        // What Roblox can lose without the user losing anything.
-        {"OTAPlugins", "XDG_CACHE_HOME"},
-        {"OTAPatchBackups", "XDG_CACHE_HOME"},
-        {"tmp-capture-storage", "XDG_CACHE_HOME"},
-        {"DefaultInstances", "XDG_CACHE_HOME"},
-    };
-    return Splits;
-}
-
-bool inFlatpakSandbox() {
-    std::error_code error;
-    return std::filesystem::exists("/.flatpak-info", error);
-}
-
-std::string xdgBaseDir(const std::string& xdgKey, const std::string& home, bool sandboxed) {
-    static const std::vector<std::pair<std::string, std::string>> Defaults = {
-        {"XDG_DATA_HOME", ".local/share"},
-        {"XDG_STATE_HOME", ".local/state"},
-        {"XDG_CACHE_HOME", ".cache"},
-    };
-    if (home.empty()) return "";
-
-    std::string fallback;
-    for (const auto& known : Defaults) {
-        if (known.first == xdgKey) fallback = known.second;
-    }
-    if (fallback.empty()) return "";
-
-    // flatpak points XDG_ at the sandbox's own folders and copies the host's value, where it had one, into HOST_XDG_.
-    const std::string key = sandboxed ? "HOST_" + xdgKey : xdgKey;
-    const char* value = std::getenv(key.c_str());
-    // The specification says to ignore a value that is not an absolute path exactly as though the variable were not set at all.
-    std::string dir = (value && *value == '/') ? value : (std::filesystem::path(home) / fallback).string();
-    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-    return dir;
 }
 
 std::string robloxCacheDir(const std::string& client, const std::string& home) {
@@ -127,7 +174,12 @@ std::string hostFolderPath(const std::string& xdgKey, const std::string& english
     if (value.empty() || value[0] != '/') return "";
 
     // The spec uses the home folder itself for "there is no such folder", and linking it would hand over the whole home rather than one folder.
-    if (std::filesystem::path(value) == std::filesystem::path(home)) return "";
+    if (std::filesystem::path(value) == std::filesystem::path(home)) {
+        std::error_code error;
+        const std::filesystem::path conventional = std::filesystem::path(home) / englishName;
+        if (std::filesystem::is_directory(conventional, error) && !error) return conventional.string();
+        return "";
+    }
     return value;
 }
 

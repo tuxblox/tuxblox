@@ -79,6 +79,8 @@ bool prefixHasSessionHolder(const std::string& prefixDir);
 // included, so the launcher cannot terminate itself.
 int terminatePrefixProcesses(const std::string& prefixDir);
 
+int terminateRosemaryProcesses(const std::string& prefixDir);
+
 // Testable seams, exposed for tests rather than for callers.
 
 // Every pid under `procRoot` whose WINEPREFIX is `prefixDir`, excluding the
@@ -87,6 +89,8 @@ int terminatePrefixProcesses(const std::string& prefixDir);
 // services with it, not just the Roblox processes. An empty `prefixDir`
 // matches nothing rather than everything.
 std::vector<int> collectPrefixPidsIn(const std::string& procRoot, const std::string& prefixDir);
+
+std::vector<int> collectRosemaryPidsIn(const std::string& procRoot, const std::string& prefixDir);
 
 // Extracts the lowercased image basename from a wine process's
 // /proc/<pid>/cmdline first token, or "" if it isn't a wine process.

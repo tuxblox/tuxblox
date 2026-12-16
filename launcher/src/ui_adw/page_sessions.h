@@ -48,6 +48,8 @@ private:
     GtkWidget *buildStatCards();
     GtkWidget *buildMemoryCard();
     GtkWidget *buildActions();
+    void sendSessionReport(const Session &session);
+    static void onReportClicked(GtkButton *pButton, gpointer data);
     GtkWidget *buildFindBar();
     GtkWidget *toggleButton(Toggle &toggle, const char *pLabel, bool on);
     GtkWidget *buildFilterButton();
@@ -106,6 +108,8 @@ private:
     GtkWidget *pChart_ = nullptr;
     std::vector<double> chartSamples_;
     static void drawChart(GtkDrawingArea *pArea, cairo_t *pCairo, int width, int height, gpointer data);
+    GtkWidget *pActions_ = nullptr;
+    GtkWidget *pFindBar_ = nullptr;
     GtkLabel *pState_ = nullptr;
     GtkLabel *pMeta_ = nullptr;
     GtkLabel *pSources_ = nullptr;

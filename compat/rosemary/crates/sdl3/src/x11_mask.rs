@@ -272,6 +272,75 @@ pub fn update(window: Window, clip: Option<Rect>) -> bool {
     true
 }
 
+/// Cut `window`'s frame to `bands`, in its coordinates: what falls outside
+/// them is neither drawn nor hit. An empty list restores the whole
+/// rectangle.
+///
+/// X11 has no alpha for a window the compositor does not redirect, so a
+/// rounded corner is cut out of the frame rather than blended into it.
+pub fn set_corner_shape(window: Window, bands: &[Rect]) -> bool {
+    let Some(x) = xlib() else {
+        return false;
+    };
+    let Some((display, host)) = video::x11_native_window(window) else {
+        return false;
+    };
+    let Some((width, height)) = video::window_size(window) else {
+        return false;
+    };
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        w: width,
+        h: height,
+    };
+    let bands: Vec<XRectangle> = match bands.is_empty() {
+        true => vec![XRectangle {
+            x: 0,
+            y: 0,
+            width: width.max(0) as u16,
+            height: height.max(0) as u16,
+        }],
+        false => bands
+            .iter()
+            .map(|band| band.intersection(whole))
+            .filter(|band| !band.is_empty())
+            .map(|band| XRectangle {
+                x: band.x as i16,
+                y: band.y as i16,
+                width: band.w as u16,
+                height: band.h as u16,
+            })
+            .collect(),
+    };
+    if bands.is_empty() {
+        return false;
+    }
+    // SAFETY: SDL's live display and window, used under the display's lock;
+    // the rectangles are copied before the call returns.
+    unsafe {
+        (x.lock)(display);
+        let (mut event, mut error) = (0, 0);
+        let supported = (x.shape_query)(display, &mut event, &mut error) != 0;
+        if supported {
+            (x.shape)(
+                display,
+                host as NativeWindow,
+                SHAPE_BOUNDING,
+                0,
+                0,
+                bands.as_ptr(),
+                bands.len() as c_int,
+                SHAPE_SET,
+                UNSORTED,
+            );
+            (x.sync)(display, 0);
+        }
+        (x.unlock)(display);
+        supported
+    }
+}
+
 /// Take pointer input on `window` only inside `rects`, in its coordinates.
 /// False when X11 or its Shape extension is not there.
 pub fn set_input_region(window: Window, rects: &[Rect]) -> bool {

@@ -44,7 +44,7 @@ int runHeadlessQuickLaunch(const std::string& installDir, LaunchTarget target, c
     const Settings settings = loadSettings(installDir);
     i18n::initializeFromSetting(settings.language);
 
-    runRobloxUpdateCheck(installDir, target, settings);
+    runRobloxUpdateCheck(installDir, target);
     applyFastFlags(installDir, target, settings);
     exportPrefixShortcuts(installDir, selfExePath());
     claimLaunchAssociations(installDir, target);

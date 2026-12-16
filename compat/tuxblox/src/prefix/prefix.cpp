@@ -31,6 +31,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <fstream>
 #include <algorithm>
 #include <map>
@@ -569,30 +570,14 @@ void Prefix::linkHostUserFolders() {
     }
 }
 
-fs::path Prefix::robloxDataDir(const fs::path& installRoot) const {
-    if (!flagBool("tbxFlagEnableExperimentalLinuxIntegration")) {
-        return installRoot / "roblox";
-    }
-    const std::string data = xdgBaseDir("XDG_DATA_HOME", envOrEmpty("HOME"), inFlatpakSandbox());
-    if (data.empty()) {
-        return installRoot / "roblox"; // no home folder, so nowhere to follow the desktop into
-    }
-    return fs::path(data) / "roblox";
-}
+std::string utcStamp() {
+    const std::time_t now = std::time(nullptr);
+    struct tm utc = {};
+    if (::gmtime_r(&now, &utc) == nullptr) return "unknown";
 
-fs::path Prefix::currentRobloxDataDir(const fs::path& robloxData,
-                                      const fs::path& installRoot) const {
-    std::error_code error;
-    const fs::path candidates[] = {robloxData, installRoot / "roblox"};
-    for (const fs::path& candidate : candidates) {
-        if (isSymlink(candidate)) {
-            const fs::path target = fs::read_symlink(candidate, error);
-            if (!error && target.is_absolute() && fs::is_directory(target, error)) return target;
-        } else if (fs::is_directory(candidate, error)) {
-            return candidate;
-        }
-    }
-    return {};
+    char text[20];
+    const size_t length = std::strftime(text, sizeof(text), "%Y%m%dT%H%M%SZ", &utc);
+    return length == 0 ? "unknown" : std::string(text, length);
 }
 
 bool Prefix::moveFolderAndLink(const fs::path& from, const fs::path& to) {
@@ -608,35 +593,29 @@ bool Prefix::moveFolderAndLink(const fs::path& from, const fs::path& to) {
     return linkHostFolder(from, to) != HostFolderLink::Kept;
 }
 
-void Prefix::splitRobloxDataFolders(const fs::path& dataDir) {
-    const bool wanted = flagBool("tbxFlagEnableExperimentalLinuxIntegration");
-    const std::string home = envOrEmpty("HOME");
-    const bool sandboxed = inFlatpakSandbox();
+// drained newest first; the live copy claims contested names
+void Prefix::gatherRobloxData(const fs::path& robloxData, const fs::path& dataDir,
+                              const fs::path& legacy) {
+    std::error_code error;
+    const bool linked = isSymlink(robloxData);
+    const fs::path live = linked ? fs::path() : robloxData;
+    const fs::path linkTarget = linked ? fs::read_symlink(robloxData, error) : fs::path();
 
-    for (const RobloxDataSplit& split : robloxDataSplits()) {
-        const std::string base = xdgBaseDir(split.xdgKey, home, sandboxed);
-        if (base.empty()) continue;
-        const fs::path inData = dataDir / split.name;
-        const fs::path outside = fs::path(base) / "roblox" / split.name;
-        std::error_code error;
+    for (const fs::path& from : {live, linkTarget, legacy}) {
+        std::error_code probe;
+        if (from.empty() || from == dataDir || !fs::is_directory(from, probe) || probe) continue;
 
-        if (wanted) {
-            if (!moveFolderAndLink(inData, outside)) {
-                log("Keeping Roblox's \"" + split.name + "\" folder where it is: something in "
-                    "it could not be moved to " + outside.string());
-            }
+        if (drainInto(from, dataDir) == 0) {
+            fs::remove(from, probe);
             continue;
         }
+        if (from == live) continue; // relinked in a moment, so parking it would duplicate the data
 
-        if (!isSymlink(inData) || fs::read_symlink(inData, error) != outside || error) continue;
-        fs::remove(inData, error);
-        if (!moveFolderAndLink(outside, inData)) {
-            log("Leaving Roblox's \"" + split.name + "\" folder in " + outside.string() +
-                ": something in it could not be moved back");
-            continue;
-        }
-        fs::remove(outside, error); // the link left in its place leads back into the drive's own data, and nothing should follow it there
-        fs::remove(outside.parent_path(), error); // fails harmlessly while a folder that could not be moved back is still in it
+        const fs::path parked = dataDir.parent_path() / ("RobloxStudio.superseded-" + utcStamp());
+        fs::rename(from, parked, probe);
+        if (probe) continue;
+        log("Found an older copy of Roblox's files and kept it as " + parked.string() +
+            ". Nothing was deleted; remove it yourself once nothing is missing.");
     }
 }
 
@@ -650,41 +629,24 @@ void Prefix::linkRobloxData() {
         makeDirs(robloxData);
         return; // without a dependable path outside the drive the data stays inside it
     }
-    const fs::path inInstall = installRoot / "roblox";
-    const fs::path dataDir = robloxDataDir(installRoot);
-    const fs::path current = currentRobloxDataDir(robloxData, installRoot);
 
-    if (!current.empty() && current != dataDir) {
-        splitRobloxDataFolders(current);
-        if (dataDir == inInstall && isSymlink(inInstall)) fs::remove(inInstall, error);
-
-        if (!moveFolderAndLink(current, dataDir)) {
-            log("Keeping Roblox's data in " + current.string() +
-                ": something in it could not be moved to " + dataDir.string());
-        } else if (current != inInstall) {
-            fs::remove(current, error); // a link back is wanted in the install folder and nowhere else
-        }
-    }
-
+    const fs::path dataDir = installRoot / "RobloxStudio";
     makeDirs(dataDir);
     makeDirs(robloxData.parent_path());
 
-    switch (linkHostFolder(robloxData, dataDir)) {
-    case HostFolderLink::Kept:
-        log("Keeping Roblox's data inside the virtual drive: something in it could not "
-            "be moved to " + dataDir.string());
-        break;
-    case HostFolderLink::NoHostFolder:
-        makeDirs(robloxData); // nowhere outside the drive to keep it, so it stays inside
-        break;
-    case HostFolderLink::Linked:
-    case HostFolderLink::AlreadyLinked:
-        break;
+    gatherRobloxData(robloxData, dataDir, installRoot / "roblox");
+
+    if (isSymlink(robloxData) && fs::read_symlink(robloxData, error) != dataDir) {
+        fs::remove(robloxData, error);
     }
-
-    if (dataDir != inInstall && isSymlink(inInstall)) fs::remove(inInstall, error);
-
-    splitRobloxDataFolders(dataDir);
+    if (!fileExists(robloxData, false)) {
+        fs::create_directory_symlink(dataDir, robloxData, error);
+    }
+    if (!isSymlink(robloxData)) {
+        makeDirs(robloxData);
+        log("Keeping Roblox's data inside the virtual drive: these names are already in " +
+            dataDir.string());
+    }
 }
 std::string Prefix::accountFolder() const {
     const std::string wanted = accountName();
@@ -798,9 +760,14 @@ const char *const kPlayStationPads[] = {
     "054C/0DF2", // DualSense Edge
 };
 
+// X resources cannot move inside one launch
+const std::string& hostResources() {
+    static const std::string resources = runHostCmd({"xrdb", "-query"});
+    return resources;
+}
+
 std::string detectHostSubpixel() {
-    const std::string resources = runHostCmd({"xrdb", "-query"});
-    std::istringstream lines(resources);
+    std::istringstream lines(hostResources());
     std::string line;
     while (std::getline(lines, line)) {
         if (line.rfind("Xft.rgba:", 0) == 0) {
@@ -813,8 +780,7 @@ std::string detectHostSubpixel() {
 constexpr int kUnscaledDpi = 96;
 
 int detectHostDpi() {
-    const std::string resources = runHostCmd({"xrdb", "-query"});
-    std::istringstream lines(resources);
+    std::istringstream lines(hostResources());
     std::string line;
     while (std::getline(lines, line)) {
         if (line.rfind("Xft.dpi:", 0) == 0) {
@@ -927,6 +893,15 @@ void Prefix::syncFontSmoothing() {
     }
 }
 
+void Prefix::syncResizeBorder() {
+    const bool changed = setRegKeyValues(prefixDir / "user.reg",
+            "Control Panel\\\\Desktop\\\\WindowMetrics", {{"PaddedBorderWidth", "\"-120\""}});
+
+    if (changed) {
+        log("Widened the prefix window resize border to 8 pixels");
+    }
+}
+
 void Prefix::syncHaptics() {
     const bool enabled = envOrEmpty("TUXBLOX_HAPTICS") != "0";
     const std::string hidraw = enabled ? "dword:00000000" : "dword:00000001";
@@ -934,9 +909,10 @@ void Prefix::syncHaptics() {
     const fs::path systemReg = prefixDir / "system.reg";
     bool changed = false;
     for (const char *pPad : kPlayStationPads) {
-        changed |= setRegKeyValues(systemReg,
-                std::string("System\\\\ControlSet001\\\\Services\\\\winebus\\\\Devices\\\\") + pPad,
-                {{"Hidraw", hidraw}});
+        const std::string key =
+                std::string("System\\\\ControlSet001\\\\Services\\\\winebus\\\\Devices\\\\") + pPad;
+        if (getRegValue(systemReg, key, "Hidraw") == hidraw) continue;
+        changed |= setRegKeyValues(systemReg, key, {{"Hidraw", hidraw}});
     }
 
     if (changed) {
@@ -945,12 +921,13 @@ void Prefix::syncHaptics() {
 }
 
 void Prefix::syncHostTheme() {
-    if (!getRegValue(prefixDir / "user.reg", "Software\\\\TuxBlox\\\\Theme", "Applied").empty()) {
+    const std::string scheme = detectHostColorScheme();
+    if (scheme.empty()) {
         return;
     }
 
-    const std::string scheme = detectHostColorScheme();
-    if (scheme.empty()) {
+    if (getRegValue(prefixDir / "user.reg", "Software\\\\TuxBlox\\\\Theme", "Applied") ==
+        "\"" + scheme + "\"") {
         return;
     }
 
@@ -998,14 +975,16 @@ void Prefix::setup(Session& session) {
     FileLock::Guard held(prefixLock);
 
     const std::string oldVersion = readVersion();
+    const bool upgraded = !oldVersion.empty() && oldVersion != prefixVersion;
 
-    if (!oldVersion.empty() && oldVersion != prefixVersion) {
+    if (upgraded) {
         log("Prefix was built by TuxBlox " + oldVersion + ", updating it for " + prefixVersion);
         removeTrackedFiles(Removal::KeepAccumulatedState);
         copyTemplatePrefix();
     }
 
-    if (!fileExists(creationGuard, false)) {
+    const bool created = !fileExists(creationGuard, false);
+    if (created) {
         makeDirs(prefixDir / "drive_c");
         setDirCasefoldBit(prefixDir / "drive_c");
 
@@ -1023,7 +1002,10 @@ void Prefix::setup(Session& session) {
 
     migrateAccountFolder();
     migrateUserPaths();
-    canonicaliseRegistryPaths();
+    // shortcut: only the template brings lower-case paths
+    if (created || upgraded) {
+        canonicaliseRegistryPaths();
+    }
     linkHostUserFolders();
     linkRobloxData();
     linkTempDir();
@@ -1031,6 +1013,7 @@ void Prefix::setup(Session& session) {
     syncHostDpi();
     syncHostFont();
     syncFontSmoothing();
+    syncResizeBorder();
     syncHaptics();
 
     std::error_code error;

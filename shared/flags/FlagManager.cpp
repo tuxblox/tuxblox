@@ -348,19 +348,12 @@ void initFlags(const std::string& installDir, const std::string& channel,
     }).detach();
 }
 
-// off whatever flags.json or the server says.
-static bool forcedOff(const std::string& name) {
-    return name == "tbxFlagEnableExperimentalLinuxIntegration";
-}
-
 bool flagBool(const std::string& name) {
-    if (forcedOff(name)) return false;
     const std::optional<FlagValue> value = lookup(name);
     return value && value->type == FlagType::Bool && value->boolean;
 }
 
 bool flagBoolOffline(const std::string& installDir, const std::string& name) {
-    if (forcedOff(name)) return false;
     FlagTable table = defaultTable();
     if (!installDir.empty()) {
         mergeFlagsOver(table, parseFlagJson(readFile(installDir + "/flags.json"), false));

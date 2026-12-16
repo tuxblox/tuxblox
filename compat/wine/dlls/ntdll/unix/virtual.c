@@ -4943,6 +4943,7 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
     NTSTATUS status;
     sigset_t sigset;
     SIZE_T size;
+    SIZE_T spare = 0;
 
     if (!reserve_size) reserve_size = main_image_info.MaximumStackSize;
     if (!commit_size) commit_size = main_image_info.CommittedStackSize;
@@ -5006,7 +5007,7 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
          * guard immediately above the bottom, as this used to, leaves a handler
          * nowhere to run: it faults again on the page below and the thread is
          * killed with nothing reported. */
-        SIZE_T spare = max( page_size * (is_win64 ? 3 : 1), host_page_size );
+        spare = max( page_size * (is_win64 ? 3 : 1), host_page_size );
 
         set_page_vprot( view->base, host_page_size, 0 );
         set_page_vprot( (char *)view->base + host_page_size, spare,
@@ -5028,7 +5029,7 @@ NTSTATUS virtual_alloc_thread_stack( INITIAL_TEB *stack, ULONG_PTR limit_low, UL
     stack->OldStackLimit = 0;
     stack->DeallocationStack = view->base;
     stack->StackBase = (char *)view->base + view->size;
-    stack->StackLimit = (char *)view->base + (guard_page ? 2 * host_page_size : 0);
+    stack->StackLimit = (char *)view->base + (guard_page ? 2 * host_page_size + spare : 0);
 done:
     server_leave_uninterrupted_section( &virtual_mutex, &sigset );
     return status;

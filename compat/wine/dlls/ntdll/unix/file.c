@@ -1794,6 +1794,9 @@ static NTSTATUS fd_set_file_info( int fd, HANDLE handle, UINT attr, BOOL force_s
 
 
 static BOOL link_leaves_the_prefix( const char *path );
+static int host_files_prefix_len( const WCHAR *name, int name_len );
+static int home_dir_unix_len(void);
+static BOOL unix_path_in_tuxblox_root( const char *path );
 
 /* get the stat info and file attributes for a file (by name) */
 static int get_file_info( const char *path, struct stat *st, ULONG *attr, ULONG *reparse_tag )
@@ -3948,7 +3951,7 @@ static NTSTATUS nt_to_unix_file_name_no_root( OBJECT_ATTRIBUTES *attr, UNICODE_S
     const WCHAR *name;
     struct stat st;
     char *unix_name;
-    int pos, ret, name_len, unix_len, prefix_len;
+    int pos, ret, name_len, unix_len, prefix_len, home_len;
     WCHAR prefix[MAX_DIR_ENTRY_LEN + 1];
     BOOLEAN is_unix = FALSE;
 
@@ -3964,6 +3967,37 @@ static NTSTATUS nt_to_unix_file_name_no_root( OBJECT_ATTRIBUTES *attr, UNICODE_S
     name_len -= nt_pos;
 
     if (!name_len) return STATUS_OBJECT_NAME_INVALID;
+
+    if ((home_len = host_files_prefix_len( name, name_len )))
+    {
+        int home_pos = home_dir_unix_len();
+
+        unix_len = name_len * 3 + MAX_DIR_ENTRY_LEN + 3 + home_pos;
+        if (!(unix_name = malloc( unix_len ))) return STATUS_NO_MEMORY;
+        memcpy( unix_name, home_dir, home_pos );
+        unix_name[home_pos] = 0;
+
+        if (name_len == home_len)
+        {
+            *unix_name_ret = unix_name;
+            return STATUS_SUCCESS;
+        }
+
+        status = lookup_unix_name( AT_FDCWD, attr, nt_name, nt_pos + home_len + 1, &unix_name,
+                                   unix_len, home_pos, disposition, open_reparse, FALSE,
+                                   reparse_count );
+        if (status == STATUS_SUCCESS || status == STATUS_NO_SUCH_FILE)
+        {
+            if (unix_path_in_tuxblox_root( unix_name ))
+            {
+                free( unix_name );
+                return STATUS_OBJECT_PATH_NOT_FOUND;
+            }
+            *unix_name_ret = unix_name;
+        }
+        else free( unix_name );
+        return status;
+    }
 
     /* check for sub-directory */
     for (pos = 0; pos < name_len && pos <= MAX_DIR_ENTRY_LEN; pos++)
@@ -5155,6 +5189,88 @@ static BOOL account_name_is_usable( const char *name )
 }
 
 
+/* the account folder's name, spelled once for both directions */
+static const char *external_files_account(void)
+{
+    return (user_name && account_name_is_usable( user_name )) ? user_name : "user";
+}
+
+
+/* a home of "/" would hand over everything */
+static int home_dir_unix_len(void)
+{
+    size_t len;
+
+    if (!home_dir) return 0;
+    len = strlen( home_dir );
+    while (len > 1 && home_dir[len - 1] == '/') len--;
+    return len < 2 ? 0 : (int)len;
+}
+
+
+static int tuxblox_root_unix_len(void)
+{
+    int len, drop;
+
+    if (!config_dir) return 0;
+    len = (int)strlen( config_dir );
+    for (drop = 0; drop < 2; drop++)
+    {
+        while (len > 0 && config_dir[len - 1] == '/') len--;
+        while (len > 0 && config_dir[len - 1] != '/') len--;
+    }
+    while (len > 1 && config_dir[len - 1] == '/') len--;
+    return len < 2 ? 0 : len;
+}
+
+
+static BOOL unix_path_in_tuxblox_root( const char *path )
+{
+    int len = tuxblox_root_unix_len();
+
+    if (!len || strncmp( path, config_dir, len )) return FALSE;
+    return !path[len] || path[len] == '/';
+}
+
+
+/* the NT prefix standing in for the home folder */
+static int host_files_prefix_len( const WCHAR *name, int name_len )
+{
+    /* See the comment in is_unix_fallback_path: no L"" here either. */
+    static const WCHAR usersW[] = {'C',':','\\','U','s','e','r','s','\\'};
+    static const WCHAR filesW[] = {'\\','f','i','l','e','s'};
+    const char *account = external_files_account();
+    WCHAR prefixW[ARRAY_SIZE(usersW) + MAX_ACCOUNT_NAME + ARRAY_SIZE(filesW)];
+    int len = ARRAY_SIZE(usersW), i;
+
+    if (!home_dir_unix_len()) return 0;
+
+    memcpy( prefixW, usersW, sizeof(usersW) );
+    len += ntdll_umbstowcs( account, strlen(account), prefixW + len, MAX_ACCOUNT_NAME );
+    memcpy( prefixW + len, filesW, sizeof(filesW) );
+    len += ARRAY_SIZE(filesW);
+
+    if (name_len < len) return 0;
+    if (name_len > len && name[len] != '\\') return 0;
+    for (i = 0; i < len; i++)
+    {
+        WCHAR a = name[i], b = prefixW[i];
+
+        if (a >= 'A' && a <= 'Z') a += 'a' - 'A';
+        if (b >= 'A' && b <= 'Z') b += 'a' - 'A';
+        if (a != b) return 0;
+    }
+
+    for (i = len; i + 2 < name_len; i++)
+    {
+        if (name[i] != '\\' || name[i + 1] != '.' || name[i + 2] != '.') continue;
+        if (i + 3 == name_len || name[i + 3] == '\\') return 0;
+    }
+
+    return len;
+}
+
+
 /***********************************************************************
  *           get_account_dir_unix
  *
@@ -5166,8 +5282,8 @@ static BOOL account_name_is_usable( const char *name )
 static char *get_account_dir_unix( const char *leaf, UINT disposition )
 {
     /* See the comment in is_unix_fallback_path: no L"" here either. */
-    static const WCHAR prefixW[] = {'C',':','\\','u','s','e','r','s','\\'};
-    const char *account = (user_name && account_name_is_usable( user_name )) ? user_name : "user";
+    static const WCHAR prefixW[] = {'C',':','\\','U','s','e','r','s','\\'};
+    const char *account = external_files_account();
     WCHAR pathW[ARRAY_SIZE(prefixW) + MAX_ACCOUNT_NAME + 32];
     char *unix_dir = NULL;
     DWORD len = ARRAY_SIZE(prefixW);
@@ -5188,23 +5304,37 @@ static char *get_account_dir_unix( const char *leaf, UINT disposition )
 }
 
 
-/***********************************************************************
- *           get_external_files_dir_unix
- *
- * Resolves "C:\users\<account>\files", creating the "files" leaf if needed.
- * Returns NULL if the directory cannot be created.
- */
-static char *get_external_files_dir_unix(void)
+/* names a home-folder file through the stand-in folder */
+static WCHAR *dos_path_through_home( const char *source, const char *leaf )
 {
-    /* FILE_OPEN_IF: only the leaf "files" component may not exist yet. */
-    char *unix_dir = get_account_dir_unix( "files", FILE_OPEN_IF );
+    char resolved[PATH_MAX];
+    const char *account = external_files_account();
+    const int home_len = home_dir_unix_len();
+    WCHAR *dos_name = NULL;
+    char *windows_path, *p;
+    size_t size;
+    int chars;
 
-    if (unix_dir && mkdir( unix_dir, 0755 ) && errno != EEXIST)
+    if (!home_len || !realpath( source, resolved )) return NULL;
+    if (strncmp( resolved, home_dir, home_len )) return NULL;
+    if (resolved[home_len] && resolved[home_len] != '/') return NULL;
+    if (unix_path_in_tuxblox_root( resolved )) return NULL;
+
+    size = sizeof("C:\\Users\\\\files") + strlen( account ) + strlen( resolved + home_len ) +
+           (leaf ? strlen( leaf ) + 1 : 0);
+    if (!(windows_path = malloc( size ))) return NULL;
+
+    chars = snprintf( windows_path, size, "C:\\Users\\%s\\files%s", account, resolved + home_len );
+    if (leaf) chars += snprintf( windows_path + chars, size - chars, "/%s", leaf );
+    for (p = windows_path; *p; p++) if (*p == '/') *p = '\\';
+
+    if ((dos_name = malloc( (chars + 1) * sizeof(WCHAR) )))
     {
-        free( unix_dir );
-        unix_dir = NULL;
+        chars = ntdll_umbstowcs( windows_path, chars, dos_name, chars );
+        dos_name[chars] = 0;
     }
-    return unix_dir;
+    free( windows_path );
+    return dos_name;
 }
 
 
@@ -5338,60 +5468,6 @@ static char *dup_without_trailing_slash( const char *path )
 
 
 /***********************************************************************
- *           pick_symlink_path
- *
- * Picks "<name>" or "<name> (n)" inside dir_unix the way Windows and most file
- * managers do, skipping an existing entry unless it is already a symlink to
- * source_path - in which case that entry is reused rather than a duplicate
- * being created, so reaching for the same thing again does not pile up
- * "name (1)", "name (2)", ... forever. *out_reuse is set to TRUE when the
- * returned path is such an existing symlink. Returns NULL if no free or
- * matching name could be found.
- */
-static char *pick_symlink_path( const char *dir_unix, const char *source_path, BOOL *out_reuse )
-{
-    const char *slash = strrchr( source_path, '/' );
-    const char *leaf = (slash && slash[1]) ? slash + 1 : "root";  /* "/" has no name of its own */
-    UINT n;
-
-    *out_reuse = FALSE;
-
-    for (n = 0; n < 1000; n++)
-    {
-        char suffix[32] = "";
-        char *candidate;
-        struct stat st;
-        char link_target[PATH_MAX];
-        ssize_t link_len;
-
-        if (n) snprintf( suffix, sizeof(suffix), " (%u)", n );
-        if (!(candidate = malloc( strlen(dir_unix) + 1 + strlen(leaf) + strlen(suffix) + 1 )))
-            return NULL;
-        sprintf( candidate, "%s/%s%s", dir_unix, leaf, suffix );
-
-        if (lstat( candidate, &st ))
-        {
-            if (errno == ENOENT) return candidate;  /* free slot */
-            free( candidate );
-            return NULL;
-        }
-
-        if ((link_len = readlink( candidate, link_target, sizeof(link_target) - 1 )) > 0)
-        {
-            link_target[link_len] = 0;
-            if (!strcmp( link_target, source_path ))
-            {
-                *out_reuse = TRUE;
-                return candidate;  /* existing symlink to the same source */
-            }
-        }
-        free( candidate );
-    }
-    return NULL;
-}
-
-
-/***********************************************************************
  *           ntdll_host_folder_to_show
  *
  * The folder on the computer to open a file-choosing window at, for a folder a
@@ -5455,51 +5531,21 @@ char *ntdll_host_folder_to_show( const char *unix_name )
  */
 WCHAR *ntdll_localize_external_path( const char *unix_name, const WCHAR *dos_name, BOOL link_parent )
 {
-    char *dir_unix, *link_source, *symlink_path;
+    char *source;
     const char *leaf = NULL;
-    WCHAR *new_dos_name = NULL;
-    BOOL reuse;
+    WCHAR *new_dos_name;
 
     if (!is_unix_fallback_path( dos_name )) return NULL;
 
-    if (link_parent) link_source = split_parent_dir( unix_name, &leaf );
-    else link_source = dup_without_trailing_slash( unix_name );
-    if (!link_source) return NULL;
+    if (link_parent) source = split_parent_dir( unix_name, &leaf );
+    else source = dup_without_trailing_slash( unix_name );
+    if (!source) return NULL;
 
-    /* Already reachable through a folder the drive points at the user's home, so it is named there rather than linked in a second time. */
-    if ((new_dos_name = dos_path_through_linked_folder( link_source, leaf )))
-    {
-        free( link_source );
-        return new_dos_name;
-    }
+    /* a linked folder keeps the folders the user picked */
+    if (!(new_dos_name = dos_path_through_linked_folder( source, leaf )))
+        new_dos_name = dos_path_through_home( source, leaf );
 
-    if (!(dir_unix = get_external_files_dir_unix()))
-    {
-        free( link_source );
-        return NULL;
-    }
-
-    if ((symlink_path = pick_symlink_path( dir_unix, link_source, &reuse )))
-    {
-        if (reuse || !symlink( link_source, symlink_path ))
-        {
-            if (!leaf) ntdll_get_dos_file_name( symlink_path, &new_dos_name, 0 );
-            else
-            {
-                char *file_path;
-
-                if ((file_path = malloc( strlen(symlink_path) + 1 + strlen(leaf) + 1 )))
-                {
-                    sprintf( file_path, "%s/%s", symlink_path, leaf );
-                    ntdll_get_dos_file_name( file_path, &new_dos_name, 0 );
-                    free( file_path );
-                }
-            }
-        }
-        free( symlink_path );
-    }
-    free( dir_unix );
-    free( link_source );
+    free( source );
     return new_dos_name;
 }
 

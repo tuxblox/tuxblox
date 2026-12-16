@@ -39,16 +39,18 @@ impl Table {
     /// table is built once and a test that set the variable could not observe
     /// it.
     pub fn rooted(root: &Path, user: &str, host_home: Option<&Path>) -> Table {
-        Table::rooted_with_files(root, user, host_home, &[])
+        Table::rooted_with_files(root, user, host_home, &[], &[])
     }
 
     /// As [`Table::rooted`], with each guest path in `files` a single host
-    /// file the prefix provides rather than one in its root.
+    /// file the prefix provides rather than one in its root, and each in
+    /// `dirs` a host directory kept outside it.
     pub fn rooted_with_files(
         root: &Path,
         user: &str,
         host_home: Option<&Path>,
         files: &[(&str, &Path)],
+        dirs: &[(String, PathBuf)],
     ) -> Table {
         let mut mounts = vec![
             Mount {
@@ -84,6 +86,12 @@ impl Table {
             host: host.to_path_buf(),
             listed: true,
             directory: false,
+        }));
+        mounts.extend(dirs.iter().map(|(guest, host)| Mount {
+            guest: guest.clone(),
+            host: host.clone(),
+            listed: true,
+            directory: true,
         }));
         if let Some(host_home) = host_home {
             mounts.push(Mount {
@@ -401,6 +409,31 @@ mod tests {
         );
     }
 
+    /// A directory kept outside the root reverses to its own guest spelling,
+    /// not through the escape hatch.
+    #[test]
+    fn a_relocated_directory_reverses_to_its_guest_path() {
+        let table = Table::with(
+            Path::new("/p/root"),
+            [
+                ("/Volumes/Host", PathBuf::from("/"), false),
+                (
+                    "/Users/u/Library/Roblox",
+                    PathBuf::from("/i/RobloxPlayer"),
+                    true,
+                ),
+            ],
+        );
+        assert_eq!(
+            table.to_guest(Path::new("/i/RobloxPlayer/logs")),
+            Some(PathBuf::from("/Users/u/Library/Roblox/logs"))
+        );
+        assert_eq!(
+            table.to_host("/Users/u/Library/Roblox/.."),
+            Some(PathBuf::from("/p/root/Users/u/Library"))
+        );
+    }
+
     /// Every host path has a guest spelling, which is what makes `to_guest`
     /// total - and what lets a guest run from outside its own prefix.
     #[test]
@@ -646,6 +679,7 @@ mod tests {
                 "/System/Library/CoreServices/SystemVersion.plist",
                 Path::new("/prefixes/default/.rosemary/system-version/x.plist"),
             )],
+            &[],
         );
         assert_eq!(
             table.to_host("/System/Library/CoreServices/SystemVersion.plist"),

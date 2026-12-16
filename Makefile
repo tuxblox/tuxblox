@@ -1090,6 +1090,8 @@ define prepare_layer
 	    find $$s -name configure -exec touch {} +; \
 	    find $$s -name 'config.h.in' -exec touch {} +; \
 	    find $$s -name 'Makefile.in' -exec touch {} +; \
+	    find $$s \( -name 'stamp-vti' -o -name 'version.texi' \) -exec touch {} +; \
+	    find $$s -name '*.info' -exec touch {} +; \
 	done
 	cd $(PROTON) && $(ROOT)/compat/configure.sh --enable-ccache
 	cd $(PROTON) && make -j$(JOBS) TUXBLOX_COMPAT_VERSION=$(COMPAT_VERSION) all-source

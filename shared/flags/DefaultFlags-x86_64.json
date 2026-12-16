@@ -7,7 +7,6 @@
     "tbxFlagDisableCrashTelemetry": false,
     "tbxFlagDisableUpdater": false,
     "tbxFlagEnableChannelToUpperChannelUpgradeOnBuildPromotion": true,
-    "tbxFlagEnableExperimentalLinuxIntegration": false,
     "tbxFlagBypassSystemRequirements": false,
     "tbxFlagTranslateWindowsShortcuts": true,
     "tbxFlagRosemaryRejectCustomTopbars": true,

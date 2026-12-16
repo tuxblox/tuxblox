@@ -30,6 +30,7 @@
 #include "prefix_session.h"
 #include "roblox_deploy.h"
 #include "versions_manifest.h"
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cerrno>
@@ -49,6 +50,11 @@
 namespace fs = std::filesystem;
 
 namespace tuxblox {
+
+bool wasForceTerminated(int exitCode) {
+    return exitCode == 128 + SIGTERM || exitCode == 128 + SIGKILL ||
+           exitCode == 128 + SIGINT || exitCode == 128 + SIGHUP;
+}
 
 const char* exitCodeTitle(int exitCode) {
     switch (exitCode) {
@@ -100,6 +106,69 @@ void appendSessionLine(const std::string& logPath, const std::string& message) {
     out << std::string(head, static_cast<size_t>(length)) << message << "\n";
 }
 
+bool capSessionLog(const std::string& logPath, long long maxBytes) {
+    if (logPath.empty() || maxBytes <= 0) return false;
+
+    std::error_code ec;
+    const long long size = static_cast<long long>(fs::file_size(logPath, ec));
+    if (ec || size <= maxBytes) return false;
+
+    const long long half = maxBytes / 2;
+    std::ifstream in(logPath, std::ios::binary);
+    if (!in) return false;
+
+    std::string head(static_cast<size_t>(half), '\0');
+    in.read(head.data(), static_cast<std::streamsize>(half));
+    head.resize(static_cast<size_t>(in.gcount()));
+    if (const size_t end = head.rfind('\n'); end != std::string::npos) head.resize(end + 1);
+
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(size - half));
+    std::string tail(static_cast<size_t>(half), '\0');
+    in.read(tail.data(), static_cast<std::streamsize>(half));
+    tail.resize(static_cast<size_t>(in.gcount()));
+    if (const size_t start = tail.find('\n'); start != std::string::npos) tail.erase(0, start + 1);
+
+    long long remaining = size - static_cast<long long>(head.size()) - static_cast<long long>(tail.size());
+    if (remaining <= 0) return false;
+
+    long long dropped = 0;
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(head.size()));
+    std::vector<char> buffer(64 * 1024);
+    while (remaining > 0 && in) {
+        const auto want = static_cast<std::streamsize>(
+            std::min<long long>(remaining, static_cast<long long>(buffer.size())));
+        in.read(buffer.data(), want);
+        const std::streamsize got = in.gcount();
+        if (got <= 0) break;
+        dropped += std::count(buffer.begin(), buffer.begin() + got, '\n');
+        remaining -= got;
+    }
+    in.close();
+
+    const std::string capped = logPath + ".capped";
+    {
+        std::ofstream out(capped, std::ios::binary | std::ios::trunc);
+        if (!out) return false;
+        out << head;
+        if (!head.empty() && head.back() != '\n') out << "\n";
+        out << "(" << dropped << " lines truncated)\n" << tail;
+        out.flush();
+        if (!out) {
+            out.close();
+            fs::remove(capped, ec);
+            return false;
+        }
+    }
+
+    fs::rename(capped, logPath, ec);
+    if (ec) {
+        fs::remove(capped, ec);
+        return false;
+    }
+    return true;
+}
 
 std::optional<int> findRealExitCodeInLog(const std::string& logPath) {
     if (logPath.empty()) return std::nullopt;
@@ -112,7 +181,7 @@ std::optional<int> findRealExitCodeInLog(const std::string& logPath) {
     const size_t realLen = std::strlen(kRealMarker);
     const size_t wrapperLen = std::strlen(kWrapperMarker);
 
-    std::optional<int> real, wrapper;
+    std::optional<int> real, realFault, wrapper;
     std::string line;
     while (std::getline(in, line)) {
         std::optional<int>* slot = nullptr;
@@ -127,11 +196,14 @@ std::optional<int> findRealExitCodeInLog(const std::string& logPath) {
             continue;
         }
         try {
-            *slot = std::stoi(line.substr(markerLen));
+            const int code = std::stoi(line.substr(markerLen));
+            *slot = code;
+            if (slot == &real && !wasForceTerminated(code)) realFault = code;
         } catch (const std::exception&) {
             // malformed line -- ignore and keep whatever was found earlier.
         }
     }
+    if (realFault) return realFault;
     return real ? real : wrapper;
 }
 
@@ -253,6 +325,9 @@ std::string resolveOrBootstrapExePath(LaunchTarget target, const std::string& in
     std::string found = resolveExePath(target, driveC);
     if (!found.empty()) return found; // already inside the prefix's C: -- no staging needed
 
+    // Roblox's installer refuses to run beside another copy of itself.
+    if (prefixSessions(installDir + "/runtime/pfx").installers > 0) return "";
+
     const bool isPlayer = target == LaunchTarget::Player;
     const std::string cacheDir = installDir + (isPlayer ? "/RobloxPlayer" : "/RobloxStudio");
     const std::string installerName = robloxInstallerName(target);
@@ -264,8 +339,15 @@ std::string resolveOrBootstrapExePath(LaunchTarget target, const std::string& in
     std::error_code ec;
     fs::create_directories(cacheDir, ec);
     std::atomic<bool> noCancel{false};
-    auto outcome = downloadFile(url, installerPath, [](uint64_t, uint64_t) {}, &noCancel);
-    if (outcome.result != DownloadResult::Ok) return "";
+    // a half-written exe would read as present next time.
+    const std::string partial = installerPath + ".part";
+    auto outcome = downloadFile(url, partial, [](uint64_t, uint64_t) {}, &noCancel);
+    if (outcome.result != DownloadResult::Ok) {
+        fs::remove(partial, ec);
+        return "";
+    }
+    fs::rename(partial, installerPath, ec);
+    if (ec) return "";
     return stageInPrefix(installDir, installerPath);
 }
 
@@ -370,6 +452,9 @@ static void macClientEnv(LaunchTarget target, const std::string& installDir,
                   (flagBool("tbxFlagRosemaryRejectCustomTopbars") ? "1" : "0"));
     env.push_back(std::string("ROSEMARY_PLAIN_CTRL_CLICK=") +
                   (flagBool("tbxFlagPlainCtrlClick") ? "1" : "0"));
+    if (const std::string icons = windowControlIconsPath(); !icons.empty()) {
+        env.push_back("ROSEMARY_WINDOW_CONTROLS=" + icons);
+    }
     if (const std::string hz = reportedRefreshRate(flagInt("tbxIntReportedRefreshRate"), settings.vsync);
         !hz.empty()) {
         env.push_back("ROSEMARY_SCREEN_REFRESH_RATE=" + hz);
@@ -415,17 +500,7 @@ LaunchOutcome ProcessLauncher::launch(LaunchTarget target, const std::string& ur
     bool wasBootstrapInstall = false;
     if (macClient) {
         const Settings settings = loadSettings(installDir_);
-        macclient::Build keep;
-        const bool keepInstalled = !settings.autoUpdateRoblox &&
-                                   macclient::installedBuild(installDir_, keep, target) &&
-                                   macclient::integrityIntact(installDir_, target);
-        macclient::EnsureResult prepared;
-        if (keepInstalled) {
-            prepared.ok = true;
-            prepared.build = keep;
-        } else {
-            prepared = macclient::ensureCurrent(installDir_, "", {}, target);
-        }
+        macclient::EnsureResult prepared = macclient::ensureCurrent(installDir_, "", {}, target);
         if (!prepared.ok) {
             return {false,
                     std::string(i18n::tr("could not prepare the Roblox client")) + ": " +
@@ -452,6 +527,9 @@ LaunchOutcome ProcessLauncher::launch(LaunchTarget target, const std::string& ur
         wasBootstrapInstall = !exePath.empty() && resolveExePath(target, driveC).empty();
     }
     if (exePath.empty()) {
+        if (prefixSessions(installDir_ + "/runtime/pfx").installers > 0) {
+            return {false, i18n::tr("Roblox is already installing"), "", false};
+        }
         return {false, i18n::tr("could not resolve or download the Roblox executable"), "", false};
     }
 

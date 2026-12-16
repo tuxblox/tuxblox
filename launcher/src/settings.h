@@ -30,7 +30,6 @@ struct FastFlagSet {
     std::vector<FastFlag> studio;
 };
 
-inline constexpr const char* kGraphicsChoices[] = {"automatic", "d3d11", "vulkan", "opengl"};
 
 struct Settings {
     std::string envVars;
@@ -50,14 +49,12 @@ struct Settings {
     bool vsync = true;
     bool parallelShaderCompile = true;
     bool minimizeToBackground = false;
-    bool autoUpdateRoblox = true;
     bool setDefaultHandler = true;
     std::string theme = "system";
     // the welcome tour is shown once; absent means unseen.
     bool welcomeSeen = false;
     std::string language = "system";
     FastFlagSet fastFlags;
-    std::string graphics = "automatic";
 };
 
 Settings loadSettings(const std::string& installDir);

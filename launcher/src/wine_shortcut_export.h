@@ -31,12 +31,12 @@ void exportPrefixShortcutsTo(const std::string& installDir, const std::string& l
 std::string clientDesktopEntry(LaunchTarget target, const std::string& launcherExePath, bool haveIcon,
                                bool macClient);
 
-// Rewrites the icons above that are still on the desktop, so an install that changed path or moved to the macOS client stops starting the old one. Only a file carrying the mark, and never one that has been deleted. Returns how many were rewritten.
-int refreshClientDesktopShortcuts(const std::string& installDir, const std::string& launcherExePath);
-
 // Puts that icon on the desktop for the client just installed. Does nothing if the folder is not there. False means nothing was written.
 bool writeClientDesktopShortcut(const std::string& installDir, const std::string& launcherExePath,
                                 LaunchTarget target);
+
+// Rewrites the icons above that are still on the desktop, so an install that changed path or moved to the macOS client stops starting the old one. Only a file carrying the mark, and never one that has been deleted. Returns how many were rewritten.
+int refreshClientDesktopShortcuts(const std::string& installDir, const std::string& launcherExePath);
 
 // Turns a Windows shortcut Roblox put on the desktop into a desktop entry that works, which is the icon writeClientDesktopShortcut() writes, and takes the shortcut away. Reads the desktop and the folder the compatibility layer moves a shortcut into the moment it takes one off the desktop. Only the Player's and Studio's own shortcuts, and only once the entry replacing one is there. Returns how many were translated.
 int translateDesktopShortcuts(const std::string& installDir, const std::string& launcherExePath);

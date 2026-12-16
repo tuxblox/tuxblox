@@ -51,14 +51,26 @@ std::vector<EngineSetting> build() {
     const std::string geometry = i18n::tr("Geometry");
     std::vector<EngineSetting> list;
 
-    EngineSetting api;
-    api.key = "graphics-api";
-    api.section = rendering;
-    api.title = i18n::tr("Graphics API");
-    api.options = {automatic(),
-                   {"Vulkan", "vulkan", {{"FFlagDebugGraphicsPreferVulkan", "True"}}},
-                   {"OpenGL", "opengl", {{"FFlagDebugGraphicsPreferOpenGL", "True"}}}};
-    list.push_back(api);
+    const EngineOption vulkan{"Vulkan", "vulkan", {{"FFlagDebugGraphicsPreferVulkan", "True"}}};
+    const EngineOption openGl{"OpenGL", "opengl", {{"FFlagDebugGraphicsPreferOpenGL", "True"}}};
+
+    EngineSetting playerApi;
+    playerApi.key = "graphics-api-player";
+    playerApi.section = rendering;
+    playerApi.title = i18n::tr("Graphics API");
+    playerApi.only = LaunchTarget::Player;
+    playerApi.options = {automatic(), vulkan, openGl,
+                         {"Metal", "metal", {{"FFlagDebugGraphicsPreferMetal", "True"}}}};
+    list.push_back(playerApi);
+
+    EngineSetting studioApi;
+    studioApi.key = "graphics-api-studio";
+    studioApi.section = rendering;
+    studioApi.title = i18n::tr("Graphics API");
+    studioApi.only = LaunchTarget::Studio;
+    studioApi.options = {automatic(), vulkan, openGl,
+                         {"DirectX 11", "d3d11", {{"FFlagDebugGraphicsPreferD3D11", "True"}}}};
+    list.push_back(studioApi);
 
     EngineSetting msaa;
     msaa.key = "anti-aliasing";
@@ -111,6 +123,17 @@ std::vector<EngineSetting> build() {
         list.push_back(setting);
     }
 
+    EngineSetting occlusion;
+    occlusion.key = "occlusion-threads";
+    occlusion.section = rendering;
+    occlusion.title = i18n::tr("Occlusion worker threads");
+    occlusion.only = LaunchTarget::Studio;
+    occlusion.options = {automatic()};
+    for (const char *pCount : {"1", "2", "4", "8"}) {
+        occlusion.options.push_back({pCount, pCount, {{"FIntOcclusionWorkerThreadCount", pCount}}});
+    }
+    list.push_back(occlusion);
+
     EngineSetting mesh;
     mesh.key = "mesh-detail";
     mesh.section = geometry;
@@ -145,6 +168,32 @@ std::vector<EngineSetting> build() {
     movement.max = 100;
     movement.suffix = "%";
     list.push_back(movement);
+
+    const std::string interfaceSection = i18n::tr("Interface");
+
+    EngineSetting menu;
+    menu.key = "luau-system-menu";
+    menu.section = interfaceSection;
+    menu.title = i18n::tr("Luau system menu");
+    menu.subtitle = i18n::tr("Studio draws its own menu bar instead of asking the system for one");
+    menu.only = LaunchTarget::Studio;
+    menu.control = EngineControl::Toggle;
+    menu.options = {{i18n::tr("Off"), "", {}},
+                    {i18n::tr("On"),
+                     "on",
+                     {{"FFlagEnableLuauSystemMenu", "True"}, {"FFlagEnableSystemMenuController4", "True"}}}};
+    list.push_back(menu);
+
+    EngineSetting dialogs;
+    dialogs.key = "new-place-dialogs";
+    dialogs.section = interfaceSection;
+    dialogs.title = i18n::tr("New Open and Save dialogs");
+    dialogs.only = LaunchTarget::Studio;
+    dialogs.control = EngineControl::Toggle;
+    dialogs.options = {
+        {i18n::tr("Off"), "", {}},
+        {i18n::tr("On"), "on", {{"FFlagNewOpenPlaceDialog2", "True"}, {"FFlagNewSavePlaceDialog2", "True"}}}};
+    list.push_back(dialogs);
 
     return list;
 }

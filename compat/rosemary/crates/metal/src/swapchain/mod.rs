@@ -291,6 +291,8 @@ struct Swapchain {
     #[cfg(test)]
     wsi_publishes: u64,
     /// For a window whose surface shows its alpha, the pass that makes its
+    /// Whether the window's surface shows the alpha presented into it.
+    see_through: bool,
     /// content opaque and rounds its corners. `None` presents opaque.
     corners: Option<corners::Corners>,
     pool: vk::CommandPool,
@@ -4838,20 +4840,23 @@ impl Swapchain {
         }
         drop(wsi);
         // Only a window made with room for rounded corners has a surface
-        // that shows alpha; see `appkit::window`.
+        // that shows alpha; see `appkit::window`. The pass runs on an opaque
+        // window too, which is how a guest-drawn titlebar gets its window
+        // buttons where the host cannot show the window's own alpha.
         let transparent = snapshot.flags & sdl3::video::flags::TRANSPARENT != 0;
-        let corners = match transparent {
-            true => corners::Corners::new(gpu)
-                .inspect_err(|reason| {
-                    gpu::trace(format!(
-                        "window corners unavailable, presenting opaque: {reason}"
-                    ))
-                })
-                .ok(),
-            false => None,
-        };
+        let corners = corners::Corners::new(gpu)
+            .inspect_err(|reason| {
+                gpu::trace(format!(
+                    "window corners unavailable, presenting opaque: {reason}"
+                ))
+            })
+            .ok();
+        if !transparent {
+            appkit::decor::presented_opaque(window as sdl3::Window);
+        }
         let mut swapchain = Self {
             window: window as usize,
+            see_through: transparent,
             gpu,
             surface: surface.take(),
             handle: vk::SwapchainKHR::null(),
@@ -4964,7 +4969,7 @@ impl Swapchain {
         }
         .map_err(|error| format!("vkGetPhysicalDeviceSurfacePresentModesKHR failed: {error:?}"))?;
         let present_mode = choose_present_mode(&present_modes);
-        let alpha = composite_alpha(&capabilities, self.corners.is_some());
+        let alpha = composite_alpha(&capabilities, self.see_through);
 
         // `0xffff_ffff` in either direction is a surface which takes its size
         // from the swapchain rather than the other way round.
@@ -5195,9 +5200,11 @@ impl Swapchain {
         } else if let Some(replacement) = replace_composite {
             self.composite = Some(replacement);
         }
-        // A surface that cannot show premultiplied alpha is presented
-        // opaque, which the pass would only get wrong.
-        if alpha != vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED {
+        // A see-through window whose surface cannot show premultiplied alpha
+        // is presented opaque, and the pass would only get its corners
+        // wrong. An opaque window still wants it: that is where a guest-drawn
+        // titlebar's window buttons are blended in.
+        if self.see_through && alpha != vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED {
             self.corners = None;
         }
         if let Some(corners) = self.corners.as_mut() {
@@ -5395,6 +5402,17 @@ impl Swapchain {
 
     /// Prepare one frame and reserve its WSI semaphore before releasing the
     /// state lock for the blocking image acquisition.
+    /// What the corners pass would cut this frame.
+    fn corner_shape(&self) -> corners::Shape {
+        self.composite_shape.unwrap_or_else(|| {
+            corners::Shape::of(
+                self.window as sdl3::Window,
+                self.extent.width,
+                self.extent.height,
+            )
+        })
+    }
+
     fn prepare_present(
         &mut self,
         regions: Option<&[Region]>,
@@ -5403,15 +5421,21 @@ impl Swapchain {
         // A direct layer was admitted as the whole of what the window shows
         // (`fast_direct_scene`), so it needs no accumulator and goes straight
         // into the image the presentation engine hands back.
-        // The corners pass reads the composite, so a window with it always
-        // has one.
-        let direct = self.direct.is_some() && regions.is_none() && self.corners.is_none();
+        // The corners pass reads the composite, so a window with something
+        // to cut always has one. A square window has nothing to cut, and a
+        // titled window is made see-through whether or not it ever rounds.
+        let rounding = self.corners.is_some() && !self.corner_shape().is_noop();
+        let direct = self.direct.is_some() && regions.is_none() && !rounding;
         let composite = match direct {
             true => None,
             false => Some(self.composite()?),
         };
+        let chrome = appkit::decor::pixels(self.window as sdl3::Window);
         if let Some(corners) = self.corners.as_mut() {
             corners.prepare(self.extent.width, self.extent.height)?;
+            if let Some(chrome) = chrome.as_ref() {
+                corners.carry_strip(chrome)?;
+            }
         }
 
         let in_flight = frame_slots(self.present_mode);
@@ -5654,6 +5678,11 @@ impl Swapchain {
                                 )
                             });
                             let image = self.composite.as_ref().expect("made above");
+                            // This slot's probe holds an earlier frame, whose
+                            // fence is waited before a slot comes round again.
+                            if let Some(light) = corners.backdrop(slot, shape.probe) {
+                                appkit::decor::note_backdrop(frame.window, light);
+                            }
                             corners.record(command_buffer, slot, image, shape)
                         }
                         None => {

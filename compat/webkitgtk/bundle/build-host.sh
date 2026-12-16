@@ -19,7 +19,7 @@ set -eo pipefail
 cd "$(dirname "$0")"
 
 repo_root=$(cd ../../.. && pwd)
-installed="$repo_root/build/compat/files/lib/tuxblox-webview/libexec/webview2loader-host"
+installed="$repo_root/build/native/compat/files/lib/tuxblox-webview/libexec/webview2loader-host"
 do_package=0
 [ "$1" = "--package" ] && do_package=1
 

@@ -286,8 +286,12 @@ pub struct CommandKey {
 const EDIT_KEYS: &str = "acvxyz";
 
 impl CommandKey {
+    /// Ctrl as Command, so that Command-C is Ctrl-C as it is everywhere
+    /// else. A key equivalent is matched on the exact set of modifiers, so
+    /// Ctrl cannot also stand in for Control: Super takes that role.
+    /// `ROSEMARY_COMMAND_KEY=super` asks for the Mac's own layout back.
     pub const DEFAULT: CommandKey = CommandKey {
-        key: HostKey::Super,
+        key: HostKey::Ctrl,
         control_keys: 0,
     };
 
@@ -338,16 +342,6 @@ impl CommandKey {
             })
     }
 
-    /// A host modifier key's scancode as the guest's: the key of its role, on
-    /// the same side.
-    fn remap_scancode(self, code: u32) -> u32 {
-        for host in HostKey::ALL {
-            if let Some(side) = host.scancodes().iter().position(|s| *s == code) {
-                return self.role(host).scancodes()[side];
-            }
-        }
-        code
-    }
 }
 
 /// One bit per scancode for a run of letters and digits; `None` for an empty
@@ -386,13 +380,14 @@ fn command_key_from(value: Option<&str>, swap: bool, edit_keys: bool) -> Command
             );
             CommandKey {
                 key: HostKey::Ctrl,
-                ..CommandKey::DEFAULT
+                control_keys: 0,
             }
         }
-        false => CommandKey {
-            control_keys: if edit_keys { edit_mask() } else { 0 },
-            ..CommandKey::DEFAULT
+        false if edit_keys => CommandKey {
+            key: HostKey::Super,
+            control_keys: edit_mask(),
         },
+        false => CommandKey::DEFAULT,
     }
 }
 
@@ -546,11 +541,13 @@ pub fn virtual_key(scancode: u32) -> u16 {
 
 /// The scancode whose key code `scancode` is reported as. A chord moves only
 /// Control: Super stays Command, as its flags do.
-fn guest_scancode(key: CommandKey, chord: bool, scancode: u32) -> u32 {
+fn guest_scancode(_key: CommandKey, chord: bool, scancode: u32) -> u32 {
     match (chord, scancode) {
         (true, scancode::LCTRL) => scancode::LGUI,
         (true, scancode::RCTRL) => scancode::RGUI,
-        _ => key.remap_scancode(scancode),
+        // Only the flags take the command key's role. The key keeps its own
+        // code, so a game bound to Control still sees Control pressed.
+        _ => scancode,
     }
 }
 
@@ -829,7 +826,9 @@ mod tests {
 
     #[test]
     fn a_chord_moves_control_and_leaves_super() {
-        let key = CommandKey::DEFAULT;
+        // The chord stands Control in for Command, which only means anything
+        // where Super is the command key.
+        let key = command(HostKey::Super);
         assert_eq!(guest_scancode(key, true, scancode::LCTRL), scancode::LGUI);
         assert_eq!(guest_scancode(key, true, scancode::RCTRL), scancode::RGUI);
         assert_eq!(guest_scancode(key, true, scancode::LGUI), scancode::LGUI);
@@ -839,24 +838,44 @@ mod tests {
     fn command(key: HostKey) -> CommandKey {
         CommandKey {
             key,
-            ..CommandKey::DEFAULT
+            control_keys: 0,
         }
     }
 
     #[test]
-    fn super_is_command_by_default() {
+    fn ctrl_is_command_by_default() {
         assert_eq!(command_key_from(None, false, false), CommandKey::DEFAULT);
         assert_eq!(
             command_key_from(Some(" "), false, false),
             CommandKey::DEFAULT
         );
-        assert_eq!(CommandKey::parse("super"), Some(CommandKey::DEFAULT));
+        assert_eq!(CommandKey::DEFAULT, command(HostKey::Ctrl));
         let key = CommandKey::DEFAULT;
+        // Command-C is Ctrl-C, side for side, and Option stays on Alt.
+        assert_eq!(key.remap(keymod::LCTRL), keymod::LGUI);
+        assert_eq!(key.remap(keymod::RCTRL), keymod::RGUI);
+        assert_eq!(key.remap(keymod::LALT), keymod::LALT);
+        // A key equivalent is matched on the exact modifiers, so Ctrl is
+        // Command and nothing else; Super is what reaches Control.
+        assert_eq!(
+            modifiers(keymod::LCTRL),
+            flags::COMMAND | flags::DEVICE_LCMD
+        );
+        assert_eq!(
+            modifiers(keymod::LGUI),
+            flags::CONTROL | flags::DEVICE_LCTL
+        );
+    }
+
+    #[test]
+    fn asking_for_super_gives_the_macs_own_layout_back() {
+        let key = CommandKey::parse("super").expect("a named command key");
+        assert_eq!(key, command(HostKey::Super));
         assert_eq!(
             key.remap(keymod::LCTRL | keymod::RGUI),
             keymod::LCTRL | keymod::RGUI
         );
-        assert_eq!(key.remap_scancode(scancode::LGUI), scancode::LGUI);
+        assert_eq!(guest_scancode(key, false, scancode::LGUI), scancode::LGUI);
     }
 
     #[test]
@@ -869,9 +888,8 @@ mod tests {
         );
         assert_eq!(key.remap(keymod::RGUI), keymod::RCTRL);
         assert_eq!(key.remap(keymod::LALT), keymod::LALT);
-        assert_eq!(key.remap_scancode(scancode::RCTRL), scancode::RGUI);
-        assert_eq!(key.remap_scancode(scancode::LGUI), scancode::LCTRL);
-        assert_eq!(key.remap_scancode(scancode::A), scancode::A);
+        assert_eq!(guest_scancode(key, false, scancode::RCTRL), scancode::RCTRL);
+        assert_eq!(guest_scancode(key, false, scancode::A), scancode::A);
     }
 
     #[test]
@@ -880,8 +898,7 @@ mod tests {
         assert_eq!(key.remap(keymod::RALT), keymod::RGUI);
         assert_eq!(key.remap(keymod::LGUI), keymod::LALT);
         assert_eq!(key.remap(keymod::LCTRL), keymod::LCTRL);
-        assert_eq!(key.remap_scancode(scancode::LALT), scancode::LGUI);
-        assert_eq!(key.remap_scancode(scancode::RGUI), scancode::RALT);
+        assert_eq!(guest_scancode(key, false, scancode::LALT), scancode::LALT);
     }
 
     #[test]
@@ -997,7 +1014,7 @@ mod tests {
         );
         assert_eq!(
             modifiers(keymod::LCTRL | keymod::LALT),
-            flags::CONTROL | flags::OPTION | flags::DEVICE_LCTL | flags::DEVICE_LALT
+            flags::COMMAND | flags::OPTION | flags::DEVICE_LCMD | flags::DEVICE_LALT
         );
         assert_eq!(modifiers(keymod::NONE), 0);
     }
