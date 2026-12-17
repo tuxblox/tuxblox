@@ -304,14 +304,22 @@ void test_a_version_is_trimmed_at_both_ends() {
     printf("  a version is trimmed at both ends\n");
 }
 
-// An install made before the layer's folder was renamed still has it under the old name.
-void test_the_layer_is_found_under_either_name() {
+// the layer is read from compat/ and nowhere else.
+void test_the_layer_is_found_under_its_own_name() {
     TempDir d;
     writeStub(d.path() + "/proton/main", "#!/bin/sh\necho 3.3.0\n");
-    assert(*readComponentIdentity(d.path(), "compat") == "3.3.0");
+    assert(!readComponentIdentity(d.path(), "compat").has_value());
     writeStub(d.path() + "/compat/main", "#!/bin/sh\necho 3.4.0\n");
-    assert(*readComponentIdentity(d.path(), "compat") == "3.4.0");   // the new name wins
-    printf("  the layer is found under either name\n");
+    assert(*readComponentIdentity(d.path(), "compat") == "3.4.0");
+    printf("  the layer is found under its own name\n");
+}
+
+void test_a_merged_version_line_is_split() {
+    TempDir d;
+    writeStub(d.path() + "/studio-mcp", "#!/bin/sh\necho '4.0.18.0-stable (2.2.0)'\n");
+    assert(*readComponentIdentity(d.path(), "studio-mcp") == "4.0.18.0");
+    assert(*readComponentVersion(d.path(), "studio-mcp") == "2.2.0");
+    printf("  a merged version line is split\n");
 }
 
 // A component present but unusable must not hang the program that asks it. The installer execs the
@@ -423,7 +431,8 @@ int main() {
     test_the_stack_answers_through_its_library();
     test_a_component_that_cannot_be_asked_has_no_version();
     test_a_version_is_trimmed_at_both_ends();
-    test_the_layer_is_found_under_either_name();
+    test_the_layer_is_found_under_its_own_name();
+    test_a_merged_version_line_is_split();
     test_a_component_that_never_exits_is_given_up_on();
     test_an_unknown_component_is_carried_not_refused();
     test_only_tuxblox_hosts_are_accepted();

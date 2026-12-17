@@ -39,7 +39,7 @@ int main() {
         bool asked = false;
         resetFlags();
         initLayerFlags(dir.string(), [&](const std::string&, int) { asked = true; return std::string(); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(!asked);
     }
 
@@ -51,7 +51,7 @@ int main() {
         bool asked = false;
         resetFlags();
         initLayerFlags(dir.string(), [&](const std::string&, int) { asked = true; return std::string(); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(!asked);
     }
 
@@ -67,7 +67,7 @@ int main() {
             budget = seconds;
             return std::string("{}");
         });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(seen == clientFlagsUrl("canary", flagArch()));
         // Two seconds, because this is the path between pressing Play and Roblox starting.
         assert(budget == 2);
@@ -75,7 +75,7 @@ int main() {
 
     // The compiled-in defaults answer whatever happens.
     {
-        assert(!flagString("tbxStringPrivacyPolicyVersion").empty());
+        assert(!flagString("tuxbloxPrivacyPolicyVersion").empty());
     }
 
     fs::remove_all(dir);

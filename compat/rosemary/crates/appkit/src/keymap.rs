@@ -286,12 +286,9 @@ pub struct CommandKey {
 const EDIT_KEYS: &str = "acvxyz";
 
 impl CommandKey {
-    /// Ctrl as Command, so that Command-C is Ctrl-C as it is everywhere
-    /// else. A key equivalent is matched on the exact set of modifiers, so
-    /// Ctrl cannot also stand in for Control: Super takes that role.
-    /// `ROSEMARY_COMMAND_KEY=super` asks for the Mac's own layout back.
+    /// Ctrl is Control, Alt is Option, Super is Command.
     pub const DEFAULT: CommandKey = CommandKey {
-        key: HostKey::Ctrl,
+        key: HostKey::Super,
         control_keys: 0,
     };
 
@@ -364,13 +361,21 @@ fn key_mask(keys: &str) -> Option<u64> {
 /// The configuration the variables ask for: `ROSEMARY_COMMAND_KEY`'s value,
 /// else the swap, else the editing preset. An unrecognised value is the
 /// default, with a warning.
+// Ctrl stays Control for a game; only the editing letters reach Command.
+fn default_command_key() -> CommandKey {
+    CommandKey {
+        key: HostKey::Super,
+        control_keys: edit_mask(),
+    }
+}
+
 fn command_key_from(value: Option<&str>, swap: bool, edit_keys: bool) -> CommandKey {
     if let Some(value) = value.filter(|v| !v.trim().is_empty()) {
         return CommandKey::parse(value).unwrap_or_else(|| {
             eprintln!(
                 "rosemary: appkit: {COMMAND_KEY_ENV}={value} is not recognised; using the default"
             );
-            CommandKey::DEFAULT
+            default_command_key()
         });
     }
     match swap {
@@ -383,11 +388,10 @@ fn command_key_from(value: Option<&str>, swap: bool, edit_keys: bool) -> Command
                 control_keys: 0,
             }
         }
-        false if edit_keys => CommandKey {
-            key: HostKey::Super,
-            control_keys: edit_mask(),
-        },
-        false => CommandKey::DEFAULT,
+        false => {
+            let _ = edit_keys;
+            default_command_key()
+        }
     }
 }
 
@@ -545,8 +549,7 @@ fn guest_scancode(_key: CommandKey, chord: bool, scancode: u32) -> u32 {
     match (chord, scancode) {
         (true, scancode::LCTRL) => scancode::LGUI,
         (true, scancode::RCTRL) => scancode::RGUI,
-        // Only the flags take the command key's role. The key keeps its own
-        // code, so a game bound to Control still sees Control pressed.
+        // Only the flags take the role; the key keeps its own code.
         _ => scancode,
     }
 }
@@ -826,8 +829,7 @@ mod tests {
 
     #[test]
     fn a_chord_moves_control_and_leaves_super() {
-        // The chord stands Control in for Command, which only means anything
-        // where Super is the command key.
+        // The chord only means anything where Super is the command key.
         let key = command(HostKey::Super);
         assert_eq!(guest_scancode(key, true, scancode::LCTRL), scancode::LGUI);
         assert_eq!(guest_scancode(key, true, scancode::RCTRL), scancode::RGUI);
@@ -843,28 +845,27 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_is_command_by_default() {
-        assert_eq!(command_key_from(None, false, false), CommandKey::DEFAULT);
-        assert_eq!(
-            command_key_from(Some(" "), false, false),
-            CommandKey::DEFAULT
-        );
-        assert_eq!(CommandKey::DEFAULT, command(HostKey::Ctrl));
-        let key = CommandKey::DEFAULT;
-        // Command-C is Ctrl-C, side for side, and Option stays on Alt.
-        assert_eq!(key.remap(keymod::LCTRL), keymod::LGUI);
-        assert_eq!(key.remap(keymod::RCTRL), keymod::RGUI);
+    fn ctrl_stays_control_and_the_editing_letters_reach_command() {
+        let key = command_key_from(None, false, false);
+        assert_eq!(key.key, HostKey::Super);
+        assert_eq!(key, command_key_from(Some(" "), false, false));
+        // Held on its own, Ctrl is Control, which is what a game reads.
+        assert_eq!(key.remap(keymod::LCTRL), keymod::LCTRL);
         assert_eq!(key.remap(keymod::LALT), keymod::LALT);
-        // A key equivalent is matched on the exact modifiers, so Ctrl is
-        // Command and nothing else; Super is what reaches Control.
         assert_eq!(
             modifiers(keymod::LCTRL),
-            flags::COMMAND | flags::DEVICE_LCMD
-        );
-        assert_eq!(
-            modifiers(keymod::LGUI),
             flags::CONTROL | flags::DEVICE_LCTL
         );
+        // Copy, paste, cut, select all, redo and undo begin a chord.
+        for letter in "acvxyz".chars() {
+            let scancode = scancode::A + (letter as u32 - 'a' as u32);
+            assert!(
+                key.control_keys & 1 << scancode != 0,
+                "{letter} should reach Command"
+            );
+        }
+        // A letter that is not one of them stays Control.
+        assert_eq!(key.control_keys & 1 << scancode::W, 0);
     }
 
     #[test]
@@ -956,7 +957,7 @@ mod tests {
         }
         assert_eq!(
             command_key_from(Some("meta"), true, true),
-            CommandKey::DEFAULT
+            default_command_key()
         );
     }
 
@@ -1014,7 +1015,7 @@ mod tests {
         );
         assert_eq!(
             modifiers(keymod::LCTRL | keymod::LALT),
-            flags::COMMAND | flags::OPTION | flags::DEVICE_LCMD | flags::DEVICE_LALT
+            flags::CONTROL | flags::OPTION | flags::DEVICE_LCTL | flags::DEVICE_LALT
         );
         assert_eq!(modifiers(keymod::NONE), 0);
     }

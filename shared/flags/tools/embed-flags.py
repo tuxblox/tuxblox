@@ -34,11 +34,12 @@ one means setting it on the server and watching nothing happen.
 import json
 import sys
 
-PREFIXES = (("tbxFlag", bool), ("tbxString", str), ("tbxInt", int))
+PREFIX = "tuxblox"
+TYPES = {"bool": bool, "string": str, "int": int}
 # Mirrors kLocalOnly in shared/flags/FlagManager.cpp. The client drops these from a
 # server answer anyway; dropping them here as well means the server is never told a value
 # it would be ignored for, and the published set says only what it can decide.
-LOCAL_ONLY = ("tbxFlagDisableUpdater", "tbxFlagBypassSystemRequirements")
+LOCAL_ONLY = ("tuxbloxDisableUpdater", "tuxbloxBypassSystemRequirements")
 # A delimiter that cannot occur inside JSON, so the literal cannot be closed early.
 DELIM = "TBXFLAGS"
 
@@ -48,18 +49,48 @@ def fail(message):
     raise SystemExit(1)
 
 
-def declared_type(name):
-    for prefix, kind in PREFIXES:
-        if len(name) > len(prefix) and name.startswith(prefix):
+def inferred_type(value):
+    for kind in (bool, str, int):
+        if isinstance(value, kind):
             return kind
     return None
 
 
-def check(flags):
+def flatten(entries):
+    """The authored list of entries as the flat map every reader expects.
+
+    An entry is {"name", "value"}, optionally "type" and "localOnly".
+    """
+    if not isinstance(entries, list):
+        fail("the flag file is a list of {\"name\", \"value\"} entries")
+    flags, declared, local_only = {}, {}, set()
+    for entry in entries:
+        if not isinstance(entry, dict) or not {"name", "value"} <= set(entry) \
+                or not set(entry) <= {"name", "value", "type", "localOnly"}:
+            fail(f"an entry is name and value, optionally type and localOnly: {entry!r}")
+        name = entry["name"]
+        if name in flags:
+            fail(f"{name} is declared twice")
+        if "type" in entry:
+            if entry["type"] not in TYPES:
+                fail(f"{name} declares the unknown type {entry['type']!r}")
+            kind = TYPES[entry["type"]]
+        else:
+            kind = inferred_type(entry["value"])
+            if kind is None:
+                fail(f"{name} has no type and none can be told from its value")
+        if entry.get("localOnly", False) is True:
+            local_only.add(name)
+        flags[name] = entry["value"]
+        declared[name] = kind
+    return flags, declared, local_only
+
+
+def check(flags, declared):
     for name, value in flags.items():
-        kind = declared_type(name)
-        if kind is None:
-            fail(f"{name} does not start with tbxFlag, tbxString or tbxInt")
+        kind = declared[name]
+        if len(name) <= len(PREFIX) or not name.startswith(PREFIX):
+            fail(f"{name} does not start with {PREFIX}")
         # bool is a subclass of int in Python, so an int flag must not accept True and a
         # bool flag must not accept 1 -- the C++ side refuses both for the same reason.
         if kind is bool and not isinstance(value, bool):
@@ -91,16 +122,15 @@ def main(argv):
     except json.JSONDecodeError as err:
         fail(f"{source} is not valid JSON: {err}")
 
-    if not isinstance(flags, dict):
-        fail(f"{source} must hold a flat JSON object of flags")
-    check(flags)
+    flags, declared, local_only = flatten(flags)
+    check(flags, declared)
 
     if publishing:
         # Said out loud rather than dropped quietly: somebody reading the deploy output
         # should see that the set on the server is not the whole file.
         kept = {}
         for name, value in flags.items():
-            if name in LOCAL_ONLY:
+            if name in local_only:
                 sys.stderr.write(f"embed-flags: not publishing {name}; it is only honoured "
                                  f"on a user's own machine\n")
                 continue

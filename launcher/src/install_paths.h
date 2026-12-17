@@ -29,8 +29,6 @@ std::string installDir();
 // True if the filesystem containing `path` has at least `minBytes` free.
 bool hasEnoughDiskSpace(const std::string& path, uint64_t minBytes);
 
-// installDir + "/compat", falling back to the old "/proton" name when an
-// install still uses it.
 std::string compatDirUnder(const std::string& installDir);
 
 // Runs `<bin> --version` and returns its first output line, or std::nullopt

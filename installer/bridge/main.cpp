@@ -59,12 +59,6 @@ int main(int argc, char** argv) {
         printf("%s\n", kTuxBloxVersion);
         return 0;
     }
-    if (bridge::answersItself(args)) {
-        printf("TuxBlox bridge installer: fetches and runs the installer from release %s.\n",
-               bridge::pinnedRelease());
-        return 0;
-    }
-
     ScratchDir scratch{makeScratchDir()};
     if (scratch.path.empty()) {
         fprintf(stderr, "bridge: could not make a temporary directory. Nothing has been changed.\n");

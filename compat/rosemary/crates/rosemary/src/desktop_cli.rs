@@ -77,7 +77,7 @@ pub fn command(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     if !foreground {
         crate::server_cli::detach();
     }
-    if let Err(e) = starnix::process::set_name(c"Rosemary Desktop") {
+    if let Err(e) = starnix::process::set_name(c"tuxblox desktop") {
         eprintln!("could not set the desktop's process name: {e}");
     }
     let options = host::Options {

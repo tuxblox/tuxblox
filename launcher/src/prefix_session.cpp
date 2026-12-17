@@ -17,6 +17,7 @@
 #include "prefix_session.h"
 #include "mac_client.h"
 #include "launch_paths.h"
+#include "session_facts.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -284,7 +285,15 @@ std::vector<int> macClientPidsIn(const std::string& procRoot, const std::string&
         if (envValueFromEnviron(blob, "ROSEMARY_PREFIX") != wantPrefix) continue;
         pids.push_back(pid);
     }
-    return pids;
+
+    std::vector<int> leaves;
+    for (const int pid : pids) {
+        const bool parentOfAnother = std::any_of(pids.begin(), pids.end(), [&](int other) {
+            return other != pid && processParentPid(procRoot, other) == pid;
+        });
+        if (!parentOfAnother) leaves.push_back(pid);
+    }
+    return leaves;
 }
 
 std::vector<int> macClientPids(const std::string& installDir, LaunchTarget target) {

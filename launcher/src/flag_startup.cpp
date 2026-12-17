@@ -83,24 +83,24 @@ const LauncherFlags& launcherFlags() {
     // happens there and not under a window that is trying to draw.
     static const LauncherFlags flags = [] {
         LauncherFlags out;
-        out.christmasTheme = flagBool("tbxFlagEnableChristmasTheme");
-        out.geoTool = !flagBool("tbxFlagDisableGeoTool");
-        out.crashTelemetry = !flagBool("tbxFlagDisableCrashTelemetry");
-        out.robloxNextVersion = flagBool("tbxFlagEnableRobloxNextVersionDownload");
-        out.updater = !flagBool("tbxFlagDisableUpdater");
+        out.christmasTheme = flagBool("tuxbloxEnableChristmasTheme");
+        out.geoTool = !flagBool("tuxbloxDisableGeoTool");
+        out.crashTelemetry = !flagBool("tuxbloxDisableCrashTelemetry");
+        out.robloxNextVersion = flagBool("tuxbloxEnableRobloxNextVersionDownload");
+        out.updater = !flagBool("tuxbloxDisableUpdater");
         out.followPromotedBuild =
-            flagBool("tbxFlagEnableChannelToUpperChannelUpgradeOnBuildPromotion");
-        out.translateWindowsShortcuts = flagBool("tbxFlagTranslateWindowsShortcuts");
-        if (flagBool("tbxFlagEnableParallelWorkersForRobloxInstaller")) {
-            const int64_t asked = flagInt("tbxIntRobloxInstallerParallelWorkers");
+            flagBool("tuxbloxEnableChannelToUpperChannelUpgradeOnBuildPromotion");
+        out.translateWindowsShortcuts = flagBool("tuxbloxTranslateWindowsShortcuts");
+        if (flagBool("tuxbloxEnableParallelWorkersForRobloxInstaller")) {
+            const int64_t asked = flagInt("tuxbloxRobloxInstallerParallelWorkers");
             // Clamped rather than trusted: this is a thread count, and a set of flags that
             // predates the number would otherwise read as 0 and download nothing at all.
             out.robloxInstallerWorkers =
                 asked <= 0 ? kDefaultInstallerWorkers
                            : static_cast<int>(std::min<int64_t>(asked, kMaxInstallerWorkers));
         }
-        out.privacyPolicyVersion = flagString("tbxStringPrivacyPolicyVersion");
-        out.termsOfUseVersion = flagString("tbxStringTermsOfUseVersion");
+        out.privacyPolicyVersion = flagString("tuxbloxPrivacyPolicyVersion");
+        out.termsOfUseVersion = flagString("tuxbloxTermsOfUseVersion");
         return out;
     }();
     return flags;

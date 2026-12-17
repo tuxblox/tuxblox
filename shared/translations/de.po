@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tuxblox\n"
 "Report-Msgid-Bugs-To: cherry@tuxblox.net\n"
-"POT-Creation-Date: 2026-12-15 22:41+0300\n"
+"POT-Creation-Date: 2026-12-17 22:06+0300\n"
 "Language-Team: German\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
@@ -115,18 +115,11 @@ msgstr ""
 msgid "Check that you can write to that folder and try again."
 msgstr ""
 
-msgid "Checking for updates..."
-msgstr ""
-
 msgid "Checking…"
 msgstr ""
 
 #, c++-format
 msgid "Checksum mismatch for {0} -- refusing to install a corrupted package."
-msgstr ""
-
-#, c++-format
-msgid "Choose one of {0}, {1} or {2}."
 msgstr ""
 
 msgid "Choose which lines the log shows"
@@ -153,12 +146,6 @@ msgstr ""
 msgid "Connected to a server in {0}"
 msgstr ""
 
-msgid "Contacting Roblox servers"
-msgstr ""
-
-msgid "Controller"
-msgstr ""
-
 msgid "Copied"
 msgstr ""
 
@@ -176,30 +163,7 @@ msgid "Could not check for updates: {0}"
 msgstr ""
 
 #, c++-format
-msgid "Could not create {0}: {1}"
-msgstr ""
-
-#, c++-format
-msgid ""
-"Could not download {0}, so this version would not be able to update itself: "
-"{1}"
-msgstr ""
-
-#, c++-format
-msgid "Could not download {0}: {1}"
-msgstr ""
-
-#, c++-format
-msgid ""
-"Could not fetch the package list (Roblox may have removed this version): {0}"
-msgstr ""
-
-#, c++-format
 msgid "Could not make room for the update: {0}"
-msgstr ""
-
-#, c++-format
-msgid "Could not move the finished version into place: {0}"
 msgstr ""
 
 #, c++-format
@@ -210,14 +174,6 @@ msgstr ""
 
 #, c++-format
 msgid "Could not prepare the update: {0}."
-msgstr ""
-
-#, c++-format
-msgid "Could not work out which version to install: {0}"
-msgstr ""
-
-#, c++-format
-msgid "Could not write AppSettings.xml into {0}"
 msgstr ""
 
 #, c++-format
@@ -308,9 +264,6 @@ msgstr ""
 msgid "Enable Discord Rich Presence"
 msgstr ""
 
-msgid "Enable Haptics"
-msgstr ""
-
 msgid "Enable VSync"
 msgstr ""
 
@@ -344,17 +297,10 @@ msgstr ""
 msgid "Exit Code: {0}"
 msgstr ""
 
-#, c++-format
-msgid "Extracting {0}"
-msgstr ""
-
 msgid "Failed"
 msgstr ""
 
 msgid "Failed to Send Bug Report"
-msgstr ""
-
-msgid "Failed to Update Roblox"
 msgstr ""
 
 #, c++-format
@@ -420,13 +366,7 @@ msgstr ""
 msgid "Fetching release manifest"
 msgstr ""
 
-msgid "Fetching the package list"
-msgstr ""
-
 msgid "Find in log"
-msgstr ""
-
-msgid "Finished"
 msgstr ""
 
 msgid ""
@@ -488,18 +428,7 @@ msgstr ""
 msgid "Install TuxBlox updates without asking"
 msgstr ""
 
-#, c++-format
-msgid "Installed {0}"
-msgstr ""
-
-msgid "Installing Roblox"
-msgstr ""
-
 msgid "Installing TuxBlox"
-msgstr ""
-
-#, c++-format
-msgid "Installing {0}"
 msgstr ""
 
 msgid "Installing…"
@@ -531,9 +460,6 @@ msgstr ""
 
 #, c++-format
 msgid "Launcher {0}"
-msgstr ""
-
-msgid "Let Roblox vibrate your controller"
 msgstr ""
 
 msgid "Let games use the Rich Presence API"
@@ -654,14 +580,6 @@ msgstr ""
 msgid "Nothing to copy yet"
 msgstr ""
 
-msgid "Nothing to do."
-msgstr ""
-
-msgid ""
-"Nothing to do: pass --update-roblox, --install-roblox or --preview-"
-"rbxinstaller."
-msgstr ""
-
 msgid "Nothing to open yet"
 msgstr ""
 
@@ -715,12 +633,6 @@ msgid "Preparing"
 msgstr ""
 
 msgid "Preparing updater"
-msgstr ""
-
-msgid "Preview Mode"
-msgstr ""
-
-msgid "Preview Mode - "
 msgstr ""
 
 msgid "Previous match"
@@ -842,11 +754,6 @@ msgid ""
 "its latest version. Type an exact version instead, or use the live channel."
 msgstr ""
 
-msgid ""
-"Roblox does not allow this channel to be looked up. Name an exact version "
-"instead, or use the live channel."
-msgstr ""
-
 msgid "Roblox has exited with a non-zero exit code.\n"
 msgstr ""
 
@@ -861,9 +768,6 @@ msgstr ""
 msgid ""
 "Roblox is not offering a newer version than the current release right now, "
 "so there is nothing to install."
-msgstr ""
-
-msgid "Roblox is up to date"
 msgstr ""
 
 msgid "Roblox's package list had nothing TuxBlox knows how to install."
@@ -944,11 +848,6 @@ msgstr ""
 msgid "Something went wrong"
 msgstr ""
 
-msgid ""
-"Something went wrong while attempting to update Roblox, so the update was "
-"skipped. Please check your internet connection and try again."
-msgstr ""
-
 msgid "Source code"
 msgstr ""
 
@@ -959,9 +858,6 @@ msgid "Stack Buffer Overrun"
 msgstr ""
 
 msgid "Stack Overflow"
-msgstr ""
-
-msgid "Starting"
 msgstr ""
 
 msgid "Starting…"
@@ -1123,9 +1019,6 @@ msgid ""
 "headless instead."
 msgstr ""
 
-msgid "TuxBlox could not finish updating Roblox"
-msgstr ""
-
 msgid "TuxBlox could not open its window, so nothing was installed."
 msgstr ""
 
@@ -1225,10 +1118,6 @@ msgid "Unpacking the interface libraries failed: {0}"
 msgstr ""
 
 #, c++-format
-msgid "Unrecognised argument: {0}"
-msgstr ""
-
-#, c++-format
 msgid "Unrecognized argument: {0}"
 msgstr ""
 
@@ -1267,65 +1156,6 @@ msgid "Upgrading {0}"
 msgstr ""
 
 msgid "Uptime"
-msgstr ""
-
-msgid ""
-"Usage: TuxBloxInstaller [options]\n"
-"\n"
-"Installs TuxBlox, upgrading an existing install in place if one is\n"
-"found, then starts the TuxBlox Launcher. Installs into ~/.tuxblox\n"
-"unless --dir says otherwise. Installs the newest release on its\n"
-"channel unless told otherwise.\n"
-"\n"
-"Options:\n"
-"  --dir <path>       Absolute path to install into, instead of\n"
-"                     ~/.tuxblox.\n"
-"  --allow-root       Allow installing as root, which is not\n"
-"                     recommended.\n"
-"  --headless         Report progress on the terminal instead of\n"
-"                     opening a window. Needs no display.\n"
-"  --nolaunch         Don't start the launcher once the install\n"
-"                     finishes.\n"
-"  --uninstall        Remove TuxBlox from this system instead of\n"
-"                     installing it.\n"
-"  --channel <name>   Release channel to install from (default: the\n"
-"                     channel this installer was built for).\n"
-"  --release <ver>    Install a specific release, e.g. 3.6.0.1, instead\n"
-"                     of the newest one.\n"
-"  --release-file <p> Install the release described by a file already on\n"
-"                     disk. Used by the launcher when it hands over an\n"
-"                     update it has already resolved.\n"
-"  --language <code>  Interface language: en, pt_BR or es.\n"
-"  --latest           Accepted and ignored: installing the newest release\n"
-"                     instead of this installer's own version.\n"
-"  --version          Show the release it installs and exit.\n"
-"  --component-version Show the installer's own version and exit.\n"
-"  -h, --help         Show this help and exit.\n"
-msgstr ""
-
-msgid ""
-"Usage: TuxBloxLauncher [--update-roblox | --install-roblox | --preview-"
-"rbxinstaller]\n"
-"\n"
-"  --update-roblox         Install the channel's newest version if it is "
-"missing.\n"
-"                          Shows no window unless there is something to "
-"download.\n"
-"  --install-roblox        Install the Roblox version the environment "
-"describes.\n"
-"  --preview-rbxinstaller  Show the window without downloading or writing "
-"anything.\n"
-"  --help                  Show this message.\n"
-"  --version               Print the TuxBlox release and exit.\n"
-"  --component-version     Print the launcher's own version and exit.\n"
-"\n"
-"Environment:\n"
-"  TUXBLOX_BOOTSTRAPPER_DOWNLOAD_SERVER      Mirror to download from.\n"
-"  TUXBLOX_BOOTSTRAPPER_DOWNLOAD_RBXHASH     Exact version, or blank for "
-"newest.\n"
-"  TUXBLOX_BOOTSTRAPPER_DOWNLOAD_RBXCHANNEL  Roblox release channel.\n"
-"  TUXBLOX_BOOTSTRAPPER_DOWNLOAD_APP         player or studio.\n"
-"  TUXBLOX_BOOTSTRAPPER_INSTALL_DIR          Where versions are installed.\n"
 msgstr ""
 
 msgid "VARIABLE=value"

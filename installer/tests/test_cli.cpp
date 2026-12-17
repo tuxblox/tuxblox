@@ -39,7 +39,7 @@ int main() {
     // No arguments -- the double-clicked, fresh-install case.
     {
         CliOptions o = parse({});
-        assert(!o.uninstall && !o.headless && !o.noLaunch && !o.help);
+        assert(!o.uninstall && !o.headless && !o.noLaunch);
         // The channel this installer was built for, not a fixed one.
         assert(o.channel == "stable");
         // Neither flag given: the newest release on the channel, which releaseSourceFor()
@@ -60,12 +60,6 @@ int main() {
     {
         CliOptions o = parse({"--uninstall"});
         assert(o.uninstall && o.error.empty());
-    }
-    {
-        CliOptions o = parse({"--help"});
-        assert(o.help && o.error.empty());
-        CliOptions s = parse({"-h"});
-        assert(s.help && s.error.empty());
     }
     {
         CliOptions o = parse({"--latest"});
@@ -209,20 +203,6 @@ int main() {
     {
         CliOptions o = parse({"--headless"});
         assert(o.error.empty() && !o.allowRoot);
-    }
-
-    // Usage text exists and mentions every supported flag -- main() prints
-    // it for both --help and a usage error.
-    {
-        const std::string usage = tuxblox::usageText();
-        assert(usage.find("--headless") != std::string::npos);
-        assert(usage.find("--nolaunch") != std::string::npos);
-        assert(usage.find("--uninstall") != std::string::npos);
-        assert(usage.find("--channel") != std::string::npos);
-        assert(usage.find("--latest") != std::string::npos);
-        assert(usage.find("--dir") != std::string::npos);
-        assert(usage.find("--allow-root") != std::string::npos);
-        assert(usage.find("--language") != std::string::npos);
     }
 
     printf("cli: all tests passed\n");

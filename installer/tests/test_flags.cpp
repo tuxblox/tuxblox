@@ -38,7 +38,7 @@ int main() {
         resetFlags();
         initInstallerFlags(dir.string(), "stable",
                            [&](const std::string&, int) { asked = true; return std::string(); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(!asked);
         fs::remove_all(dir);
     }
@@ -53,7 +53,7 @@ int main() {
         resetFlags();
         initInstallerFlagsFor(dir.string(), "canary", true,
                            [&](const std::string& url, int) { seen = url; return std::string("{}"); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(seen == clientFlagsUrl("canary", flagArch()));
         fs::remove_all(dir);
     }
@@ -68,7 +68,7 @@ int main() {
         resetFlags();
         initInstallerFlagsFor(dir.string(), "dev", true,
                            [&](const std::string& url, int) { seen = url; return std::string("{}"); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(seen == clientFlagsUrl("dev", flagArch()));
         fs::remove_all(dir);
     }

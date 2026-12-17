@@ -58,7 +58,6 @@ private:
 
     void buildLauncher();
     void buildEnvironment();
-    void buildController();
     void buildPrivacy();
     void buildAdvanced();
     void buildDangerZone();

@@ -64,22 +64,22 @@ int main(int argc, char**) {
 
     // Pinned here rather than written as literals below: these change whenever the
     // policy does, and a test that breaks on a policy bump is a test nobody trusts.
-    const std::string kCompiledInPolicy = flagString("tbxStringPrivacyPolicyVersion");
-    const std::string kCompiledInTerms = flagString("tbxStringTermsOfUseVersion");
+    const std::string kCompiledInPolicy = flagString("tuxbloxPrivacyPolicyVersion");
+    const std::string kCompiledInTerms = flagString("tuxbloxTermsOfUseVersion");
 
     // Read before anything is initialised: the compiled-in defaults answer. Some code
     // will read a flag earlier than anyone planned, and it must not see an empty table.
     {
         assert(!kCompiledInPolicy.empty());
-        assert(!flagString("tbxStringPrivacyPolicyVersion").empty());
+        assert(!flagString("tuxbloxPrivacyPolicyVersion").empty());
     }
 
     // A name no source defines reads the same as "defined and off". An offline install
     // whose defaults predate a flag cannot tell those two apart, so nor may a caller.
     {
-        assert(flagBool("tbxFlagNobodyDefines") == false);
-        assert(flagInt("tbxIntNobodyDefines") == 0);
-        assert(flagString("tbxStringNobodyDefines").empty());
+        assert(flagBool("tuxbloxNobodyDefines") == false);
+        assert(flagInt("tuxbloxIntNobodyDefines") == 0);
+        assert(flagString("tuxbloxStringNobodyDefines").empty());
     }
 
     // No recorded release means no request at all -- that is every local run out of build/.
@@ -88,7 +88,7 @@ int main(int argc, char**) {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_norelease", nullptr), "stable", false, 5,
                   [&](const std::string&, int) { asked = true; return std::string(); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(!asked);
     }
 
@@ -98,7 +98,7 @@ int main(int argc, char**) {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_url", nullptr), "canary", true, 5,
                   [&](const std::string& url, int) { seen = url; return std::string("{}"); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(seen == clientFlagsUrl("canary", "x86_64"));
     }
 
@@ -107,11 +107,11 @@ int main(int argc, char**) {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_server", nullptr), "stable", true, 5,
                   [](const std::string&, int) {
-                      return std::string(R"({"tbxStringPrivacyPolicyVersion":"2030-01-01"})");
+                      return std::string(R"({"tuxbloxPrivacyPolicyVersion":"2030-01-01"})");
                   });
-        assert(flagString("tbxStringPrivacyPolicyVersion") == "2030-01-01");
+        assert(flagString("tuxbloxPrivacyPolicyVersion") == "2030-01-01");
         // A flag the answer did not mention keeps its compiled-in value.
-        assert(flagString("tbxStringTermsOfUseVersion") == kCompiledInTerms);
+        assert(flagString("tuxbloxTermsOfUseVersion") == kCompiledInTerms);
     }
 
     // The server may not set a local-only flag, whatever it sends.
@@ -119,31 +119,31 @@ int main(int argc, char**) {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_localonly", nullptr), "stable", true, 5,
                   [](const std::string&, int) {
-                      return std::string(R"({"tbxFlagDisableUpdater":true})");
+                      return std::string(R"({"tuxbloxDisableUpdater":true})");
                   });
-        assert(flagBool("tbxFlagDisableUpdater") == false);
+        assert(flagBool("tuxbloxDisableUpdater") == false);
     }
 
     // flags.json wins over the server, per key.
     {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_override",
-                           R"({"tbxStringPrivacyPolicyVersion":"2040-01-01"})"),
+                           R"({"tuxbloxPrivacyPolicyVersion":"2040-01-01"})"),
                   "stable", true, 5,
                   [](const std::string&, int) {
-                      return std::string(R"({"tbxStringPrivacyPolicyVersion":"2030-01-01",)"
-                                         R"("tbxStringTermsOfUseVersion":"2031-01-01"})");
+                      return std::string(R"({"tuxbloxPrivacyPolicyVersion":"2030-01-01",)"
+                                         R"("tuxbloxTermsOfUseVersion":"2031-01-01"})");
                   });
-        assert(flagString("tbxStringPrivacyPolicyVersion") == "2040-01-01");  // the file
-        assert(flagString("tbxStringTermsOfUseVersion") == "2031-01-01");     // the server
+        assert(flagString("tuxbloxPrivacyPolicyVersion") == "2040-01-01");  // the file
+        assert(flagString("tuxbloxTermsOfUseVersion") == "2031-01-01");     // the server
     }
 
     // And flags.json MAY set a local-only flag -- that is the whole point of it.
     {
         resetFlags();
-        initFlags(rootWith("tuxblox_test_flags_localfile", R"({"tbxFlagDisableUpdater":true})"),
+        initFlags(rootWith("tuxblox_test_flags_localfile", R"({"tuxbloxDisableUpdater":true})"),
                   "stable", true, 5, [](const std::string&, int) { return std::string("{}"); });
-        assert(flagBool("tbxFlagDisableUpdater") == true);
+        assert(flagBool("tuxbloxDisableUpdater") == true);
     }
 
     // Read before anything has loaded the flags, which is where the requirements check asks: the
@@ -152,30 +152,30 @@ int main(int argc, char**) {
     {
         resetFlags();
         const std::string root =
-            rootWith("tuxblox_test_flags_offline", R"({"tbxFlagBypassSystemRequirements":true})");
-        assert(flagBoolOffline(root, "tbxFlagBypassSystemRequirements") == true);
+            rootWith("tuxblox_test_flags_offline", R"({"tuxbloxBypassSystemRequirements":true})");
+        assert(flagBoolOffline(root, "tuxbloxBypassSystemRequirements") == true);
         assert(flagBoolOffline(rootWith("tuxblox_test_flags_offline_plain", nullptr),
-                               "tbxFlagBypassSystemRequirements") == false);
+                               "tuxbloxBypassSystemRequirements") == false);
         // No install directory at all, which is a launcher that cannot work out where it lives.
-        assert(flagBoolOffline("", "tbxFlagBypassSystemRequirements") == false);
-        assert(flagBoolOffline(root, "tbxFlagNobodyDefines") == false);
+        assert(flagBoolOffline("", "tuxbloxBypassSystemRequirements") == false);
+        assert(flagBoolOffline(root, "tuxbloxNobodyDefines") == false);
 
         initFlags(root, "stable", true, 5, [](const std::string&, int) {
-            return std::string(R"({"tbxStringPrivacyPolicyVersion":"2033-01-01"})");
+            return std::string(R"({"tuxbloxPrivacyPolicyVersion":"2033-01-01"})");
         });
-        assert(flagString("tbxStringPrivacyPolicyVersion") == "2033-01-01");
+        assert(flagString("tuxbloxPrivacyPolicyVersion") == "2033-01-01");
     }
 
     // A malformed flags.json is ignored WHOLE, not half-applied.
     {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_badfile",
-                           R"({"tbxStringPrivacyPolicyVersion":"2040-01-01",)"),
+                           R"({"tuxbloxPrivacyPolicyVersion":"2040-01-01",)"),
                   "stable", true, 5,
                   [](const std::string&, int) {
-                      return std::string(R"({"tbxStringPrivacyPolicyVersion":"2030-01-01"})");
+                      return std::string(R"({"tuxbloxPrivacyPolicyVersion":"2030-01-01"})");
                   });
-        assert(flagString("tbxStringPrivacyPolicyVersion") == "2030-01-01");
+        assert(flagString("tuxbloxPrivacyPolicyVersion") == "2030-01-01");
     }
 
     // A flags.json that is not an object changes nothing.
@@ -183,7 +183,7 @@ int main(int argc, char**) {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_arrayfile", "[1,2,3]"), "stable", true, 5,
                   [](const std::string&, int) { return std::string("{}"); });
-        assert(!flagString("tbxStringPrivacyPolicyVersion").empty());
+        assert(!flagString("tuxbloxPrivacyPolicyVersion").empty());
     }
 
     // A fetch that fails leaves the lower sources answering, and does not throw.
@@ -193,7 +193,7 @@ int main(int argc, char**) {
                   [](const std::string&, int) -> std::string {
                       throw std::runtime_error("no route to host");
                   });
-        assert(!flagString("tbxStringPrivacyPolicyVersion").empty());
+        assert(!flagString("tuxbloxPrivacyPolicyVersion").empty());
     }
 
     // A value does not change between two reads in one run.
@@ -203,10 +203,10 @@ int main(int argc, char**) {
         initFlags(rootWith("tuxblox_test_flags_sealed", nullptr), "stable", true, 5,
                   [&](const std::string&, int) {
                       calls++;
-                      return std::string(R"({"tbxStringTermsOfUseVersion":"2031-01-01"})");
+                      return std::string(R"({"tuxbloxTermsOfUseVersion":"2031-01-01"})");
                   });
-        const std::string first = flagString("tbxStringTermsOfUseVersion");
-        const std::string second = flagString("tbxStringTermsOfUseVersion");
+        const std::string first = flagString("tuxbloxTermsOfUseVersion");
+        const std::string second = flagString("tuxbloxTermsOfUseVersion");
         assert(first == second);
         assert(calls == 1);   // sealed: the second read asks nobody
     }
@@ -217,7 +217,7 @@ int main(int argc, char**) {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_budget", nullptr), "stable", true, 2,
                   [&](const std::string&, int seconds) { budget = seconds; return std::string("{}"); });
-        (void)flagBool("tbxFlagDisableUpdater");
+        (void)flagBool("tuxbloxDisableUpdater");
         assert(budget == 2);
     }
 
@@ -301,21 +301,21 @@ int main(int argc, char**) {
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_reinit", nullptr), "stable", true, 5,
                   [](const std::string&, int) { return std::string("{}"); });
-        const std::string before = flagString("tbxStringPrivacyPolicyVersion");
+        const std::string before = flagString("tuxbloxPrivacyPolicyVersion");
 
         initFlags(rootWith("tuxblox_test_flags_reinit2", nullptr), "stable", true, 5,
                   [](const std::string&, int) {
-                      return std::string(R"({"tbxStringPrivacyPolicyVersion":"2030-01-01"})");
+                      return std::string(R"({"tuxbloxPrivacyPolicyVersion":"2030-01-01"})");
                   });
-        assert(flagString("tbxStringPrivacyPolicyVersion") == before);
+        assert(flagString("tuxbloxPrivacyPolicyVersion") == before);
 
         // Asking explicitly is still allowed -- that is a decision, not an accident.
         resetFlags();
         initFlags(rootWith("tuxblox_test_flags_reinit3", nullptr), "stable", true, 5,
                   [](const std::string&, int) {
-                      return std::string(R"({"tbxStringPrivacyPolicyVersion":"2030-01-01"})");
+                      return std::string(R"({"tuxbloxPrivacyPolicyVersion":"2030-01-01"})");
                   });
-        assert(flagString("tbxStringPrivacyPolicyVersion") == "2030-01-01");
+        assert(flagString("tuxbloxPrivacyPolicyVersion") == "2030-01-01");
         resetFlags();
     }
 

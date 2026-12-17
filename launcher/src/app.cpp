@@ -824,7 +824,7 @@ void App::updateCheckThreadMain() {
     }
 
     if (!launcherFlags().updater) {
-        fprintf(stderr, "TuxBlox: not checking for updates; tbxFlagDisableUpdater is set\n");
+        fprintf(stderr, "TuxBlox: not checking for updates; tuxbloxDisableUpdater is set\n");
         report({UpdatePhase::UpToDate, 1.0});
         return;
     }

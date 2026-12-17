@@ -30,7 +30,6 @@ struct InstalledVersion {
 struct AppVersions {
     std::vector<InstalledVersion> installed;
     std::string activeHash;
-    bool bootstrapped = false;
 };
 
 struct VersionsManifest {

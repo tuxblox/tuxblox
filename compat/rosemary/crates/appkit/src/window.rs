@@ -1702,17 +1702,7 @@ fn creation_flags(style_mask: usize, api: Api) -> u64 {
     if style_mask & style::UTILITY != 0 {
         flags |= sdl3::video::flags::UTILITY;
     }
-    // Room for rounded corners, this runtime's or a guest-drawn titlebar's.
-    // Only on Wayland: an X11 window with alpha needs a compositing manager
-    // to be anything but black there, and its GL and Vulkan visuals would
-    // pass the guest's alpha through. The virtual desktop composites with
-    // alpha itself, whatever shows it.
-    //
-    // A guest adds and drops the full-size content view long after its
-    // window is made, and SDL settles this at creation, so every titled
-    // window that may ever draw its own titlebar is made ready for it. The
-    // opaque region, not this flag, is what decides whether alpha counts;
-    // see `crate::decor`.
+    // Wayland only, and at creation: the guest adds the bit long after.
     let alpha = sdl3::video::is_wayland() || sdl3::desktop::active();
     let may_round = draws_own_titlebar() || !reject_custom_titlebar();
     if style_mask & style::TITLED != 0 && may_round && alpha {

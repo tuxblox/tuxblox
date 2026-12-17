@@ -152,10 +152,6 @@ fn direction_class() -> &'static Class {
     objc::class::lookup(c"GCControllerDirectionPad").expect("GameController is bootstrapped")
 }
 
-fn extended_class() -> &'static Class {
-    objc::class::lookup(c"GCExtendedGamepad").expect("GameController is bootstrapped")
-}
-
 fn capability(name: &std::ffi::CStr) -> Id {
     let Some(class) = objc::class::lookup(name) else {
         return std::ptr::null_mut();
@@ -379,6 +375,25 @@ fn make_extended(controller: *mut Controller, class: &'static Class) -> Id {
     profile as Id
 }
 
+/// The profile class and `productCategory` macOS gives a pad of this model.
+///
+/// A program recognizes a model by its category rather than its name, so a
+/// pad SDL places has to answer with Apple's own spelling or it reads as a
+/// nameless extended gamepad.
+fn model(kind: i32, vendor: u16, name: &str) -> (&'static std::ffi::CStr, Option<&'static str>) {
+    use sdl3::gamepad_type as pad;
+    match kind {
+        pad::PS5 => (c"GCDualSenseGamepad", Some("DualSense")),
+        pad::PS4 => (c"GCDualShockGamepad", Some("DualShock 4")),
+        pad::XBOX360 | pad::XBOXONE => (c"GCXboxGamepad", Some("Xbox One")),
+        pad::NINTENDO_SWITCH_PRO => (c"GCExtendedGamepad", Some("Switch Pro Controller")),
+        _ if vendor == sdl3::usb_vendor::MICROSOFT || name.to_ascii_lowercase().contains("xbox") => {
+            (c"GCXboxGamepad", Some("Xbox One"))
+        }
+        _ => (c"GCExtendedGamepad", None),
+    }
+}
+
 fn make_controller(id: sdl3::JoystickId, gamepad: sdl3::Gamepad) -> Id {
     // SAFETY: `Controller` is the registered layout.
     let controller = unsafe { allocate::<Controller>(controller_class()) };
@@ -391,16 +406,15 @@ fn make_controller(id: sdl3::JoystickId, gamepad: sdl3::Gamepad) -> Id {
     let vendor_name = foundation::string::from_str(&name);
     // SAFETY: the same live gamepad handle used for its name and properties.
     let vendor = unsafe { sdl3::gamepad_vendor(gamepad) };
-    let is_xbox =
-        vendor == sdl3::usb_vendor::MICROSOFT || name.to_ascii_lowercase().contains("xbox");
+    // SAFETY: as above.
+    let kind = unsafe { sdl3::gamepad_type(gamepad) };
+    let (class_name, category) = model(kind, vendor, &name);
     trace_controller(format_args!(
-        "connected id={id} name={name:?} vendor={vendor:04x} xbox={is_xbox}"
+        "connected id={id} name={name:?} vendor={vendor:04x} type={kind} \
+         class={class_name:?} category={category:?}"
     ));
-    let profile_class = if is_xbox {
-        objc::class::lookup(c"GCXboxGamepad").expect("GameController is bootstrapped")
-    } else {
-        extended_class()
-    };
+    let profile_class =
+        objc::class::lookup(class_name).expect("GameController is bootstrapped");
     // SAFETY: a fresh instance.
     unsafe {
         (*controller).id = id;
@@ -409,7 +423,7 @@ fn make_controller(id: sdl3::JoystickId, gamepad: sdl3::Gamepad) -> Id {
         (*controller).extended = make_extended(controller, profile_class);
         (*controller).vendor_name = vendor_name;
         (*controller).product_category =
-            foundation::string::from_str(if is_xbox { "Xbox One" } else { &name });
+            foundation::string::from_str(category.unwrap_or(&name));
         (*controller).motion = std::ptr::null_mut();
         (*controller).light = if properties.mono_led || properties.rgb_led || properties.player_led
         {
@@ -579,6 +593,11 @@ unsafe extern "C" fn vendor_name(receiver: Id, _sel: Sel) -> Id {
 unsafe extern "C" fn product_category(receiver: Id, _sel: Sel) -> Id {
     // SAFETY: a controller.
     unsafe { (*(receiver as *mut Controller)).product_category }
+}
+
+/// An element this runtime does not carry, answered rather than raised.
+unsafe extern "C" fn absent_element(_receiver: Id, _sel: Sel) -> Id {
+    std::ptr::null_mut()
 }
 
 unsafe extern "C" fn physical_input_profile(receiver: Id, _sel: Sel) -> Id {
@@ -943,8 +962,9 @@ fn sync_devices(post_notifications: bool) {
     }
 }
 
-/// Refresh attachment and input state. Called by AppKit's event pump.
-pub fn pump() {
+/// Refresh attachment and input state. Called by AppKit's event pump, with
+/// `active` saying whether this application holds the host's keyboard.
+pub fn pump(active: bool) {
     static POLLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     use std::sync::atomic::Ordering;
     if POLLING.swap(true, Ordering::AcqRel) {
@@ -959,6 +979,9 @@ pub fn pump() {
     let _guard = Guard;
     bootstrap();
     sync_devices(true);
+    if !delivering_input(active) {
+        return;
+    }
     let controllers: Vec<usize> = CONTROLLERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -968,6 +991,16 @@ pub fn pump() {
     for controller in controllers {
         poll_controller(controller as Id);
     }
+}
+
+/// Whether input reaches the guest right now. An inactive application gets
+/// none unless it asked for background events, which is macOS's own rule and
+/// what stops a program in the background from driving the pointer.
+///
+/// Attachment is not input: a controller plugged in while the guest is in the
+/// background is still announced, as macOS announces it.
+fn delivering_input(active: bool) -> bool {
+    active || MONITOR_BACKGROUND_EVENTS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Install GameController's classes and methods. Idempotent.
@@ -995,6 +1028,17 @@ pub fn bootstrap() {
             c"GCXboxGamepad",
         ] {
             register(name, Some(extended), size_of::<ExtendedGamepad>());
+        }
+        for name in [c"GCDualSenseGamepad", c"GCDualShockGamepad"] {
+            let class = objc::class::lookup(name).expect("just registered");
+            // SDL's gamepad API carries no touchpad, so these answer nil.
+            for selector in ["touchpadButton", "touchpadPrimary", "touchpadSecondary"] {
+                class.replace_method(
+                    objc::sel::get(selector),
+                    absent_element as *const c_void,
+                    c"@16@0:8",
+                );
+            }
         }
         register(c"GCColor", None, size_of::<usize>());
         for name in [
@@ -1276,6 +1320,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_pad_answers_with_apples_own_category() {
+        use sdl3::gamepad_type as pad;
+        assert_eq!(
+            model(pad::PS5, 0x054c, "DualSense Wireless Controller"),
+            (c"GCDualSenseGamepad", Some("DualSense"))
+        );
+        assert_eq!(
+            model(pad::PS4, 0x054c, "PS4 Controller"),
+            (c"GCDualShockGamepad", Some("DualShock 4"))
+        );
+        assert_eq!(
+            model(pad::XBOXONE, 0x045e, "Xbox Series X Controller"),
+            (c"GCXboxGamepad", Some("Xbox One"))
+        );
+        // SDL places nothing, so the name alone still has to reach the Xbox profile.
+        assert_eq!(
+            model(pad::UNKNOWN, 0, "Some Xbox Pad"),
+            (c"GCXboxGamepad", Some("Xbox One"))
+        );
+        assert_eq!(
+            model(pad::UNKNOWN, 0x1234, "Mystery Pad"),
+            (c"GCExtendedGamepad", None)
+        );
+    }
+
+    #[test]
     fn classes_and_selectors_exist() {
         bootstrap();
         let controller = controller_class();
@@ -1367,7 +1437,7 @@ mod tests {
                 std::ptr::null_mut(),
             );
         }
-        pump();
+        pump(true);
     }
     unsafe extern "C" fn button_changed(block: Id, button: Id, value: f32, pressed: u8) {
         unsafe { callback_events(block) }
@@ -1483,7 +1553,7 @@ mod tests {
             assert!((x - 0.5).abs() < 0.001);
             assert!((y - 0.5).abs() < 0.001);
         }
-        pump();
+        pump(true);
         let profile_id = controller.extended;
         let direction = unsafe { *(profile.left_thumbstick as *const Direction) };
         let events = Mutex::new(CallbackEvents::default());
@@ -1542,7 +1612,7 @@ mod tests {
             sdl3::virtual_joystick::set_axis(joystick, sdl3::gamepad_axis::LEFT_Y, 0);
             sdl3::virtual_joystick::set_button(joystick, sdl3::gamepad_button::SOUTH, false);
         }
-        pump();
+        pump(true);
         {
             let events = events.lock().unwrap();
             assert_eq!(events.axes, [(direction.x_axis as usize, -1.0)]);
@@ -1566,7 +1636,7 @@ mod tests {
                     .is_null()
             );
         }
-        pump();
+        pump(true);
         assert_eq!(
             events.lock().unwrap().profiles.len(),
             2,
@@ -1575,7 +1645,7 @@ mod tests {
         unsafe {
             sdl3::virtual_joystick::set_button(joystick, sdl3::gamepad_button::SOUTH, true);
         }
-        pump();
+        pump(true);
         assert_eq!(
             events.lock().unwrap().pressed,
             [

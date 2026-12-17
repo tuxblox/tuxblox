@@ -42,7 +42,7 @@ struct Artifact {
 struct Manifest {
     int manifestVersion = 0;
     std::string channel;
-    // Keyed by component name ("launcher", "installer", "proton", "mcp",
+    // keyed by component name ("launcher", "installer", "compat", "mcp",
     // and whatever else a manifest lists) -- deliberately not fixed named
     // fields, so installing "everything in artifacts" (see
     // installer_steps.cpp) needs no hardcoded set of expected keys.

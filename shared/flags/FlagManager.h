@@ -109,7 +109,7 @@ void applyFlaggedHttpVersion(void* curl, const std::string& url);
 // name nothing reads is inert -- the server can choose between paths that were built in,
 // never create one.
 
-enum class FlagType { Bool, String, Int };
+enum class FlagType { Bool, String, Int, Raw };
 
 struct FlagValue {
     FlagType type = FlagType::Bool;
@@ -120,12 +120,8 @@ struct FlagValue {
 
 using FlagTable = std::map<std::string, FlagValue>;
 
-// The type a name declares: tbxFlag is a boolean, tbxString a string, tbxInt an integer.
-// Nothing for a name that declares none, which is how an unknown name is refused rather
-// than guessed at.
-std::optional<FlagType> flagTypeForName(const std::string& name);
+bool isFlagName(const std::string& name);
 
-// True for a flag the server may not set. tbxFlagDisableUpdater is the one that matters:
 // served wrongly it stops every install updating, and updating is how that would be
 // corrected. The list is compiled in and the client filters the server's answer against
 // it, because the server is not trusted to respect its own rule.
@@ -141,5 +137,7 @@ FlagTable parseFlagJson(const std::string& json, bool fromServer);
 // key only `higher` has is added -- which is how a flag is introduced ahead of the
 // release that reads it.
 void mergeFlagsOver(FlagTable& base, const FlagTable& higher);
+
+FlagTable resolvedFlags();
 
 } // namespace tuxblox

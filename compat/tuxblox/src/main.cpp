@@ -70,12 +70,18 @@ const std::array<std::string, 6> RobloxProcesses = {
 
 enum class RunMode {
     None,
-    Run,
-    Destroy
+    Run
+};
+
+enum class Backend {
+    FromTarget,
+    Windows,
+    Mac
 };
 
 struct CommandLine {
     RunMode mode = RunMode::None;
+    Backend backend = Backend::FromTarget;
     bool allowRoot = false;
     bool handled = false;
     std::vector<std::string> target;
@@ -86,7 +92,19 @@ bool windowsTarget(const std::string& target) {
     for (char& character : extension) {
         character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
     }
-    return extension == ".exe";
+    return extension == ".exe" || extension == ".msi";
+}
+
+bool runsOnWindows(const CommandLine& command) {
+    switch (command.backend) {
+    case Backend::Windows:
+        return true;
+    case Backend::Mac:
+        return false;
+    case Backend::FromTarget:
+        break;
+    }
+    return windowsTarget(command.target.front());
 }
 
 void createRosemaryPrefix(const std::filesystem::path& rosemary,
@@ -162,6 +180,16 @@ std::string linkPlayerData(const std::filesystem::path& prefix,
     return relocated;
 }
 
+std::string appBundle(const std::vector<std::string>& target) {
+    for (const std::string& argument : target) {
+        const size_t app = argument.find(".app");
+        if (app == std::string::npos || argument.rfind('/', app) == std::string::npos) continue;
+        const size_t end = app + 4;
+        if (end == argument.size() || argument[end] == '/') return argument.substr(0, end);
+    }
+    return std::string();
+}
+
 int execRosemary(const std::filesystem::path& layerDir, const std::string& tuxbloxPrefix,
                  const std::vector<std::string>& target) {
     const std::filesystem::path rosemary = layerDir / "rosemary";
@@ -186,7 +214,9 @@ int execRosemary(const std::filesystem::path& layerDir, const std::string& tuxbl
 
     if (!relocated.empty()) ::setenv("ROSEMARY_PREFIX_RELOCATED", relocated.c_str(), 1);
 
-    std::vector<std::string> arguments{rosemary.string(), "run"};
+    const std::string application = appBundle(target);
+    std::vector<std::string> arguments{application.empty() ? rosemary.string() : application,
+                                       "run"};
     arguments.insert(arguments.end(), target.begin(), target.end());
 
     std::vector<char *> raw;
@@ -219,22 +249,18 @@ CommandLine parseCommandLine(int argc, char *argv[]) {
         const std::string_view argument = argv[index];
 
         if (argument == "--version") {
-            std::cout << tuxblox::reportedVersion(TuxBloxVersion) << std::endl;
-            parsed.handled = true;
-            return parsed;
-        }
-
-        if (argument == "--component-version") {
-            std::cout << TuxBloxVersion << std::endl;
+            std::cout << tuxblox::versionLine(TuxBloxVersion) << std::endl;
             parsed.handled = true;
             return parsed;
         }
 
         if (argument == "--allow-root") {
             parsed.allowRoot = true;
-        } else if (argument == "--destroy") {
-            parsed.mode = RunMode::Destroy;
-        } else if (argument == "run" || argument == "runinprefix") {
+        } else if (argument == "--win") {
+            parsed.backend = Backend::Windows;
+        } else if (argument == "--mac") {
+            parsed.backend = Backend::Mac;
+        } else if (argument == "run") {
             parsed.mode = RunMode::Run;
         } else {
             break;
@@ -273,13 +299,8 @@ int runMain(int argc, char *argv[]) {
         return 1;
     }
 
-    if (command.mode == RunMode::Destroy && !command.target.empty()) {
-        tuxblox::log("\"--destroy\" takes no arguments.");
-        return 1;
-    }
-
     if (command.mode == RunMode::Run && command.target.empty()) {
-        tuxblox::log("\"run\" needs an executable to launch.");
+        tuxblox::log("no executable passed to run");
         return 1;
     }
 
@@ -298,7 +319,7 @@ int runMain(int argc, char *argv[]) {
 
     tuxblox::initLayerFlags(installDir(argv[0]).parent_path().string());
 
-    if (command.mode == RunMode::Run && !windowsTarget(command.target.front())) {
+    if (command.mode == RunMode::Run && !runsOnWindows(command)) {
         sigprocmask(SIG_UNBLOCK, &stopSignal, nullptr);
         return execRosemary(installDir(argv[0]), pPrefixDir, command.target);
     }
@@ -317,11 +338,6 @@ int runMain(int argc, char *argv[]) {
     session.initWine();
 
     tuxblox::Prefix prefix(proton, std::filesystem::path(pPrefixDir), TuxBloxVersion);
-
-    if (command.mode == RunMode::Destroy) {
-        prefix.removeTrackedFiles();
-        return 0;
-    }
 
     if (proton.missingDefaultPrefix()) {
         proton.makeDefaultPrefix(session.env,

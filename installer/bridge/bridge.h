@@ -33,7 +33,6 @@ std::vector<std::string> installerUrls();
 const char* installerSha256();
 
 // Whether `argv` asks the bridge itself a question rather than asking for an install.
-bool answersItself(const std::vector<std::string>& argv);
 
 // --version is read back by the launcher, which takes the first line as the version of whatever it
 // ran, so it must answer a bare version and never a sentence.

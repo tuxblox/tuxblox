@@ -15,7 +15,6 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "app.h"
-#include "bootstrap/command.h"
 #include "ui_adw/launcher_window.h"
 #include "ui_adw/message_box.h"
 #include "ui_icons.h"
@@ -28,13 +27,6 @@ using namespace tuxblox;
 
 extern "C" int tuxblox_run_launcher_window(void* app, const char* exePath, const char* installDir) {
     return runLauncherWindow(*static_cast<App*>(app), exePath, installDir);
-}
-
-extern "C" int tuxblox_run_bootstrap_command(int argc, char** argv, int* code) {
-    const std::optional<int> answer = bootstrap::runCommand(argc, argv);
-    if (!answer.has_value()) return 0;
-    *code = *answer;
-    return 1;
 }
 
 extern "C" void tuxblox_show_error_box(const char* title, const char* message) {

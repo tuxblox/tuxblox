@@ -15,7 +15,7 @@ pub fn pump(app: Id) {
     // a thread that is not drawing, and reaching here is what says this one has
     // finished with it. See `opengl::release_for_other_threads`.
     crate::opengl::release_for_other_threads();
-    gamecontroller::pump();
+    gamecontroller::pump(crate::window::has_host_focus());
     debug_resize();
     debug_key();
     crate::script::run();

@@ -86,4 +86,28 @@ std::string reportedVersion(const std::string& fallback) {
     return release.empty() ? fallback : release;
 }
 
+std::string versionLine(const std::string& componentVersion) {
+    const std::string& release = releaseVersion();
+    if (release.empty()) return componentVersion;
+
+    std::string out = release;
+    if (!releaseChannel().empty()) out += "-" + releaseChannel();
+    if (!componentVersion.empty()) out += " (" + componentVersion + ")";
+    return out;
+}
+
+std::string releaseFromVersionLine(const std::string& line) {
+    const std::size_t space = line.find(' ');
+    const std::string release = space == std::string::npos ? line : line.substr(0, space);
+    const std::size_t dash = release.find('-');
+    return dash == std::string::npos ? release : release.substr(0, dash);
+}
+
+std::string componentFromVersionLine(const std::string& line) {
+    const std::size_t open = line.rfind('(');
+    const std::size_t close = line.rfind(')');
+    if (open == std::string::npos || close == std::string::npos || close < open) return std::string();
+    return line.substr(open + 1, close - open - 1);
+}
+
 } // namespace tuxblox

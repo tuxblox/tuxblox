@@ -22,9 +22,6 @@
 
 namespace tuxblox {
 
-// Shared by both ways Roblox gets installed -- the bootstrapper and the launcher's
-// own Versions tab -- which keep their own loops but need the same rules. Plain
-// strings on purpose: neither side can see the other's package type.
 
 // Every destination directory once, in the order first seen.
 std::vector<std::string> distinctDestDirs(const std::vector<std::string>& destDirs);

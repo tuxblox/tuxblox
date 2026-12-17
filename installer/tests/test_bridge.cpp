@@ -50,24 +50,12 @@ int main() {
     }
     std::printf("  the bridge points at a pinned post-layout release\n");
 
-    // Asking the bridge its version must never download or install anything.
-    assert(answersItself({"--version"}));
-    assert(answersItself({"--help"}));
-    assert(answersItself({"-h"}));
-    assert(answersItself({"--channel", "stable", "--help"}));
-    // An ordinary handoff is not a question, however many arguments it carries.
-    assert(!answersItself({}));
-    assert(!answersItself({"--channel", "stable", "--dir", "/home/x/.tuxblox"}));
-    assert(!answersItself({"--release-file", "/home/x/.tuxblox/.release-incoming.json"}));
-    std::printf("  only --version/--help answer without installing\n");
-
-    // The launcher reads a component's version by running it with --version and taking the first
-    // line, so --version must be told apart from --help and answered with a bare number.
     assert(wantsVersion({"--version"}));
-    assert(!wantsVersion({"--help"}));
-    assert(!wantsVersion({"-h"}));
+    assert(wantsVersion({"--channel", "stable", "--version"}));
+    assert(!wantsVersion({}));
     assert(!wantsVersion({"--channel", "stable"}));
-    std::printf("  --version is answered apart from --help\n");
+    assert(!wantsVersion({"--release-file", "/home/x/.tuxblox/.release-incoming.json"}));
+    std::printf("  only --version answers without installing\n");
 
     std::printf("bridge: all tests passed\n");
     return 0;

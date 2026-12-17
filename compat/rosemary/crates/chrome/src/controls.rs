@@ -53,8 +53,7 @@ pub struct Controls {
     pub icons: Option<std::sync::Arc<Icons>>,
 }
 
-/// Compared every frame, so the icons go by identity: they are loaded once
-/// and never change, and the bitmaps are far too large to compare.
+/// Compared by identity: the bitmaps are far too large to compare.
 impl PartialEq for Controls {
     fn eq(&self, other: &Self) -> bool {
         let same_icons = match (&self.icons, &other.icons) {

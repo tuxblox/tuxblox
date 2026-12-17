@@ -45,13 +45,6 @@ std::vector<std::string> installerUrls() {
     return urls;
 }
 
-bool answersItself(const std::vector<std::string>& argv) {
-    for (const std::string& arg : argv) {
-        if (arg == "--version" || arg == "--help" || arg == "-h") return true;
-    }
-    return false;
-}
-
 bool wantsVersion(const std::vector<std::string>& argv) {
     for (const std::string& arg : argv) {
         if (arg == "--version") return true;

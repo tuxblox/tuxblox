@@ -22,6 +22,19 @@ mod server_cli;
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
 
+/// Report the guest's own name, so a process list names the program running
+/// rather than the runtime every one of them shares. The kernel keeps the
+/// first 15 bytes.
+fn name_process_after(path: &str) {
+    let Some(base) = std::path::Path::new(path).file_name() else {
+        return;
+    };
+    let Ok(name) = std::ffi::CString::new(base.as_encoded_bytes()) else {
+        return;
+    };
+    let _ = starnix::process::set_name(&name);
+}
+
 /// Load and execute, with `argv[0]` the path as the guest will see it.
 ///
 /// `path` is this host's - it is what gets opened - and `guest` is the spelling
@@ -36,6 +49,7 @@ fn run(
 ) -> ExitCode {
     let mut argv = vec![OsString::from(guest)];
     argv.extend(args);
+    name_process_after(path);
     rosemary::stats::start();
 
     let engine = match choose(path, backend) {

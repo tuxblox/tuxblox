@@ -53,7 +53,7 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
     Settings settings = loadSettings(installDir);
     i18n::initializeFromSetting(settings.language);
 
-    runRobloxUpdateCheck(installDir, target);
+    ensureRobloxCanSelfUpdate(installDir, target);
     exportPrefixShortcuts(installDir, selfExePath());
     claimLaunchAssociations(installDir, target);
     auto extraEnv = launchEnvPairs(settings);
@@ -147,12 +147,14 @@ int runWatchAndLaunch(const std::string& installDir, LaunchTarget target, const 
     auto sendReport = [&] {
         CrashReport report;
         report.launcherVersion = currentVersion;
-        report.protonVersion = readInstalledCompatVersion(installDir).value_or("");
+        report.compatVersion = readInstalledCompatVersion(installDir).value_or("");
         report.target = target;
-        report.protonExitCode = protonExitCode;
+        report.tuxbloxExitCode = protonExitCode;
         report.robloxExitCode = robloxExitCode;
         report.logPath = outcome.logPath;
+        report.sessionSeconds = static_cast<long>(std::time(nullptr) - launchStart);
         report.systemInfo = collectSystemInfo();
+        report.settings = settings;
         return uploadCrashReport(report);
     };
 

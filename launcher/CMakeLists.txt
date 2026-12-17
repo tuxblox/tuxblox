@@ -214,11 +214,6 @@ add_library(launcher_core STATIC
     src/prefix_file_bridge.cpp
     src/wine_shortcut_export.cpp
     src/open_url.cpp
-    src/bootstrap/cli.cpp
-    src/bootstrap/config.cpp
-    src/bootstrap/progress.cpp
-    src/bootstrap/install_plan.cpp
-    src/bootstrap/app.cpp
     ${TUXBLOX_UI_SRC}/adw_env.cpp
     ${TUXBLOX_UI_SRC}/svg_raster.cpp
     ${TUXBLOX_UI_SRC}/palette.cpp
@@ -319,8 +314,6 @@ if(TUXBLOX_UI_STACK_DEV OR TUXBLOX_SYSTEM_UI)
         src/ui_adw/welcome_tour.cpp
         src/ui_adw/page_sessions.cpp
         src/ui_adw/snow.cpp
-        src/bootstrap/ui_adw.cpp
-        src/bootstrap/command.cpp
         ${TUXBLOX_UI_SRC}/adw_look.cpp
         ${TUXBLOX_UI_SRC}/host_icons.cpp
     )

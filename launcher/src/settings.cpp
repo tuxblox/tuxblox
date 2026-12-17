@@ -102,7 +102,6 @@ Settings loadSettings(const std::string& installDir) {
         settings.channel = isKnownChannel(channel) ? channel : "stable";
         // read leniently, same reasoning as "channel" above.
         settings.autoUpdate = j.value("auto_update", false);
-        settings.haptics = j.value("haptics", true);
         settings.webviewGpu = j.value("webview_gpu", true);
         settings.noRollback = j.value("norollback", false);
         settings.virtualDesktop = j.value("virtual_desktop", false);
@@ -144,7 +143,6 @@ void saveSettings(const std::string& installDir, const Settings& settings) {
         j["send_crash_reports"] = settings.sendCrashReports;
         j["channel"] = settings.channel;
         j["auto_update"] = settings.autoUpdate;
-        j["haptics"] = settings.haptics;
         j["webview_gpu"] = settings.webviewGpu;
         j["norollback"] = settings.noRollback;
         j["virtual_desktop"] = settings.virtualDesktop;
@@ -187,10 +185,6 @@ std::vector<std::string> launchEnvPairs(const Settings& settings) {
     std::vector<std::string> pairs;
     if (!settings.gpu.empty()) {
         pairs = gpuEnvForSelection(settings.gpu, enumerateGpus("/sys/class/drm"));
-    }
-
-    if (!settings.haptics) {
-        pairs.push_back("TUXBLOX_HAPTICS=0");
     }
 
     pairs.push_back(settings.webviewGpu ? "TUXBLOX_WEBVIEW_GPU=1" : "TUXBLOX_WEBVIEW_GPU=0");

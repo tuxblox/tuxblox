@@ -77,7 +77,6 @@ void a_prefix_with_no_roblox_reports_nothing() {
     const VersionsManifest m = loadInstalledVersions(root.string());
     assert(drive(m).installed.empty());
     assert(drive(m).activeHash.empty());
-    assert(!drive(m).bootstrapped);
     assert(m.player.installed.empty());
     fs::remove_all(root);
 }
@@ -89,7 +88,6 @@ void every_version_directory_is_listed() {
     const VersionsManifest m = loadInstalledVersions(root.string());
     assert(drive(m).installed.size() == 2);
     assert(lists(drive(m), "version-one") && lists(drive(m), "version-two"));
-    assert(drive(m).bootstrapped);
     fs::remove_all(root);
 }
 
@@ -174,7 +172,6 @@ void an_unreadable_versions_directory_still_reports_what_roblox_recorded() {
 
     assert(drive(m).installed.size() == 1);
     assert(drive(m).activeHash == "version-one");
-    assert(drive(m).bootstrapped);
     fs::remove_all(root);
 }
 
@@ -199,7 +196,6 @@ void a_player_with_no_mac_client_reports_nothing() {
     const VersionsManifest m = loadInstalledVersions(root.string());
     assert(m.player.installed.empty());
     assert(m.player.activeHash.empty());
-    assert(!m.player.bootstrapped);
     fs::remove_all(root);
 }
 

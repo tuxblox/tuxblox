@@ -152,19 +152,11 @@ int main(int argc, char** argv) {
 
     const CliOptions options = parseArgs(argc, argv);
     if (!options.error.empty()) {
-        fprintf(stderr, "%s\n\n%s", options.error.c_str(), usageText().c_str());
+        fprintf(stderr, "%s\n", options.error.c_str());
         return 2;
     }
-    if (options.help) {
-        printf("%s", usageText().c_str());
-        return 0;
-    }
     if (options.version) {
-        printf("%s\n", reportedVersion(kTuxBloxVersion).c_str());
-        return 0;
-    }
-    if (options.componentVersion) {
-        printf("%s\n", kTuxBloxVersion);
+        printf("%s\n", versionLine(kTuxBloxVersion).c_str());
         return 0;
     }
 

@@ -449,33 +449,37 @@ static void macClientEnv(LaunchTarget target, const std::string& installDir,
     // the desktop draws the window, never the client.
     env.push_back("ROSEMARY_DECORATIONS=server");
     env.push_back(std::string("ROSEMARY_REJECT_CUSTOM_TITLEBAR=") +
-                  (flagBool("tbxFlagRosemaryRejectCustomTopbars") ? "1" : "0"));
+                  (flagBool("tuxbloxMacRejectCustomTopbars") ? "1" : "0"));
     env.push_back(std::string("ROSEMARY_PLAIN_CTRL_CLICK=") +
-                  (flagBool("tbxFlagPlainCtrlClick") ? "1" : "0"));
+                  (flagBool("tuxbloxMacPlainCtrlClick") ? "1" : "0"));
     if (const std::string icons = windowControlIconsPath(); !icons.empty()) {
         env.push_back("ROSEMARY_WINDOW_CONTROLS=" + icons);
     }
-    if (const std::string hz = reportedRefreshRate(flagInt("tbxIntReportedRefreshRate"), settings.vsync);
+    if (const std::string hz = reportedRefreshRate(flagInt("tuxbloxMacReportedRefreshRate"), settings.vsync);
         !hz.empty()) {
         env.push_back("ROSEMARY_SCREEN_REFRESH_RATE=" + hz);
     }
     env.push_back("ROSEMARY_METAL_PRESENTATION_MODE=" +
-                  metalPresentationMode(flagString("tbxStringMetalPresentationMode"), settings.vsync));
+                  metalPresentationMode(flagString("tuxbloxMetalPresentationMode"), settings.vsync));
     if (!settings.vsync) {
-        const int64_t rate = flagInt("tbxIntUncappedDisplayLinkRate");
+        const int64_t rate = flagInt("tuxbloxMacUncappedDisplayLinkRate");
         env.push_back("ROSEMARY_DISPLAY_LINK_RATE=" + std::to_string(rate > 0 ? rate : 10000));
     }
 
     std::string channels = "logfile";
     if (settings.debugLogging) channels += ",prefix,webkit,metal,import,library";
-    const std::string debugChannels = flagString("tbxStringRosemaryDebug");
-    if (!debugChannels.empty()) channels += "," + debugChannels;
+    for (const std::string& pair : env) {
+        const std::string key = "ROSEMARY_DEBUG=";
+        if (pair.rfind(key, 0) != 0) continue;
+        const std::string asked = pair.substr(key.size());
+        if (!asked.empty()) channels += "," + asked;
+    }
     env.push_back("ROSEMARY_DEBUG=" + channels);
 
-    if (flagBool("tbxFlagPreferXWayland") && std::getenv("WAYLAND_DISPLAY") != nullptr) {
+    if (flagBool("tuxbloxMacPreferXWayland") && std::getenv("WAYLAND_DISPLAY") != nullptr) {
         env.push_back("SDL_VIDEODRIVER=x11");
     }
-    std::string askedMenu = flagString("tbxStringMenuBar");
+    std::string askedMenu = flagString("tuxbloxMacMenuBar");
     if (askedMenu.empty() && target == LaunchTarget::Player) askedMenu = "hidden";
     const std::string menu = menuBar(askedMenu);
     if (!menu.empty()) {
@@ -542,6 +546,7 @@ LaunchOutcome ProcessLauncher::launch(LaunchTarget target, const std::string& ur
 
     std::vector<std::string> argv = {compatBinaryPath(installDir_), "run"};
     if (allowRoot()) argv.push_back("--allow-root");
+    argv.push_back(macClient ? "--mac" : "--win");
     if (macClient) {
         const std::vector<std::string> guest =
             macclient::clientLaunchArgs(macclient::guestExecutable(target), uri);

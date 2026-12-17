@@ -38,4 +38,9 @@ const std::string& releaseChannel();
 // version: a local build has no release to name, so it names what it does have instead.
 std::string reportedVersion(const std::string& fallback);
 
+std::string versionLine(const std::string& componentVersion);
+
+std::string releaseFromVersionLine(const std::string& line);
+std::string componentFromVersionLine(const std::string& line);
+
 } // namespace tuxblox

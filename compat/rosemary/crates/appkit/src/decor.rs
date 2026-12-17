@@ -25,8 +25,7 @@ use static_init::dynamic;
 pub const DECORATIONS_ENV: &str = "ROSEMARY_DECORATIONS";
 /// `ROSEMARY_MENU`: `titlebar`, `strip` or `none`.
 pub const MENU_ENV: &str = "ROSEMARY_MENU";
-/// `ROSEMARY_WINDOW_CONTROLS`: a folder of the desktop's window-control
-/// icons as PNG alpha masks. Without one the buttons are a Mac's lights.
+/// `ROSEMARY_WINDOW_CONTROLS`: the desktop's control icons as PNG masks.
 pub const CONTROL_ICONS_ENV: &str = "ROSEMARY_WINDOW_CONTROLS";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,22 +225,15 @@ pub struct Pixels {
     /// ones. The top corners are already cut out of `pixels`; the bottom ones
     /// are the presenter's to cut.
     pub radius: f32,
-    /// Whether these rows go over the guest's content rather than in place
-    /// of it: a guest that drew its own titlebar keeps every pixel, and only
-    /// the window buttons are drawn on top. The presenter cuts all four
-    /// corners then, since the rows bring none of their own.
+    /// Whether these rows go over the guest's content rather than replace it.
     pub over_content: bool,
-    /// The buttons' span in pixels, as x and width, empty when there are none.
-    /// The presenter samples the guest's frame there to tell how dark it is.
+    /// The buttons' span in pixels, as x and width; the presenter samples it.
     pub band: (u32, u32),
 }
 
-/// How light the guest's frame is behind the buttons, 0 to 1, as the presenter
-/// last sampled it. Written from whichever thread presents, read when the
-/// buttons are repainted.
+/// How light the frame is behind the buttons, 0 to 1. Written by the presenter.
 static BACKDROPS: Mutex<Option<HashMap<usize, f32>>> = Mutex::new(None);
 
-/// Report how light `sdl`'s content is where its buttons sit.
 pub fn note_backdrop(sdl: sdl3::Window, light: f32) {
     BACKDROPS
         .lock()
@@ -269,15 +261,12 @@ fn forget_backdrop(sdl: sdl3::Window) {
     }
 }
 
-/// Whether the buttons on `sdl` are drawn for a dark backdrop. `was` is what
-/// they were drawn for last, which a sample has to beat by a margin to flip:
-/// text over a gradient would otherwise switch colour every frame.
+/// `was` has to be beaten by a margin, so a gradient cannot flicker.
 fn backdrop_dark(sdl: sdl3::Window, was: bool) -> bool {
     let Some(light) = backdrop(sdl) else {
         return DARK.load(Ordering::Relaxed);
     };
-    // Light and dark ink read equally well at a relative luminance of about
-    // 0.179; the gap around it is what stops a gradient flickering.
+    // Ink reads equally well either way at about 0.179.
     match was {
         true => light < 0.25,
         false => light < 0.13,
@@ -391,8 +380,7 @@ pub(crate) fn destroyed(sdl: sdl3::Window) {
     CORNER_SHAPES.with(|shapes| shapes.borrow_mut().remove(&(sdl as usize)));
 }
 
-/// Whether a window's corners may be cut at all: a maximized or full-screen
-/// window fills its space edge to edge.
+/// Whether corners may be cut: a maximized window fills its space.
 fn can_round(sdl: sdl3::Window) -> bool {
     let flags = sdl3::video::window_flags(sdl);
     flags & (sdl3::video::flags::MAXIMIZED | sdl3::video::flags::FULLSCREEN) == 0
@@ -661,8 +649,7 @@ pub(crate) fn pump() {
             continue;
         }
         let sdl = facts.sdl as sdl3::Window;
-        // Nothing of a minimized window's is redrawn: what it last showed
-        // is what the desktop animates.
+        // A minimized window shows whatever the desktop animates.
         if facts.miniaturized {
             live.push(window as usize);
             continue;
@@ -1354,8 +1341,7 @@ pub fn corner_radius(sdl: sdl3::Window) -> f32 {
     pixels(sdl).map_or(0.0, |chrome| chrome.radius.max(0.0))
 }
 
-// What each window's opaque region and corner shape were last set from, so
-// each is set again only when it would say something different.
+// Set again only when it would say something different.
 thread_local! {
     static OPAQUE_REGIONS: RefCell<HashMap<usize, (i32, i32, i32)>> =
         RefCell::new(HashMap::new());
@@ -1363,9 +1349,7 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
-/// Whether the host cuts a window's corners out of its frame rather than
-/// showing the alpha painted into them. X11 has no alpha for a window its
-/// compositor does not redirect.
+/// Whether the host cuts corners out of the frame instead of blending.
 fn shapes_windows() -> bool {
     !sdl3::video::is_wayland() && !sdl3::desktop::active()
 }
@@ -1417,13 +1401,7 @@ fn sync_corner_shape(sdl: sdl3::Window, radius_points: f32) {
     }
 }
 
-/// Tell the compositor which of a see-through window it may treat as
-/// opaque: everything but its rounded corners.
-///
-/// SDL sets no opaque region on a window it made transparent, and every
-/// titled window is made that way in case the guest draws its own titlebar,
-/// so without this a square window would be blended for nothing and the
-/// guest's own alpha would show through it.
+/// Which of a see-through window the compositor may treat as opaque.
 fn sync_opaque_region(sdl: sdl3::Window, radius_points: f32) {
     if sdl3::video::window_flags(sdl) & sdl3::video::flags::TRANSPARENT == 0 {
         return;
@@ -1454,13 +1432,7 @@ fn sync_opaque_region(sdl: sdl3::Window, radius_points: f32) {
     }
 }
 
-// The buttons a guest-drawn titlebar has none of.
-//
-// A full-size content view covers the whole window, so AppKit floats the
-// window buttons over the guest's own titlebar. They are drawn into the
-// window's own top rows rather than a window of this runtime's: a separate
-// window would stack, minimize and animate on its own, and a child surface
-// is not blended against its parent on X11.
+// Drawn into the window's own rows: a child surface is not blended on X11.
 
 fn control_icons() -> Option<Arc<Icons>> {
     static ICONS: OnceLock<Option<Arc<Icons>>> = OnceLock::new();
@@ -1494,8 +1466,7 @@ struct Buttons {
     sdl: usize,
     /// What the pointer has done to them, as it happens.
     controls: Controls,
-    /// What the rows now on the screen were painted from. The pointer moves
-    /// `controls` on its own, so this is what a repaint is decided against.
+    /// What the rows on screen were painted from, which a repaint is decided against.
     drawn: Controls,
     layout: ControlsLayout,
     /// The strip's size in pixels, and the window's in points.
@@ -1509,13 +1480,9 @@ thread_local! {
     static BUTTONS: RefCell<HashMap<usize, Buttons>> = RefCell::new(HashMap::new());
 }
 
-/// Whether a window gets buttons of this runtime's drawn over its content.
-///
-/// Only a main window: a panel, a child window and a full-screen window are
-/// all ones AppKit leaves alone.
+/// Only a main window: a panel, child or full-screen one is left alone.
 fn wants_buttons(facts: &Facts) -> bool {
-    // A minimized window counts: the desktop animates what it last showed,
-    // and tearing the rows down mid-animation squares its corners.
+    // Tearing the rows down mid-animation squares the corners.
     facts.custom_titlebar
         && (facts.shown || facts.miniaturized)
         && !facts.panel
@@ -1536,7 +1503,6 @@ fn controls_for(facts: &Facts) -> Controls {
     }
 }
 
-/// The span `layout`'s buttons cover, in pixels, clamped to `width`.
 fn band_of(layout: &ControlsLayout, scale: f32, width: u32) -> (u32, u32) {
     let mut left = f32::MAX;
     let mut right = f32::MIN;
@@ -1560,8 +1526,6 @@ fn step_buttons() {
             continue;
         };
         let sdl = facts.sdl as sdl3::Window;
-        // The guest draws the titlebar these sit on, so the desktop's theme
-        // says nothing about what is behind them.
         let was = BUTTONS.with(|buttons| {
             buttons
                 .borrow()
@@ -1578,8 +1542,7 @@ fn step_buttons() {
             }
             continue;
         }
-        // Nothing of a minimized window's is redrawn: what it last showed
-        // is what the desktop animates.
+        // A minimized window shows whatever the desktop animates.
         if facts.miniaturized {
             live.push(window as usize);
             continue;
@@ -1594,8 +1557,7 @@ fn step_buttons() {
             true => pixel_width as f32 / width as f32,
             false => 1.0,
         };
-        // Wayland shows the alpha painted into the corners; X11 cuts them
-        // out of the frame, which needs no alpha at all.
+        // Wayland paints the corners; X11 cuts them out of the frame.
         let rounds = match shapes_windows() {
             true => can_round(sdl),
             false => rounds(sdl),
@@ -1709,8 +1671,7 @@ fn has_buttons(window: Id) -> bool {
     BUTTONS.with(|buttons| buttons.borrow().contains_key(&(window as usize)))
 }
 
-/// Give a window's buttons a new hover or pressed button; true when it
-/// changed and they have to be drawn again.
+/// True when the hover or pressed button changed and they need redrawing.
 fn set_button_state(
     window: Id,
     hover: Option<chrome::controls::Part>,

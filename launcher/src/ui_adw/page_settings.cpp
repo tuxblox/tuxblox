@@ -78,7 +78,6 @@ SettingsPage::SettingsPage(App &app) : app_(app) {
 
     buildLauncher();
     buildEnvironment();
-    buildController();
     buildPrivacy();
     buildAdvanced();
     buildDangerZone();
@@ -240,13 +239,6 @@ void SettingsPage::buildEnvironment() {
     gtk_widget_set_size_request(pEnvironment_, 252, -1);
     g_signal_connect(pEnvironment_, "changed", G_CALLBACK(onEnvironmentChanged), this);
     addRow(card, settingRow(i18n::tr("Environment variables"), "", pEnvironment_));
-}
-
-void SettingsPage::buildController() {
-    Card card;
-    section(i18n::tr("Controller"), nullptr, card);
-    toggleRow(card, i18n::tr("Enable Haptics"), i18n::tr("Let Roblox vibrate your controller"),
-              &Settings::haptics);
 }
 
 void SettingsPage::buildPrivacy() {

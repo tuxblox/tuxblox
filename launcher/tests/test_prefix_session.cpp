@@ -45,13 +45,15 @@ static void makeProcEntry(const fs::path& procRoot, const std::string& pid,
 
 static void makeMacProcEntry(const fs::path& procRoot, const std::string& pid,
                              const std::string& cmdline, const std::string& rosemaryPrefix,
-                             bool marked) {
+                             bool marked, int ppid = 1) {
     fs::create_directories(procRoot / pid);
     writeNulJoined(procRoot / pid / "cmdline", {cmdline});
     std::vector<std::string> env = {"PATH=/usr/bin"};
     if (marked) env.push_back("TUXBLOX_MAC_CLIENT=1");
     if (!rosemaryPrefix.empty()) env.push_back("ROSEMARY_PREFIX=" + rosemaryPrefix);
     writeNulJoined(procRoot / pid / "environ", env);
+    std::ofstream(procRoot / pid / "stat")
+        << pid << " (rosemary) S " << ppid << " 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n";
 }
 
 int main() {
@@ -324,6 +326,15 @@ int main() {
                 std::vector<int>{44}));
         // A missing /proc root is "nothing running", not an error.
         assert(macClientPidsIn((tmp / "nope").string(), install, LaunchTarget::Player).empty());
+
+        {
+            const fs::path tree = tmp / "proc_mac_tree";
+            fs::create_directories(tree);
+            makeMacProcEntry(tree, "70", "/Applications/Roblox.app", rosemary, true, 1);
+            makeMacProcEntry(tree, "71", player, rosemary, true, 70);
+            assert((macClientPidsIn(tree.string(), install, LaunchTarget::Player) ==
+                    std::vector<int>{71}));
+        }
 
         makeProcEntry(macRoot, "46", "C:\\x\\RobloxPlayerBeta.exe", wanted);
         PrefixSessions both = installSessionsIn(macRoot.string(), install);

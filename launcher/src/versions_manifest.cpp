@@ -66,7 +66,6 @@ void scanMacClient(const std::string& installDir, AppVersions& av, LaunchTarget 
     av.installed.push_back(
         {build.version, build.version, macclient::recordedChannel(installDir, target)});
     av.activeHash = build.version;
-    av.bootstrapped = true;
 }
 #endif
 
@@ -99,7 +98,6 @@ void scanTarget(const std::string& installDir, VersionsManifest& manifest, Launc
     } else if (!hashes.empty()) {
         av.activeHash = newestVersion(installDir, hashes);
     }
-    av.bootstrapped = !hashes.empty();
 }
 
 } // namespace

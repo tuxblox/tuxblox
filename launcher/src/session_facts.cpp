@@ -76,6 +76,19 @@ std::time_t processStartTime(const std::string& procRoot, int pid) {
     return static_cast<std::time_t>(boot + std::atoll(field.c_str()) / ticksPerSecond);
 }
 
+int processParentPid(const std::string& procRoot, int pid) {
+    const std::string stat = readWholeLineFile(procRoot + "/" + std::to_string(pid) + "/stat");
+    const size_t afterName = stat.rfind(')');
+    if (afterName == std::string::npos) return 0;
+
+    std::istringstream fields(stat.substr(afterName + 1));
+    std::string field;
+    for (int index = 3; index <= 4; ++index) {
+        if (!(fields >> field)) return 0;
+    }
+    return std::atoi(field.c_str());
+}
+
 unsigned long long processCpuTicks(const std::string& procRoot, int pid) {
     const std::string stat = readWholeLineFile(procRoot + "/" + std::to_string(pid) + "/stat");
     const size_t afterName = stat.rfind(')');

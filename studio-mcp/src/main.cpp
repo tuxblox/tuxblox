@@ -41,21 +41,6 @@ using namespace tuxblox;
 
 namespace {
 
-void printUsage() {
-    fprintf(stderr,
-            "TuxBlox Studio MCP gateway\n"
-            "\n"
-            "Runs Roblox's Studio MCP server through TuxBlox and connects it to\n"
-            "whatever started it. Point your AI client's MCP configuration at this\n"
-            "program; it takes no arguments of its own, and anything passed is\n"
-            "handed to the Roblox server unchanged.\n"
-            "\n"
-            "  --version   Print the TuxBlox release this was published in\n"
-            "  --component-version\n"
-            "              Print this program's own version\n"
-            "  --help      Show this message\n");
-}
-
 } // namespace
 
 int main(int argc, char** argv) {
@@ -63,16 +48,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--version") {
-            printf("%s\n", reportedVersion(kTuxBloxBuildId).c_str());
-            return 0;
-        }
-        // The release is what --version answers; this is this program's own number.
-        if (arg == "--component-version") {
-            printf("%s\n", kTuxBloxVersion);
-            return 0;
-        }
-        if (arg == "--help" || arg == "-h") {
-            printUsage();
+            printf("%s\n", versionLine(kTuxBloxVersion).c_str());
             return 0;
         }
         passthrough.push_back(arg);

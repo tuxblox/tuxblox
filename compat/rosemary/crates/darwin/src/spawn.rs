@@ -1470,7 +1470,8 @@ pub fn spawn_application(
     new_instance: bool,
 ) -> Result<libc::pid_t, c_int> {
     let runtime = runtime_path().ok_or(libc::ENOENT)?;
-    let mut argv = vec![runtime.clone(), c"run".to_owned()];
+    // argv[0] names the application, as it does for a bundle a Mac launches.
+    let mut argv = vec![bundle.to_owned(), c"run".to_owned()];
     if let Some(emulation) = emulation() {
         argv.push(emulation.option().to_owned());
     }
