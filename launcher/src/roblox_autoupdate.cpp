@@ -37,47 +37,10 @@ namespace tuxblox {
 
 namespace {
 
-bool versionInUse(const std::string& versionDir) {
-    std::error_code error;
-    const std::string prefix = versionDir + "/";
-    for (const auto& entry : std::filesystem::directory_iterator("/proc", error)) {
-        const std::string pid = entry.path().filename().string();
-        if (pid.empty() || !std::isdigit(static_cast<unsigned char>(pid[0]))) continue;
-        const std::string exe = std::filesystem::read_symlink(entry.path() / "exe", error).string();
-        if (error) { error.clear(); continue; }
-        if (exe.rfind(prefix, 0) == 0) return true;
-    }
-    return false;
-}
-
 } // namespace
-
-std::optional<std::string> ownExePath() {
-    char buf[4096];
-    const ssize_t length = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    if (length <= 0) return std::nullopt;
-    buf[length] = '\0';
-    return std::string(buf);
-}
 
 std::string robloxVersionsDir(const std::string& installDir) {
     return robloxDataDir(installDir) + "/Versions";
-}
-
-bool canRunUpdateCheck(const std::optional<std::string>& exe) {
-    return exe.has_value();
-}
-
-std::vector<std::string> updateEnvironment(const std::string& installDir, LaunchTarget target) {
-    return {
-        std::string("TUXBLOX_BOOTSTRAPPER_DOWNLOAD_APP=") +
-            (target == LaunchTarget::Player ? "player" : "studio"),
-        "TUXBLOX_BOOTSTRAPPER_INSTALL_DIR=" + robloxVersionsDir(installDir),
-    };
-}
-
-bool robloxInstallerDoesFirstInstall(const std::string& installDir, LaunchTarget target) {
-    return scanPrefixVersions(installDir, target).empty();
 }
 
 void ensureVersionInstallers(const std::string& installDir, LaunchTarget target) {
@@ -107,74 +70,10 @@ void ensureVersionInstallers(const std::string& installDir, LaunchTarget target)
     }
 }
 
-void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target) {
+void ensureRobloxCanSelfUpdate(const std::string& installDir, LaunchTarget target) {
     if (macclient::servesTarget(target)) return;
 
-    if (robloxInstallerDoesFirstInstall(installDir, target)) return;
-
     ensureVersionInstallers(installDir, target);
-
-    const std::optional<std::string> exe = ownExePath();
-    if (!canRunUpdateCheck(exe)) {
-        fprintf(stderr, "TuxBlox: could not find this launcher's own path, skipping the "
-                         "Roblox update check\n");
-        return;
-    }
-
-    const std::vector<std::string> versionsBefore = scanPrefixVersions(installDir, target);
-
-    pid_t pid = fork();
-    if (pid < 0) {
-        fprintf(stderr, "TuxBlox: could not start the update check, launching anyway\n");
-        return;
-    }
-    if (pid == 0) {
-        for (const auto& pair : updateEnvironment(installDir, target)) {
-            const auto split = pair.find('=');
-            setenv(pair.substr(0, split).c_str(), pair.substr(split + 1).c_str(), 1);
-        }
-        const char* argv[] = {exe->c_str(), "--update-roblox", nullptr};
-        execv(exe->c_str(), const_cast<char* const*>(argv));
-        _exit(127); // only reached if execv failed
-    }
-
-    int status = 0;
-    if (waitpid(pid, &status, 0) < 0) return;
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        fprintf(stderr, "TuxBlox: the Roblox update check did not finish, launching anyway\n");
-        showDesktopNotification(
-            i18n::tr("Failed to Update Roblox"),
-            i18n::tr("Something went wrong while attempting to update Roblox, so the update "
-                     "was skipped. Please check your internet connection and try again."));
-        return;
-    }
-
-    const std::string installed =
-        newestAddedVersion(installDir, versionsBefore, scanPrefixVersions(installDir, target));
-    removeSupersededVersions(installDir, target, installed);
-}
-
-void removeSupersededVersions(const std::string& installDir, LaunchTarget target,
-                               const std::string& keepHash) {
-    if (keepHash.empty()) return;
-
-    const std::string versionsDir = robloxVersionsDir(installDir);
-
-    const std::string recorded = robloxRecordedVersion(installDir, target);
-
-    for (const std::string& hash : scanPrefixVersions(installDir, target)) {
-        if (hash == keepHash) continue;
-        if (!recorded.empty() && hash == recorded) continue;
-
-        const std::string dir = versionsDir + "/" + hash;
-        if (versionInUse(dir)) continue;
-
-        std::error_code error;
-        std::filesystem::remove_all(dir, error);
-        if (error) continue;
-        std::filesystem::remove(dir + ".zip", error);
-    }
-
 }
 
 } // namespace tuxblox

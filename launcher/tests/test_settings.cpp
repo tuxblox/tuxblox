@@ -397,75 +397,38 @@ int main() {
         assert(s.envVars == "NEW=1");
     }
 
-    // haptics defaults to on. Controller vibration is what a user expects a
-    // controller to do, so the default is the working one.
-    {
-        Settings s;
-        assert(s.haptics == true);
-    }
-
-    // haptics loads leniently: a settings.json written before this field
-    // existed keeps vibration on rather than silently losing it.
-    {
-        std::ofstream out(dir + "/settings.json", std::ios::binary);
-        out << R"({"env_vars": "FOO=bar", "send_crash_reports": false, "channel": "canary"})";
-        out.close();
-
-        Settings s = loadSettings(dir);
-        assert(s.haptics == true);
-    }
-
-    // haptics round-trips through save/load, off included.
-    {
-        Settings s;
-        s.haptics = false;
-        saveSettings(dir, s);
-
-        Settings loaded = loadSettings(dir);
-        assert(loaded.haptics == false);
-    }
-
-    // launchEnvPairs(): haptics on is the default, and adds nothing of its own
-    // -- same guarantee the graphics-card picker keeps. Only web-page
-    // acceleration, which has to state itself either way, joins the user's
-    // own variables here.
     {
         Settings s;
         s.envVars = "FOO=bar";
-        assert(s.haptics == true);
 
         auto pairs = launchEnvPairs(s);
         assert(pairs.size() == 2);
         assert(std::find(pairs.begin(), pairs.end(), std::string("TUXBLOX_HAPTICS=0")) ==
                pairs.end());
+        assert(pairs[0] == "TUXBLOX_WEBVIEW_GPU=1");
         assert(pairs[1] == "FOO=bar");
     }
 
-    // launchEnvPairs(): turning haptics off is what emits anything at all.
-    // The compatibility layer reads this and routes the pad down the path
-    // that has no vibration.
+    {
+        std::ofstream out(dir + "/settings.json", std::ios::binary);
+        out << R"({"env_vars": "FOO=bar", "send_crash_reports": false, "channel": "canary",
+                   "haptics": false})";
+        out.close();
+
+        Settings s = loadSettings(dir);
+        assert(s.envVars == "FOO=bar");
+        assert(s.channel == "canary");
+    }
+
+    // A user variable wins, because it is appended after ours.
     {
         Settings s;
-        s.haptics = false;
+        s.envVars = "TUXBLOX_WEBVIEW_GPU=0";
 
         auto pairs = launchEnvPairs(s);
         assert(pairs.size() == 2);
-        assert(pairs[0] == "TUXBLOX_HAPTICS=0");
-        assert(pairs[1] == "TUXBLOX_WEBVIEW_GPU=1");
-    }
-
-    // A user variable still wins over the haptics pair, because it is
-    // appended after it.
-    {
-        Settings s;
-        s.haptics = false;
-        s.envVars = "TUXBLOX_HAPTICS=1";
-
-        auto pairs = launchEnvPairs(s);
-        assert(pairs.size() == 3);
-        assert(pairs[0] == "TUXBLOX_HAPTICS=0");
-        // Last is what counts -- that is the whole point of this case.
-        assert(pairs.back() == "TUXBLOX_HAPTICS=1");
+        assert(pairs[0] == "TUXBLOX_WEBVIEW_GPU=1");
+        assert(pairs.back() == "TUXBLOX_WEBVIEW_GPU=0");
     }
 
     // Verifying Roblox is no longer a setting -- the compatibility layer always checks. A settings.json
@@ -522,8 +485,6 @@ int main() {
         assert(s.debugLogging == false);
     }
 
-    // Detailed logging loads leniently, same reasoning as haptics above: a
-    // settings.json written before this field existed stays off.
     {
         std::ofstream out(dir + "/settings.json", std::ios::binary);
         out << R"({"env_vars": "FOO=bar", "send_crash_reports": false, "channel": "canary"})";
@@ -568,8 +529,6 @@ int main() {
         assert(pairs[1] == "TUXBLOX_DEBUG=1");
     }
 
-    // A user variable still wins over the debug pair, for the same reason it
-    // wins over the haptics one: it is appended after it.
     {
         Settings s;
         s.debugLogging = true;

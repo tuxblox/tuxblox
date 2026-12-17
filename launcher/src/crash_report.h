@@ -19,18 +19,21 @@
 #include <string>
 #include "json.hpp"
 #include "lnk_resolver.h"
+#include "settings.h"
 #include "system_info.h"
 
 namespace tuxblox {
 
 struct CrashReport {
     std::string launcherVersion;
-    std::string protonVersion; // empty if unknown
+    std::string compatVersion; // empty if unknown
     LaunchTarget target;
-    int protonExitCode = 0;             // Proton's own 0/success, 1/proton-error, 2/process-error contract
+    int tuxbloxExitCode = 0;            // the layer's own 0/success, 1/layer-error, 2/process-error contract
     std::optional<int> robloxExitCode;  // relayed "TUXBLOX_REAL_EXIT_CODE=" value; see findRealExitCodeInLog, nullopt if never found
     std::string logPath;                // local path; a tail of this file's contents is uploaded as its own multipart file part
+    long sessionSeconds = 0;
     SystemInfo systemInfo;
+    Settings settings;
 };
 
 // Exposed for testing. Builds the JSON metadata part of the upload -- every

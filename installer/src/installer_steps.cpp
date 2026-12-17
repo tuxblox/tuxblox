@@ -63,8 +63,6 @@ bool endsWith(const std::string& s, const std::string& suffix) {
 // whatever.tar.zst -C <build-output-dir> .`, not one level above it). A
 // tarball packed the wrong way silently produces
 // <filename>/<filename>/... and breaks anything that expects the
-// extracted contents directly under the target directory (e.g. Proton's
-// proton/main).
 bool isArchiveUrl(const std::string& url) {
     static const std::vector<std::string> kArchiveExtensions = {".tar.zst", ".tar.gz", ".tar.xz", ".tar.bz2"};
     for (const auto& ext : kArchiveExtensions) {
@@ -85,7 +83,7 @@ std::string resolveTargetPath(const std::string& installDir, const Artifact& art
 }
 
 struct ArtifactPlan {
-    std::string name; // manifest component key, e.g. "proton"
+    std::string name; // manifest component key, e.g. "compat"
     Artifact artifact;
     // Everywhere else this component can be fetched from, in the order they are tried: the origin
     // behind the edge, and the address the release before this layout published at.
@@ -390,7 +388,6 @@ InstallOutcome runInstall(const ReleaseFile& release,
                 // that executable; for an archive it is the directory the
                 // bundle extracted into, and the executable sits one level
                 // inside it. Resolved here rather than at each consumer so the
-                // launcher/proton-style archive shape stays invisible to
                 // app.cpp, main.cpp and desktop_shortcut.cpp alike.
                 launcherFinalPath = plan.isArchive
                     ? plan.targetPath + "/" + kLauncherExeName

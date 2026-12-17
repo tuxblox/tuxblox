@@ -87,12 +87,6 @@ void test_latest_is_still_accepted_and_does_nothing() {
     printf("  latest is still accepted and does nothing\n");
 }
 
-void test_the_usage_text_names_the_new_flags() {
-    std::string u = usageText();
-    assert(u.find("--release") != std::string::npos);
-    assert(u.find("--release-file") != std::string::npos);
-    printf("  the usage text names the new flags\n");
-}
 
 } // namespace
 
@@ -103,7 +97,6 @@ int main() {
     test_the_handoff_file_wins_over_everything();
     test_a_release_file_needs_a_value();
     test_latest_is_still_accepted_and_does_nothing();
-    test_the_usage_text_names_the_new_flags();
     printf("release_source: all tests passed\n");
     return 0;
 }

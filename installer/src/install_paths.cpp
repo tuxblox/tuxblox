@@ -45,8 +45,6 @@ bool looksLikeInstall(const std::string& dir) {
     static const char* const markers[] = {
         "/TuxBloxLauncher",
         "/compat/main",
-        "/proton/main",
-        "/COPYRIGHT.txt",
         "/licenses",
     };
     for (const char* marker : markers) {

@@ -28,20 +28,21 @@
 #include <mutex>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <unistd.h>
 #include <curl/curl.h>
 
 namespace tuxblox {
 
 namespace {
 
-constexpr std::array<std::pair<const char*, FlagType>, 3> kPrefixes = {{
-    {"tbxFlag", FlagType::Bool},
-    {"tbxString", FlagType::String},
-    {"tbxInt", FlagType::Int},
-}};
+constexpr std::array<const char*, 2> kPrefixes = {{"tuxblox", "tbx"}};
 
-constexpr std::array<const char*, 2> kLocalOnly = {{
+constexpr std::array<const char*, 4> kLocalOnly = {{
+    "tuxbloxDisableUpdater",
+    "tuxbloxBypassSystemRequirements",
     "tbxFlagDisableUpdater",
     "tbxFlagBypassSystemRequirements",
 }};
@@ -53,11 +54,11 @@ bool startsWith(const std::string& name, const char* prefix) {
 
 } // namespace
 
-std::optional<FlagType> flagTypeForName(const std::string& name) {
-    for (const auto& entry : kPrefixes) {
-        if (startsWith(name, entry.first)) return entry.second;
+bool isFlagName(const std::string& name) {
+    for (const char* prefix : kPrefixes) {
+        if (startsWith(name, prefix)) return true;
     }
-    return std::nullopt;
+    return false;
 }
 
 bool isLocalOnlyFlag(const std::string& name) {
@@ -84,9 +85,8 @@ FlagTable parseFlagJson(const std::string& json, bool fromServer) {
     }
 
     for (auto it = parsed.begin(); it != parsed.end(); ++it) {
-        const std::optional<FlagType> type = flagTypeForName(it.key());
-        if (!type.has_value()) {
-            fprintf(stderr, "TuxBlox: ignoring the flag \"%s\": its name says no type\n",
+        if (!isFlagName(it.key())) {
+            fprintf(stderr, "TuxBlox: ignoring \"%s\": it is not one of TuxBlox's flags\n",
                     it.key().c_str());
             continue;
         }
@@ -97,26 +97,41 @@ FlagTable parseFlagJson(const std::string& json, bool fromServer) {
         }
 
         FlagValue value;
-        value.type = *type;
-        bool usable = true;
-        if (*type == FlagType::Bool) {
-            if (!it->is_boolean()) usable = false;
-            else value.boolean = it->get<bool>();
-        } else if (*type == FlagType::String) {
-            if (!it->is_string()) usable = false;
-            else value.text = it->get<std::string>();
+        if (it->is_boolean()) {
+            value.type = FlagType::Bool;
+            value.boolean = it->get<bool>();
+        } else if (it->is_string()) {
+            value.type = FlagType::String;
+            value.text = it->get<std::string>();
+        } else if (it->is_number_integer() &&
+                   !(it->is_number_unsigned() &&
+                     it->get<uint64_t>() > static_cast<uint64_t>(INT64_MAX))) {
+            value.type = FlagType::Int;
+            value.integer = it->get<int64_t>();
         } else {
-            if (!it->is_number_integer() || it->is_boolean()) usable = false;
-            else if (it->is_number_unsigned() &&
-                     it->get<uint64_t>() > static_cast<uint64_t>(INT64_MAX)) usable = false;
-            else value.integer = it->get<int64_t>();
-        }
-        if (!usable) {
-            fprintf(stderr, "TuxBlox: ignoring the flag \"%s\": its value is not the kind its "
-                            "name says\n", it.key().c_str());
+            fprintf(stderr, "TuxBlox: ignoring the flag \"%s\" because its value doesnt match "
+                            "the type\n", it.key().c_str());
             continue;
         }
         table[it.key()] = value;
+    }
+    return table;
+}
+
+FlagTable parseEnvironmentFlags() {
+    FlagTable table;
+    for (char **entry = environ; entry != nullptr && *entry != nullptr; ++entry) {
+        const std::string text = *entry;
+        const std::size_t equals = text.find('=');
+        if (equals == std::string::npos) continue;
+
+        const std::string name = text.substr(0, equals);
+        if (!isFlagName(name)) continue;
+
+        FlagValue value;
+        value.type = FlagType::Raw;
+        value.text = text.substr(equals + 1);
+        table[name] = value;
     }
     return table;
 }
@@ -165,9 +180,9 @@ void applyFlaggedHttpVersion(void* curl, const std::string& url) {
     if (curl == nullptr) return;
     std::string asked;
     switch (httpDestinationFor(url)) {
-        case HttpDestination::RobloxCdn: asked = flagString("tbxStringHttpProtocolRbxCdn"); break;
-        case HttpDestination::TuxbloxCdn: asked = flagString("tbxStringHttpProtocolCdn"); break;
-        case HttpDestination::Other: asked = flagString("tbxStringHttpProtocolOther"); break;
+        case HttpDestination::RobloxCdn: asked = flagString("tuxbloxHttpProtocolRbxCdn"); break;
+        case HttpDestination::TuxbloxCdn: asked = flagString("tuxbloxHttpProtocolCdn"); break;
+        case HttpDestination::Other: asked = flagString("tuxbloxHttpProtocolOther"); break;
     }
     long version = 0;
     if (asked == "1.0") version = CURL_HTTP_VERSION_1_0;
@@ -264,9 +279,11 @@ void sealLocked(State& s) {
             mergeFlagsOver(s.table, parseFlagJson(s.pending->body, true));
         }
     }
-    if (s.installDir.empty()) return;
-    const std::string override = readFile(s.installDir + "/flags.json");
-    if (!override.empty()) mergeFlagsOver(s.table, parseFlagJson(override, false));
+    if (!s.installDir.empty()) {
+        const std::string override = readFile(s.installDir + "/flags.json");
+        if (!override.empty()) mergeFlagsOver(s.table, parseFlagJson(override, false));
+    }
+    mergeFlagsOver(s.table, parseEnvironmentFlags());
 }
 
 std::optional<FlagValue> lookup(const std::string& name) {
@@ -280,6 +297,14 @@ std::optional<FlagValue> lookup(const std::string& name) {
 }
 
 } // namespace
+
+FlagTable resolvedFlags() {
+    std::lock_guard<std::mutex> lock(stateMutex());
+    State& s = state();
+    if (s.table.empty() && !s.sealed) s.table = defaultTable();
+    sealLocked(s);
+    return s.table;
+}
 
 const char* flagArch() {
 #if defined(__aarch64__)
@@ -348,9 +373,31 @@ void initFlags(const std::string& installDir, const std::string& channel,
     }).detach();
 }
 
+bool asBool(const FlagValue& value) {
+    if (value.type == FlagType::Bool) return value.boolean;
+    return value.type == FlagType::Raw && (value.text == "true" || value.text == "1");
+}
+
+int64_t asInt(const FlagValue& value) {
+    if (value.type == FlagType::Int) return value.integer;
+    if (value.type != FlagType::Raw) return 0;
+    try {
+        std::size_t used = 0;
+        const int64_t parsed = std::stoll(value.text, &used);
+        return used == value.text.size() ? parsed : 0;
+    } catch (...) {
+        return 0;
+    }
+}
+
+std::string asString(const FlagValue& value) {
+    if (value.type == FlagType::String || value.type == FlagType::Raw) return value.text;
+    return std::string();
+}
+
 bool flagBool(const std::string& name) {
     const std::optional<FlagValue> value = lookup(name);
-    return value && value->type == FlagType::Bool && value->boolean;
+    return value && asBool(*value);
 }
 
 bool flagBoolOffline(const std::string& installDir, const std::string& name) {
@@ -358,18 +405,19 @@ bool flagBoolOffline(const std::string& installDir, const std::string& name) {
     if (!installDir.empty()) {
         mergeFlagsOver(table, parseFlagJson(readFile(installDir + "/flags.json"), false));
     }
+    mergeFlagsOver(table, parseEnvironmentFlags());
     const auto found = table.find(name);
-    return found != table.end() && found->second.type == FlagType::Bool && found->second.boolean;
+    return found != table.end() && asBool(found->second);
 }
 
 int64_t flagInt(const std::string& name) {
     const std::optional<FlagValue> value = lookup(name);
-    return value && value->type == FlagType::Int ? value->integer : 0;
+    return value ? asInt(*value) : 0;
 }
 
 std::string flagString(const std::string& name) {
     const std::optional<FlagValue> value = lookup(name);
-    return value && value->type == FlagType::String ? value->text : std::string();
+    return value ? asString(*value) : std::string();
 }
 
 } // namespace tuxblox

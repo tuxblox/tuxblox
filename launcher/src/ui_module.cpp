@@ -17,7 +17,6 @@
 #include "ui_module.h"
 
 #include "app.h"
-#include "bootstrap/command.h"
 #include "ui_adw/message_box.h"
 #include "ui_icons.h"
 #include "install_paths.h"
@@ -41,7 +40,6 @@ struct Module {
     std::string error;
 
     int (*runWindow)(void*, const char*, const char*) = nullptr;
-    int (*runBootstrap)(int, char**, int*) = nullptr;
     void (*showError)(const char*, const char*) = nullptr;
     int (*showErrorAction)(const char*, const char*, const char*) = nullptr;
     void (*showErrorCopy)(const char*, const char*, const char*) = nullptr;
@@ -90,7 +88,6 @@ Module& moduleOnce() {
         std::string error;
         const bool ok =
             bind(module.handle, "tuxblox_run_launcher_window", module.runWindow, error) &&
-            bind(module.handle, "tuxblox_run_bootstrap_command", module.runBootstrap, error) &&
             bind(module.handle, "tuxblox_show_error_box", module.showError, error) &&
             bind(module.handle, "tuxblox_show_error_box_with_action", module.showErrorAction, error) &&
             bind(module.handle, "tuxblox_show_error_box_with_copy", module.showErrorCopy, error) &&
@@ -180,17 +177,5 @@ std::string scalePngTo(const std::string& png, int side) {
     free(out);
     return scaled;
 }
-
-namespace bootstrap {
-
-std::optional<int> runCommand(int argc, char** argv) {
-    Module& m = moduleOnce();
-    if (m.handle == nullptr) { complainOnce(m); return std::nullopt; }
-    int code = 0;
-    if (m.runBootstrap(argc, argv, &code) == 0) return std::nullopt;
-    return code;
-}
-
-} // namespace bootstrap
 
 } // namespace tuxblox

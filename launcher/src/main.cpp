@@ -17,7 +17,6 @@
 #include "app.h"
 #include "i18n.h"
 #include "user_agent.h"
-#include "bootstrap/command.h"
 #include "adw_env.h"
 #include "ui_adw/launcher_window.h"
 #include "ui_adw/message_box.h"
@@ -105,8 +104,8 @@ bool bypassSystemRequirements() {
         dir = tuxblox::installDir();
     } catch (...) {
     }
-    if (!tuxblox::flagBoolOffline(dir, "tbxFlagBypassSystemRequirements")) return false;
-    fprintf(stderr, "TuxBlox: tbxFlagBypassSystemRequirements is set, starting on a system that "
+    if (!tuxblox::flagBoolOffline(dir, "tuxbloxBypassSystemRequirements")) return false;
+    fprintf(stderr, "TuxBlox: tuxbloxBypassSystemRequirements is set, starting on a system that "
                     "does not meet every requirement\n");
     return true;
 }
@@ -134,8 +133,6 @@ int main(int argc, char** argv) {
 
     if (argc > 1 && std::string(argv[1]) == "--message-box") return runMessageBoxCommand(argc - 2, argv + 2);
 
-    if (const std::optional<int> code = bootstrap::runCommand(argc, argv)) return *code;
-
     const bool allowRootRequested = takeAllowRootFlag(argc, argv);
     if (!rootRunAllowed(allowRootRequested, geteuid())) {
         return 1;
@@ -145,12 +142,7 @@ int main(int argc, char** argv) {
     ensureAppScope();
 
     if (argc > 1 && std::string(argv[1]) == "--version") {
-        printf("%s\n", reportedVersion(kTuxBloxBuildId).c_str());
-        return 0;
-    }
-
-    if (argc > 1 && std::string(argv[1]) == "--component-version") {
-        printf("%s\n", kTuxBloxVersion);
+        printf("%s\n", versionLine(kTuxBloxVersion).c_str());
         return 0;
     }
 

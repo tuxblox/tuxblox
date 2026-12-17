@@ -1727,12 +1727,10 @@ button_word! {
     button_set_image_scaling, button_image_scaling => BUTTON_IMAGE_SCALING;
 }
 
-/// `NSTextAlignmentCenter`, which is where an `NSButtonCell` puts its title
-/// until something sets an alignment. `NSCell` alone would say left.
+/// Where an `NSButtonCell` puts its title; `NSCell` alone would say left.
 const CENTERED: usize = 2;
 
-/// The slot is zero until an alignment is set, and zero is a real alignment,
-/// so what is stored is one higher than what was asked for.
+// Stored one higher: the empty slot has to outlive alignment zero.
 unsafe extern "C" fn button_set_alignment(receiver: Id, _sel: Sel, value: usize) {
     write(
         buttons(),

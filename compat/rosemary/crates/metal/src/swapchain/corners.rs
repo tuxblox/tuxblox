@@ -37,15 +37,10 @@ pub(super) struct Shape {
     pub top: u32,
     /// The corners' radius in pixels; 0 keeps them square.
     pub radius: f32,
-    /// Whether those rows are drawn over the guest's content rather than in
-    /// place of it: a guest that drew its own titlebar keeps every pixel,
-    /// and only the window buttons go on top.
+    /// Whether those rows go over the guest's content rather than replace it.
     pub blend: u32,
-    /// How wide the chrome's own rows are. The image the pass writes can be
-    /// larger than the window, so this is not `width`.
+    /// The chrome's own row width, which the image the pass writes can exceed.
     pub strip: u32,
-    /// The buttons' span in pixels, as x and width. Read back from the
-    /// guest's frame rather than pushed to the shader.
     pub probe: (u32, u32),
 }
 
@@ -104,10 +99,8 @@ pub(super) struct Corners {
     strip: Option<crate::gpu::GpuBuffer>,
     /// Which generation of the chrome `strip` holds.
     strip_generation: u64,
-    /// One row of the guest's frame from under the buttons, per frame in
-    /// flight, so a slot is only read once its fence has been waited.
+    // One per frame in flight, so a slot is read only after its fence.
     probes: Vec<crate::gpu::GpuBuffer>,
-    /// How wide a row each probe holds.
     probe_width: u32,
 }
 
@@ -200,9 +193,7 @@ impl Corners {
         })
     }
 
-    /// Put `chrome`'s rows where the shader reads them, if they are not
-    /// there already. Straight premultiplied floats, so the shader needs no
-    /// unpacking of its own.
+    /// Put `chrome`'s rows where the shader reads them, as premultiplied floats.
     pub(super) fn carry_strip(&mut self, chrome: &appkit::decor::Pixels) -> Result<(), String> {
         let texels = chrome.width as usize * chrome.height as usize;
         let length = (texels.max(1) * 4 * size_of::<f32>()) as u64;
@@ -259,8 +250,7 @@ impl Corners {
         if self.output.is_none() {
             self.output = Some(self.gpu.create_image(&storage(width, height))?);
         }
-        // The shader reads the strip whether or not a window has chrome, so
-        // there is always a buffer bound, even an empty one.
+        // There is always a buffer bound, even an empty one.
         if self.strip.is_none() {
             self.strip = Some(self.gpu.create_buffer(4 * size_of::<f32>() as u64)?);
             self.strip_generation = 0;
@@ -278,9 +268,6 @@ impl Corners {
         Ok(())
     }
 
-    /// How light the guest's frame was under the buttons in `slot`, 0 to 1,
-    /// as relative luminance: a theme's colour is judged by how it reads
-    /// against ink, not by how bright its channels happen to be.
     pub(super) fn backdrop(&self, slot: usize, probe: (u32, u32)) -> Option<f32> {
         let (start, width) = probe;
         if width == 0 || self.probes.is_empty() {
@@ -294,8 +281,7 @@ impl Corners {
         if taken == 0 {
             return None;
         }
-        // SAFETY: a host-visible mapping of `probe_width` texels, written by
-        // a frame whose fence the caller has waited.
+        // SAFETY: a host-visible mapping whose frame has been waited.
         let row = unsafe { std::slice::from_raw_parts(buffer.contents, taken * 4) };
         Some(luminance(row))
     }
@@ -308,13 +294,9 @@ impl Corners {
         }
     }
 
-    /// Copy the row of `composite` that runs through the buttons into this
-    /// slot's probe, for [`Self::backdrop`] to read once the frame retires.
-    ///
     /// # Safety
     ///
-    /// Recording into `command_buffer`, with `composite` in `GENERAL` and
-    /// written by transfers earlier in it.
+    /// `composite` is in `GENERAL`, written by transfers earlier in it.
     unsafe fn probe(
         &self,
         command_buffer: vk::CommandBuffer,
@@ -345,7 +327,6 @@ impl Corners {
                     vk::AccessFlags::TRANSFER_READ,
                 )],
             );
-            // Halfway down the strip, which clears the cut corner at either end.
             let region = [vk::BufferImageCopy::default()
                 .image_subresource(
                     vk::ImageSubresourceLayers::default()
@@ -553,11 +534,7 @@ pub(super) fn storage(width: u32, height: u32) -> ImageDescription {
 ///
 /// Recording into `command_buffer`; every image belongs to `device` and is
 /// in `GENERAL`.
-/// The mean relative luminance of a row of premultiplied B, G, R, A texels.
-///
-/// Relative luminance rather than plain brightness, because a theme can paint
-/// the strip any colour: a saturated blue is dark to read against even though
-/// its blue channel is full.
+// A saturated blue reads dark however full its channel is.
 fn luminance(row: &[u8]) -> f32 {
     let texels = row.as_chunks::<4>().0;
     if texels.is_empty() {
@@ -780,9 +757,7 @@ fn build_shader() -> Result<Vec<u32>, rspirv::dr::Error> {
     // Content rows are opaque. Premultiplied, that is the pixel as if drawn
     // over black - which is what an opaque window shows for it too.
     let content = b.u_greater_than_equal(boolean, None, y, top)?;
-    // A guest that drew its own titlebar keeps every row; the chrome's rows
-    // are drawn over the content there rather than in place of it, so they
-    // are opaque too.
+    // A guest-drawn titlebar keeps every row, so those are opaque too.
     let over = b.i_not_equal(boolean, None, blend, zero_uint)?;
     let opaque = b.logical_or(boolean, None, content, over)?;
     let alpha = b.composite_extract(float, None, pixel, [3])?;
@@ -878,9 +853,7 @@ mod tests {
         let row = |blue: u8, green: u8, red: u8| vec![blue, green, red, 255, blue, green, red, 255];
         assert!(luminance(&row(0xFF, 0xFF, 0xFF)) > 0.99);
         assert!(luminance(&row(0, 0, 0)) < 0.01);
-        // Roblox's themes paint the strip in colour. A saturated blue is dark
-        // to read against and a pale orange is light, however full a channel
-        // either of them runs.
+        // A saturated blue reads dark and a pale orange light.
         let blue = luminance(&row(0xFF, 0x3D, 0x25));
         let orange = luminance(&row(0x66, 0xC0, 0xFF));
         assert!(blue < 0.18, "a saturated blue reads dark, got {blue}");
@@ -1059,8 +1032,7 @@ mod tests {
         assert_eq!(&bytes[20..24], &6u32.to_ne_bytes());
     }
 
-    /// The rows are as wide as the window; the image the pass writes can be
-    /// wider, so one cannot be indexed with the other's width.
+    /// The rows are the window's width, which the image need not be.
     #[test]
     fn the_rows_are_measured_by_their_own_width() {
         let shape = Shape {

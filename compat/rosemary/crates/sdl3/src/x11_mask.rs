@@ -272,12 +272,7 @@ pub fn update(window: Window, clip: Option<Rect>) -> bool {
     true
 }
 
-/// Cut `window`'s frame to `bands`, in its coordinates: what falls outside
-/// them is neither drawn nor hit. An empty list restores the whole
-/// rectangle.
-///
-/// X11 has no alpha for a window the compositor does not redirect, so a
-/// rounded corner is cut out of the frame rather than blended into it.
+/// Cut `window`'s frame to `bands`; an empty list restores the rectangle.
 pub fn set_corner_shape(window: Window, bands: &[Rect]) -> bool {
     let Some(x) = xlib() else {
         return false;
@@ -316,8 +311,7 @@ pub fn set_corner_shape(window: Window, bands: &[Rect]) -> bool {
     if bands.is_empty() {
         return false;
     }
-    // SAFETY: SDL's live display and window, used under the display's lock;
-    // the rectangles are copied before the call returns.
+    // SAFETY: SDL's live display and window, under the display's lock.
     unsafe {
         (x.lock)(display);
         let (mut event, mut error) = (0, 0);
@@ -370,8 +364,7 @@ pub fn set_input_region(window: Window, rects: &[Rect]) -> bool {
             height: rect.h as u16,
         })
         .collect();
-    // SAFETY: SDL's live display and window, used under the display's lock;
-    // the rectangles are copied before the call returns.
+    // SAFETY: SDL's live display and window, under the display's lock.
     unsafe {
         (x.lock)(display);
         let supported = has_input_shapes(x, display);

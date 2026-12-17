@@ -44,7 +44,7 @@ int runHeadlessQuickLaunch(const std::string& installDir, LaunchTarget target, c
     const Settings settings = loadSettings(installDir);
     i18n::initializeFromSetting(settings.language);
 
-    runRobloxUpdateCheck(installDir, target);
+    ensureRobloxCanSelfUpdate(installDir, target);
     applyFastFlags(installDir, target, settings);
     exportPrefixShortcuts(installDir, selfExePath());
     claimLaunchAssociations(installDir, target);
@@ -84,8 +84,8 @@ int runHeadlessQuickLaunch(const std::string& installDir, LaunchTarget target, c
         setenv(kv.substr(0, pos).c_str(), kv.substr(pos + 1).c_str(), 1);
     }
 
-    std::string proton = compatBinaryPath(installDir);
-    std::vector<std::string> argvStrings = {proton, "run"};
+    std::string compat = compatBinaryPath(installDir);
+    std::vector<std::string> argvStrings = {compat, "run"};
     if (allowRoot()) argvStrings.push_back("--allow-root");
     argvStrings.push_back(exePath);
     if (!uri.empty()) argvStrings.push_back(uri);
@@ -95,9 +95,9 @@ int runHeadlessQuickLaunch(const std::string& installDir, LaunchTarget target, c
     for (auto& s : argvStrings) argv.push_back(const_cast<char*>(s.c_str()));
     argv.push_back(nullptr);
 
-    execv(proton.c_str(), argv.data());
+    execv(compat.c_str(), argv.data());
 
-    fprintf(stderr, "TuxBlox: failed to exec %s\n", proton.c_str());
+    fprintf(stderr, "TuxBlox: failed to exec %s\n", compat.c_str());
     return 1;
 }
 

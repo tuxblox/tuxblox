@@ -92,19 +92,15 @@ int main(int argc, char** argv) {
     // Neither directory present: the current name is what gets reported.
     assert(compatDirUnder("/x/tuxblox") == "/x/tuxblox/compat");
 
-    // An install still carrying the old name is found under it, and the
-    // current name wins whenever both are there.
     {
         fs::path dir = fs::temp_directory_path() / "tuxblox_test_install_paths_legacy";
         fs::remove_all(dir);
         fs::create_directories(dir / "proton");
-        assert(compatDirUnder(dir.string()) == (dir / "proton").string());
-        fs::create_directories(dir / "compat");
         assert(compatDirUnder(dir.string()) == (dir / "compat").string());
         fs::remove_all(dir);
     }
 
-    // Missing proton binary -> nullopt.
+    // missing layer binary -> nullopt.
     {
         fs::path dir = fs::temp_directory_path() / "tuxblox_test_install_paths_missing";
         fs::remove_all(dir);

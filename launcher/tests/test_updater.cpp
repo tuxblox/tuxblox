@@ -43,12 +43,9 @@ void writeFile(const fs::path& path, const std::string& body) {
     out << body;
 }
 
-// A TuxBlox binary answers `--version` with the release it was published in, which every component
-// of that release shares, and `--component-version` with its own number.
 void writeVersionStub(const fs::path& path, const std::string& release,
                       const std::string& component = "1.0.0") {
-    writeFile(path, "#!/bin/sh\ncase \"$1\" in --component-version) echo " + component +
-                        ";; *) echo " + release + ";; esac\n");
+    writeFile(path, "#!/bin/sh\necho '" + release + " (" + component + ")'\n");
     fs::permissions(path, fs::perms::owner_all);
 }
 

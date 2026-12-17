@@ -5200,10 +5200,7 @@ impl Swapchain {
         } else if let Some(replacement) = replace_composite {
             self.composite = Some(replacement);
         }
-        // A see-through window whose surface cannot show premultiplied alpha
-        // is presented opaque, and the pass would only get its corners
-        // wrong. An opaque window still wants it: that is where a guest-drawn
-        // titlebar's window buttons are blended in.
+        // An opaque window still wants the pass: the buttons are blended there.
         if self.see_through && alpha != vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED {
             self.corners = None;
         }
@@ -5678,8 +5675,6 @@ impl Swapchain {
                                 )
                             });
                             let image = self.composite.as_ref().expect("made above");
-                            // This slot's probe holds an earlier frame, whose
-                            // fence is waited before a slot comes round again.
                             if let Some(light) = corners.backdrop(slot, shape.probe) {
                                 appkit::decor::note_backdrop(frame.window, light);
                             }

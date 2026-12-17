@@ -41,7 +41,6 @@ struct Settings {
     bool serverRegionNotify = false;
     bool discordJoinButton = true;
     bool discordGameStatus = true;
-    bool haptics = true;
     bool webviewGpu = true;
     bool noRollback = false;
     bool virtualDesktop = false;

@@ -16,6 +16,9 @@
 
 #include "crash_report.h"
 #include "FlagManager.h"
+#include "packaged_form.h"
+#include "release_file.h"
+#include "release_stamp.h"
 #include "user_agent.h"
 #include "ca_bundle.h"
 #include "i18n.h"
@@ -82,19 +85,122 @@ std::string readLogTail(const std::string& path, long maxBytes) {
     return buf.str();
 }
 
+bool namesASecret(const std::string& name) {
+    std::string upper;
+    for (char c : name) upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+    for (const char* word : {"ROBLOSECURITY", "SECRET", "TOKEN", "PASSWORD", "PASSWD", "PWD",
+                             "CREDENTIAL", "COOKIE", "AUTH", "PRIVATE", "APIKEY", "API_KEY",
+                             "BEARER"}) {
+        if (upper.find(word) != std::string::npos) return true;
+    }
+    return false;
+}
+
+nlohmann::json envVarsJson(const std::string& envVars) {
+    nlohmann::json out = nlohmann::json::object();
+    for (const std::string& pair : parseEnvPairs(envVars)) {
+        if (out.size() >= 32) break;
+        const size_t eq = pair.find('=');
+        if (eq == 0 || eq > 64) continue;
+        const std::string name = pair.substr(0, eq);
+        if (!std::isalpha(static_cast<unsigned char>(name[0])) && name[0] != '_') continue;
+        if (name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") !=
+            std::string::npos) continue;
+        out[name] = namesASecret(name) ? std::string("<redacted>") : pair.substr(eq + 1, 256);
+    }
+    return out;
+}
+
+bool isFastFlagShaped(const std::string& name) {
+    static const char* const kPrefixes[] = {"FFlag", "DFFlag", "SFFlag", "FInt", "DFInt",
+                                            "SFInt", "FString", "DFString", "FLog", "DFLog"};
+    bool known = false;
+    for (const char* prefix : kPrefixes) known = known || name.rfind(prefix, 0) == 0;
+    if (!known || name.size() > 96) return false;
+    return name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") ==
+           std::string::npos;
+}
+
+nlohmann::json fastFlagsJson(const std::vector<FastFlag>& flags, int& dropped) {
+    nlohmann::json out = nlohmann::json::object();
+    for (const FastFlag& flag : flags) {
+        if (out.size() >= 64 || !isFastFlagShaped(flag.name)) {
+            ++dropped;
+            continue;
+        }
+        const bool stringFlag = flag.name.rfind("FString", 0) == 0 || flag.name.rfind("DFString", 0) == 0;
+        out[flag.name] = stringFlag ? std::string("<string>") : flag.value.substr(0, 32);
+    }
+    return out;
+}
+
+nlohmann::json tuxbloxFlagsJson() {
+    nlohmann::json out = nlohmann::json::object();
+    for (const auto& [name, value] : resolvedFlags()) {
+        switch (value.type) {
+        case FlagType::Bool: out[name] = value.boolean; break;
+        case FlagType::Int: out[name] = value.integer; break;
+        case FlagType::String:
+        case FlagType::Raw: out[name] = "<string>"; break;
+        }
+    }
+    return out;
+}
+
 nlohmann::json buildReportJson(const CrashReport& report, const std::string& timestampIso) {
+    const SystemInfo& system = report.systemInfo;
+    const Settings& settings = report.settings;
+
     nlohmann::json j;
-    j["launcher_version"] = report.launcherVersion;
-    j["proton_version"] = report.protonVersion;
-    j["target"] = report.target == LaunchTarget::Player ? "player" : "studio";
-    j["proton_exit_code"] = report.protonExitCode;
-    j["roblox_exit_code"] = report.robloxExitCode ? nlohmann::json(*report.robloxExitCode) : nlohmann::json(nullptr);
+    j["schema_version"] = 2;
     j["timestamp"] = timestampIso;
-    j["os"] = report.systemInfo.os;
-    j["display_server"] = report.systemInfo.displayServer;
-    j["desktop_environment"] = report.systemInfo.desktopEnvironment;
-    j["gpu"] = report.systemInfo.gpu;
-    j["has_root"] = report.systemInfo.hasRootPrivileges;
+    j["target"] = report.target == LaunchTarget::Player ? "player" : "studio";
+    j["root_privileges"] = system.hasRootPrivileges;
+    j["session_seconds"] = report.sessionSeconds;
+
+    j["tuxblox"]["release"] = releaseVersion().empty() ? "Unknown" : releaseVersion();
+    j["tuxblox"]["launcher_version"] = report.launcherVersion;
+    j["tuxblox"]["compat_version"] = report.compatVersion.empty() ? "Unknown" : report.compatVersion;
+    j["tuxblox"]["channel"] = settings.channel;
+    j["tuxblox"]["packaging"] = packagedFormName();
+    j["tuxblox"]["flags"] = tuxbloxFlagsJson();
+
+    j["system_information"]["os"] = system.os;
+    j["system_information"]["arch"] = hostArch();
+    j["system_information"]["display_server"] = system.displayServer;
+    j["system_information"]["desktop_environment"] = system.desktopEnvironment;
+
+    j["hardware_information"]["gpu"] = system.gpu;
+
+    j["roblox_info"]["player_version"] = "Unknown";
+    j["roblox_info"]["studio_version"] = "Unknown";
+
+    int droppedFlags = 0;
+    j["settings"]["tuxblox"]["channel"] = settings.channel;
+    j["settings"]["tuxblox"]["gpu"] = settings.gpu;
+    j["settings"]["tuxblox"]["language"] = settings.language;
+    j["settings"]["tuxblox"]["theme"] = settings.theme;
+    j["settings"]["tuxblox"]["vsync"] = settings.vsync;
+    j["settings"]["tuxblox"]["parallel_shader_compile"] = settings.parallelShaderCompile;
+    j["settings"]["tuxblox"]["webview_gpu"] = settings.webviewGpu;
+    j["settings"]["tuxblox"]["virtual_desktop"] = settings.virtualDesktop;
+    j["settings"]["tuxblox"]["debug_logging"] = settings.debugLogging;
+    j["settings"]["tuxblox"]["env_vars"] = envVarsJson(settings.envVars);
+    j["settings"]["tuxblox"]["fast_flags"]["player"] =
+        fastFlagsJson(settings.fastFlags.player, droppedFlags);
+    j["settings"]["tuxblox"]["fast_flags"]["studio"] =
+        fastFlagsJson(settings.fastFlags.studio, droppedFlags);
+    j["settings"]["tuxblox"]["fast_flags_dropped"] = droppedFlags;
+    j["settings"]["engine"] = nlohmann::json::object();
+
+    j["sync_mode"] = "Unknown";
+    j["tuxblox_exit_code"] = report.tuxbloxExitCode;
+    j["roblox_exit_code"] =
+        report.robloxExitCode ? nlohmann::json(*report.robloxExitCode) : nlohmann::json(nullptr);
+
+    j["log"]["bytes"] = nullptr;
+    j["log"]["truncated"] = false;
+    j["log"]["fault_lines"] = nlohmann::json::array();
     return j;
 }
 

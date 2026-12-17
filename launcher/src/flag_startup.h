@@ -61,20 +61,20 @@ void initLauncherFlags(const std::string& installDir);
 // waits for the server's answer, so doing it from a window tick would stall the window;
 // this is also the one list of what the launcher actually lets a flag decide.
 struct LauncherFlags {
-    bool christmasTheme = false;      // tbxFlagEnableChristmasTheme
-    bool geoTool = false;             // tbxFlagDisableGeoTool
-    bool crashTelemetry = false;      // tbxFlagDisableCrashTelemetry
-    bool robloxNextVersion = false;   // tbxFlagEnableRobloxNextVersionDownload
-    bool updater = true;              // tbxFlagDisableUpdater, which only this machine may set
-    bool followPromotedBuild = false; // tbxFlagEnableChannelToUpperChannelUpgradeOnBuildPromotion
-    bool translateWindowsShortcuts = true; // tbxFlagTranslateWindowsShortcuts
+    bool christmasTheme = false;      // tuxbloxEnableChristmasTheme
+    bool geoTool = false;             // tuxbloxDisableGeoTool
+    bool crashTelemetry = false;      // tuxbloxDisableCrashTelemetry
+    bool robloxNextVersion = false;   // tuxbloxEnableRobloxNextVersionDownload
+    bool updater = true;              // tuxbloxDisableUpdater, which only this machine may set
+    bool followPromotedBuild = false; // tuxbloxEnableChannelToUpperChannelUpgradeOnBuildPromotion
+    bool translateWindowsShortcuts = true; // tuxbloxTranslateWindowsShortcuts
     // How many of the Roblox installer's downloads run at once. 1 when the flag that
     // enables them is off, so the switch is "parallel or not" and the number is "how much".
     int robloxInstallerWorkers = 1;
     // What the server says the current documents are. Empty when it said nothing, which
     // is an install that has never reached the server and must not be nagged.
-    std::string privacyPolicyVersion;  // tbxStringPrivacyPolicyVersion
-    std::string termsOfUseVersion;     // tbxStringTermsOfUseVersion
+    std::string privacyPolicyVersion;  // tuxbloxPrivacyPolicyVersion
+    std::string termsOfUseVersion;     // tuxbloxTermsOfUseVersion
 };
 
 // Valid once initLauncherFlags() has run. Reading it before that answers the compiled-in

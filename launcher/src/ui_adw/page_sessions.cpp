@@ -898,12 +898,13 @@ void SessionsPage::onSaveChosen(GObject *pSource, GAsyncResult *pResult, gpointe
 void SessionsPage::sendSessionReport(const Session &session) {
     CrashReport report;
     report.launcherVersion = releaseVersion();
-    report.protonVersion = readInstalledCompatVersion(app_.installDir()).value_or("");
+    report.compatVersion = readInstalledCompatVersion(app_.installDir()).value_or("");
     report.target = session.target;
-    report.protonExitCode = 0;
+    report.tuxbloxExitCode = 0;
     report.robloxExitCode = std::nullopt;
     report.logPath = session.capturedLogPath;
     report.systemInfo = collectSystemInfo();
+    report.settings = app_.snapshot().settings;
 
     const ReportMessage told = reportResultMessage(uploadCrashReport(report));
     showErrorMessageBox(told.title, told.body);

@@ -17,6 +17,7 @@
 #include "release_file.h"
 
 #include "json.hpp"
+#include "release_stamp.h"
 
 #include <cctype>
 #include <cstdio>
@@ -514,9 +515,8 @@ std::optional<std::string> readComponentIdentity(const std::string& installDir,
 
     const std::optional<std::string> version =
         askBinaryVersion(installDir + "/" + layout->versionPath, "--version");
-    if (version.has_value() || name != "compat") return version;
-    // An install made before the layer's folder was renamed still has it under the old name.
-    return askBinaryVersion(installDir + "/proton/main", "--version");
+    if (!version.has_value()) return version;
+    return releaseFromVersionLine(*version);
 }
 
 std::optional<std::string> readComponentVersion(const std::string& installDir,
@@ -530,9 +530,10 @@ std::optional<std::string> readComponentVersion(const std::string& installDir,
     }
 
     const std::optional<std::string> version =
-        askBinaryVersion(installDir + "/" + layout->versionPath, "--component-version");
-    if (version.has_value() || name != "compat") return version;
-    return askBinaryVersion(installDir + "/proton/main", "--component-version");
+        askBinaryVersion(installDir + "/" + layout->versionPath, "--version");
+    if (!version.has_value()) return version;
+    const std::string component = componentFromVersionLine(*version);
+    return component.empty() ? *version : component;
 }
 
 int compareDottedVersions(const std::string& left, const std::string& right) {

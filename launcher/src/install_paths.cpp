@@ -80,13 +80,6 @@ std::string compatDirUnder(const std::string& installDir) {
     const std::string current = installDir + "/compat";
     if (access(current.c_str(), F_OK) == 0) return current;
 
-    // An install made before the compatibility layer was renamed has it under
-    // the old name, and so does one made from a release manifest that still
-    // names the artifact "proton". Accept that name when the current one is
-    // not there, so neither case has to be reinstalled.
-    const std::string legacy = installDir + "/proton";
-    if (access(legacy.c_str(), F_OK) == 0) return legacy;
-
     return current;
 }
 

@@ -152,7 +152,6 @@ void App::run() {
         const std::string dir = installDirOverride_.empty() ? installDir() : installDirOverride_;
         // An existing install directory means this run is an upgrade in
         // place, not a fresh install -- runs the exact same pipeline, just
-        // never wipes anything outside proton/ (and only after the
         // replacement is verified), and shows "Upgrading ..." wording
         // instead of refusing outright.
         const bool isUpgrade = fs::exists(dir);

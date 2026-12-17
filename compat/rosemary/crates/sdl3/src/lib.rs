@@ -237,6 +237,7 @@ struct Api {
     SDL_CloseGamepad: Option<unsafe extern "C" fn(Gamepad)>,
     SDL_GetGamepadName: Option<unsafe extern "C" fn(Gamepad) -> *const c_char>,
     SDL_GetGamepadVendor: Option<unsafe extern "C" fn(Gamepad) -> u16>,
+    SDL_GetGamepadType: Option<unsafe extern "C" fn(Gamepad) -> c_int>,
     SDL_GetGamepadProperties: Option<unsafe extern "C" fn(Gamepad) -> PropertiesId>,
     SDL_GetBooleanProperty: Option<unsafe extern "C" fn(PropertiesId, *const c_char, bool) -> bool>,
     SDL_GetGamepadAxis: Option<unsafe extern "C" fn(Gamepad, c_int) -> i16>,
@@ -499,6 +500,7 @@ fn api() -> Option<&'static Api> {
             SDL_CloseGamepad,
             SDL_GetGamepadName,
             SDL_GetGamepadVendor,
+            SDL_GetGamepadType,
             SDL_GetGamepadProperties,
             SDL_GetBooleanProperty,
             SDL_GetGamepadAxis,
@@ -1077,6 +1079,21 @@ pub mod usb_product {
     pub const XBOX_SERIES_CONTROLLER: u16 = 0x0b13;
 }
 
+/// `SDL_GamepadType`, as SDL classifies a pad from its own mapping database.
+pub mod gamepad_type {
+    pub const UNKNOWN: i32 = 0;
+    pub const STANDARD: i32 = 1;
+    pub const XBOX360: i32 = 2;
+    pub const XBOXONE: i32 = 3;
+    pub const PS3: i32 = 4;
+    pub const PS4: i32 = 5;
+    pub const PS5: i32 = 6;
+    pub const NINTENDO_SWITCH_PRO: i32 = 7;
+    pub const NINTENDO_SWITCH_JOYCON_LEFT: i32 = 8;
+    pub const NINTENDO_SWITCH_JOYCON_RIGHT: i32 = 9;
+    pub const NINTENDO_SWITCH_JOYCON_PAIR: i32 = 10;
+}
+
 /// The gamepad instance ids attached right now.
 pub fn gamepads() -> Vec<JoystickId> {
     let Some(api) = api() else {
@@ -1147,6 +1164,18 @@ pub unsafe fn gamepad_vendor(gamepad: Gamepad) -> u16 {
     match api().and_then(|a| a.SDL_GetGamepadVendor) {
         Some(get) => unsafe { get(gamepad) },
         None => 0,
+    }
+}
+
+/// A gamepad's [`gamepad_type`], or `UNKNOWN` when SDL cannot place it.
+///
+/// # Safety
+///
+/// As [`close_gamepad`].
+pub unsafe fn gamepad_type(gamepad: Gamepad) -> i32 {
+    match api().and_then(|a| a.SDL_GetGamepadType) {
+        Some(get) => unsafe { get(gamepad) },
+        None => gamepad_type::UNKNOWN,
     }
 }
 
@@ -3799,12 +3828,7 @@ pub mod video {
         }
     }
 
-    /// Let the host treat only `rects` of `window` as opaque, in its
-    /// coordinates, so alpha shows everywhere else. An empty list keeps the
-    /// whole window see-through.
-    ///
-    /// Wayland only: an X11 window's alpha is the visual's, settled when the
-    /// window was made.
+    /// Wayland only: let the host treat only `rects` of `window` as opaque.
     pub fn set_window_opaque_region(window: Window, rects: &[Rect]) -> bool {
         match host_is_wayland() {
             true => wayland_surface(window)
@@ -3813,11 +3837,7 @@ pub mod video {
         }
     }
 
-    /// Cut `window`'s frame to `bands`, in its coordinates. An empty list
-    /// restores the whole rectangle.
-    ///
-    /// X11 only: a Wayland window shows its own alpha, so its corners are
-    /// painted rather than cut.
+    /// X11 only: cut `window`'s frame to `bands`; an empty list restores it.
     pub fn set_window_corner_shape(window: Window, bands: &[Rect]) -> bool {
         match host_is_wayland() {
             true => false,

@@ -56,29 +56,69 @@ int main() {
     {
         CrashReport report;
         report.launcherVersion = "0.2.0";
-        report.protonVersion = "9.0-3";
+        report.compatVersion = "9.0-3";
         report.target = LaunchTarget::Player;
-        report.protonExitCode = 2;
+        report.tuxbloxExitCode = 2;
         report.robloxExitCode = -2147467260;
         report.logPath = "/tmp/whatever.log"; // unused by buildReportJson itself
+        report.sessionSeconds = 1764;
         report.systemInfo.os = "Arch Linux";
         report.systemInfo.displayServer = "Wayland";
         report.systemInfo.desktopEnvironment = "KDE";
         report.systemInfo.gpu = "NVIDIA 610.43.03 proprietary";
         report.systemInfo.hasRootPrivileges = false;
+        report.settings.channel = "canary";
+        report.settings.envVars =
+            "MESA_LOADER_DRIVER_OVERRIDE=zink\nBAD NAME=1\nBAR=2 ROBLOSECURITY=abcd1234\n"
+            "MY_API_TOKEN=zzzz9999\nSDL_VIDEODRIVER=x11\n";
+        report.settings.fastFlags.player = {{"FFlagDebugDisplayFPS", "true"},
+                                             {"FStringSecret", "do not send"},
+                                             {"NotAFlag", "x"}};
 
         auto j = buildReportJson(report, "2026-08-15T12:34:56Z");
-        assert(j.at("launcher_version").get<std::string>() == "0.2.0");
-        assert(j.at("proton_version").get<std::string>() == "9.0-3");
+        assert(j.at("schema_version").get<int>() == 2);
         assert(j.at("target").get<std::string>() == "player");
-        assert(j.at("proton_exit_code").get<int>() == 2);
-        assert(j.at("roblox_exit_code").get<int>() == -2147467260);
         assert(j.at("timestamp").get<std::string>() == "2026-08-15T12:34:56Z");
-        assert(j.at("os").get<std::string>() == "Arch Linux");
-        assert(j.at("display_server").get<std::string>() == "Wayland");
-        assert(j.at("desktop_environment").get<std::string>() == "KDE");
-        assert(j.at("gpu").get<std::string>() == "NVIDIA 610.43.03 proprietary");
-        assert(j.at("has_root").get<bool>() == false);
+        assert(j.at("root_privileges").get<bool>() == false);
+        assert(j.at("session_seconds").get<long>() == 1764);
+        assert(j.at("tuxblox").at("launcher_version").get<std::string>() == "0.2.0");
+        assert(j.at("tuxblox").at("compat_version").get<std::string>() == "9.0-3");
+        assert(j.at("tuxblox").at("channel").get<std::string>() == "canary");
+        const auto& flags = j.at("tuxblox").at("flags");
+        assert(flags.is_object());
+        for (auto it = flags.begin(); it != flags.end(); ++it) {
+            assert(it->is_boolean() || it->is_number_integer() ||
+                   it->get<std::string>() == "<string>");
+        }
+        assert(j.at("system_information").at("os").get<std::string>() == "Arch Linux");
+        assert(j.at("system_information").at("display_server").get<std::string>() == "Wayland");
+        assert(j.at("hardware_information").at("gpu").get<std::string>() ==
+               "NVIDIA 610.43.03 proprietary");
+        assert(j.at("tuxblox_exit_code").get<int>() == 2);
+        assert(j.at("roblox_exit_code").get<int>() == -2147467260);
+
+        // the server branches on these five being objects.
+        for (const char* key : {"system_information", "hardware_information", "roblox_info",
+                                "settings", "log"}) {
+            assert(j.at(key).is_object());
+        }
+
+        const auto& envVars = j.at("settings").at("tuxblox").at("env_vars");
+        assert(envVars.size() == 6);
+        assert(envVars.at("MESA_LOADER_DRIVER_OVERRIDE").get<std::string>() == "zink");
+        assert(envVars.at("SDL_VIDEODRIVER").get<std::string>() == "x11");
+        assert(envVars.at("BAR").get<std::string>() == "2");
+        assert(!envVars.contains("BAD NAME"));
+        assert(envVars.at("NAME").get<std::string>() == "1");
+        assert(envVars.at("ROBLOSECURITY").get<std::string>() == "<redacted>");
+        assert(envVars.at("MY_API_TOKEN").get<std::string>() == "<redacted>");
+        assert(j.dump().find("abcd1234") == std::string::npos);
+        assert(j.dump().find("zzzz9999") == std::string::npos);
+        const auto& player = j.at("settings").at("tuxblox").at("fast_flags").at("player");
+        assert(player.at("FFlagDebugDisplayFPS").get<std::string>() == "true");
+        assert(player.at("FStringSecret").get<std::string>() == "<string>");
+        assert(!player.contains("NotAFlag"));
+        assert(j.at("settings").at("tuxblox").at("fast_flags_dropped").get<int>() == 1);
 
         // The full log now travels as its own multipart file part, not
         // embedded/truncated into this JSON -- must never reappear here.
@@ -91,12 +131,14 @@ int main() {
     {
         CrashReport report;
         report.target = LaunchTarget::Studio;
-        report.protonExitCode = 1;
+        report.tuxbloxExitCode = 1;
         report.robloxExitCode = std::nullopt;
 
         auto j = buildReportJson(report, "2026-08-15T00:00:00Z");
         assert(j.at("target").get<std::string>() == "studio");
         assert(j.at("roblox_exit_code").is_null());
+        assert(j.at("tuxblox").at("compat_version").get<std::string>() == "Unknown");
+        assert(!j.at("tuxblox").at("release").get<std::string>().empty());
     }
 
     printf("crash_report: all tests passed\n");

@@ -88,12 +88,8 @@ CliOptions parseArgs(int argc, const char* const* argv) {
             options.headless = true;
         } else if (arg == "--nolaunch") {
             options.noLaunch = true;
-        } else if (arg == "--help" || arg == "-h") {
-            options.help = true;
         } else if (arg == "--version") {
             options.version = true;
-        } else if (arg == "--component-version") {
-            options.componentVersion = true;
         } else if (arg == "--latest") {
             // What this now names is the default. Still accepted so a handoff from a launcher that
             // predates this change keeps working rather than failing on an unknown flag.
@@ -168,39 +164,5 @@ CliOptions parseArgs(int argc, const char* const* argv) {
     return options;
 }
 
-std::string usageText() {
-    return i18n::tr(
-        "Usage: TuxBloxInstaller [options]\n"
-        "\n"
-        "Installs TuxBlox, upgrading an existing install in place if one is\n"
-        "found, then starts the TuxBlox Launcher. Installs into ~/.tuxblox\n"
-        "unless --dir says otherwise. Installs the newest release on its\n"
-        "channel unless told otherwise.\n"
-        "\n"
-        "Options:\n"
-        "  --dir <path>       Absolute path to install into, instead of\n"
-        "                     ~/.tuxblox.\n"
-        "  --allow-root       Allow installing as root, which is not\n"
-        "                     recommended.\n"
-        "  --headless         Report progress on the terminal instead of\n"
-        "                     opening a window. Needs no display.\n"
-        "  --nolaunch         Don't start the launcher once the install\n"
-        "                     finishes.\n"
-        "  --uninstall        Remove TuxBlox from this system instead of\n"
-        "                     installing it.\n"
-        "  --channel <name>   Release channel to install from (default: the\n"
-        "                     channel this installer was built for).\n"
-        "  --release <ver>    Install a specific release, e.g. 3.6.0.1, instead\n"
-        "                     of the newest one.\n"
-        "  --release-file <p> Install the release described by a file already on\n"
-        "                     disk. Used by the launcher when it hands over an\n"
-        "                     update it has already resolved.\n"
-        "  --language <code>  Interface language: en, pt_BR or es.\n"
-        "  --latest           Accepted and ignored: installing the newest release\n"
-        "                     instead of this installer's own version.\n"
-        "  --version          Show the release it installs and exit.\n"
-        "  --component-version Show the installer's own version and exit.\n"
-        "  -h, --help         Show this help and exit.\n");
-}
 
 } // namespace tuxblox

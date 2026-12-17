@@ -26,6 +26,8 @@ long bootTimeSeconds(const std::string& procRoot);
 // When this process started, as a unix time, or zero if it is gone.
 std::time_t processStartTime(const std::string& procRoot, int pid);
 
+int processParentPid(const std::string& procRoot, int pid);
+
 // How much memory this process is actually holding, in bytes, or zero if it is gone.
 unsigned long long processResidentBytes(const std::string& procRoot, int pid);
 

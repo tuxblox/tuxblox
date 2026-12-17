@@ -23,24 +23,12 @@
 
 namespace tuxblox {
 
-std::optional<std::string> ownExePath();
-
 // where Roblox keeps its installed versions inside the virtual drive.
 std::string robloxVersionsDir(const std::string& installDir);
-
-bool robloxInstallerDoesFirstInstall(const std::string& installDir, LaunchTarget target);
 
 // a version without Roblox's own installer cannot update itself.
 void ensureVersionInstallers(const std::string& installDir, LaunchTarget target);
 
-bool canRunUpdateCheck(const std::optional<std::string>& exe);
-
-// the "NAME=VALUE" pairs the check is run with.
-std::vector<std::string> updateEnvironment(const std::string& installDir, LaunchTarget target);
-
-void runRobloxUpdateCheck(const std::string& installDir, LaunchTarget target);
-
-void removeSupersededVersions(const std::string& installDir, LaunchTarget target,
-                               const std::string& keepHash);
+void ensureRobloxCanSelfUpdate(const std::string& installDir, LaunchTarget target);
 
 } // namespace tuxblox
