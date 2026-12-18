@@ -1941,11 +1941,22 @@ fn fast_direct_scene(
 /// Direct opaque presents have nothing to coalesce, so they do not wait for
 /// the multi-layer Core Animation batching heuristic.
 fn pending_batch_delay(swapchain: &Swapchain) -> Duration {
-    if swapchain.direct.is_some() {
+    if swapchain.direct.is_some() || !waits_for_display(swapchain) {
         Duration::ZERO
     } else {
         swapchain.compositor_batch_delay
     }
+}
+
+/// Whether this window's layers still want their frames timed to the display.
+///
+/// `-[CAMetalLayer setDisplaySyncEnabled:NO]` is how a program uncaps its
+/// frame rate, so batching its presents is the one thing it asked against.
+fn waits_for_display(swapchain: &Swapchain) -> bool {
+    swapchain.layers.iter().all(|&layer| {
+        // SAFETY: the window's own layers, live while the swapchain holds them.
+        unsafe { appkit::layer::display_sync_of(layer as objc::object::Id) }
+    })
 }
 
 // A static window must not permanently reserve one of a CAMetalLayer's three
