@@ -1363,6 +1363,7 @@ mod tests {
         _lock: std::sync::MutexGuard<'static, ()>,
         associated: bool,
         recentring: Option<Recentring>,
+        deferred: bool,
     }
 
     impl MouseState {
@@ -1376,6 +1377,7 @@ mod tests {
                     &mut *RECENTRING.lock().unwrap_or_else(|e| e.into_inner()),
                     recentring,
                 ),
+                deferred: RELEASE_DEFERRED.swap(false, std::sync::atomic::Ordering::AcqRel),
             }
         }
     }
@@ -1384,6 +1386,7 @@ mod tests {
         fn drop(&mut self) {
             *RECENTRING.lock().unwrap_or_else(|e| e.into_inner()) = self.recentring;
             ASSOCIATED.store(self.associated, std::sync::atomic::Ordering::Release);
+            RELEASE_DEFERRED.store(self.deferred, std::sync::atomic::Ordering::Release);
         }
     }
 
@@ -1413,6 +1416,28 @@ mod tests {
         let _state = MouseState::take(true, camera_recentre(stale));
         assert_eq!(unsafe { CGAssociateMouseAndMouseCursorPosition(1) }, 0);
         assert!(!recentring(), "an idle recentre outlived the association");
+    }
+
+    #[test]
+    fn a_held_off_release_is_made_once_the_recentre_goes_idle() {
+        let _state = MouseState::take(true, camera_recentre(std::time::Instant::now()));
+        RELEASE_DEFERRED.store(true, std::sync::atomic::Ordering::Release);
+
+        service_mouse_association();
+        assert!(recentring(), "the retry took a recentre that was still live");
+        assert!(
+            RELEASE_DEFERRED.load(std::sync::atomic::Ordering::Acquire),
+            "the release was dropped instead of kept for later"
+        );
+
+        *RECENTRING.lock().unwrap_or_else(|e| e.into_inner()) =
+            camera_recentre(std::time::Instant::now() - 2 * RECENTRE_IDLE);
+        service_mouse_association();
+        assert!(!recentring(), "the release never reached the idle recentre");
+        assert!(
+            !RELEASE_DEFERRED.load(std::sync::atomic::Ordering::Acquire),
+            "the release stayed pending after it was made"
+        );
     }
 
     #[test]
@@ -2112,6 +2137,7 @@ pub fn apply_mouse_association() {
     // itself, so the hint is what stops it from making that decision twice.
     sdl3::video::set_hint(sdl3::video::HINT_RELATIVE_CURSOR_VISIBLE, c"1");
     let mut changed = false;
+    let mut deferred = false;
     for window in crate::window::sdl_windows() {
         if !relative {
             // Remove the X11 lock before SDL releases relative mode and the
@@ -2120,6 +2146,9 @@ pub fn apply_mouse_association() {
         }
         let owned =
             held == Some(sdl3::video::window_id(window)) || recentred == Some(window as usize);
+        if owned && !relative && sdl3::video::relative_mouse_mode(window) {
+            deferred = true;
+        }
         if !owned && sdl3::video::relative_mouse_mode(window) != relative {
             if !relative {
                 // SDL's restore point; the physical warp follows the loop.
@@ -2147,6 +2176,34 @@ pub fn apply_mouse_association() {
     }
     if changed {
         forget_relative_warp();
+    }
+    RELEASE_DEFERRED.store(deferred, std::sync::atomic::Ordering::Release);
+}
+
+/// A release an owning recentre or edge hold held off, still to be made.
+static RELEASE_DEFERRED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Make a release that was held off, once what owned the window has let go.
+///
+/// Without this the cursor stays captured: a game recentres every frame, so its
+/// release lands inside [`RECENTRE_IDLE`] and is skipped, and nothing asks
+/// again until the guest disassociates or the window takes focus afresh.
+pub fn service_mouse_association() {
+    if !RELEASE_DEFERRED.load(std::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    if !mouse_is_associated() {
+        RELEASE_DEFERRED.store(false, std::sync::atomic::Ordering::Release);
+        return;
+    }
+    let owner_let_go = {
+        let hold = EDGE_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+        let state = RECENTRING.lock().unwrap_or_else(|e| e.into_inner());
+        hold.is_none() && !state.is_some_and(|r| r.active && r.at.elapsed() <= RECENTRE_IDLE)
+    };
+    if owner_let_go {
+        apply_mouse_association();
     }
 }
 
