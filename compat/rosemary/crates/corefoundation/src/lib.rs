@@ -38,18 +38,21 @@ pub mod uuid;
 
 /// Install the classes this crate owns. Idempotent.
 pub fn bootstrap() {
-    objc::bootstrap();
-    string::class();
-    string::constant_class();
-    collections::array_class();
-    collections::set_class();
-    collections::dictionary_class();
-    collections::number_class();
-    collections::boolean_class();
-    collections::data_class();
-    url::class();
-    uuid::class();
-    stream::class();
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        objc::bootstrap();
+        string::class();
+        string::constant_class();
+        collections::array_class();
+        collections::set_class();
+        collections::dictionary_class();
+        collections::number_class();
+        collections::boolean_class();
+        collections::data_class();
+        url::class();
+        uuid::class();
+        stream::class();
+    });
 }
 
 exports::exports! {
