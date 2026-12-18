@@ -1742,6 +1742,9 @@ pub(crate) fn forget_recentring() {
 #[allow(non_snake_case)]
 pub unsafe extern "C" fn CGAssociateMouseAndMouseCursorPosition(connected: u32) -> i32 {
     let was = ASSOCIATED.swap(connected != 0, std::sync::atomic::Ordering::AcqRel);
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: mouse association {was} -> {}", connected != 0);
+    }
     // The cursor stops where it is, which is what the guest is told from here.
     if connected == 0 && was {
         crate::event::settle_pointer();
@@ -2149,6 +2152,11 @@ pub fn apply_mouse_association() {
         if owned && !relative && sdl3::video::relative_mouse_mode(window) {
             deferred = true;
         }
+        if crate::cursor::tracing() && sdl3::video::relative_mouse_mode(window) != relative {
+            eprintln!("rosemary: appkit: window {} relative mode -> {relative}{}",
+                      sdl3::video::window_id(window),
+                      if owned { ", held off by its owner" } else { "" });
+        }
         if !owned && sdl3::video::relative_mouse_mode(window) != relative {
             if !relative {
                 // SDL's restore point; the physical warp follows the loop.
@@ -2202,6 +2210,10 @@ pub fn service_mouse_association() {
         let state = RECENTRING.lock().unwrap_or_else(|e| e.into_inner());
         hold.is_none() && !state.is_some_and(|r| r.active && r.at.elapsed() <= RECENTRE_IDLE)
     };
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: a held off release is {}",
+                  if owner_let_go { "going through" } else { "still waiting" });
+    }
     if owner_let_go {
         apply_mouse_association();
     }
