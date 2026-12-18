@@ -1637,6 +1637,9 @@ fn recentre(window: sdl3::Window, point: (f32, f32)) -> bool {
         }
         // A warp anywhere else is a real one: the user has to see it.
         Some(r) if r.active => {
+            if crate::cursor::tracing() {
+                eprintln!("rosemary: appkit: recentring ends, the guest warped elsewhere");
+            }
             sdl3::video::set_relative_mouse_mode(r.window as sdl3::Window, false);
         }
         Some(r)
@@ -1646,6 +1649,10 @@ fn recentre(window: sdl3::Window, point: (f32, f32)) -> bool {
                 && button_held() =>
         {
             sdl3::video::set_hint(sdl3::video::HINT_RELATIVE_CURSOR_VISIBLE, c"1");
+            if crate::cursor::tracing() {
+                eprintln!("rosemary: appkit: recentring starts on window {}",
+                          sdl3::video::window_id(window));
+            }
             if sdl3::video::set_relative_mouse_mode(window, true) {
                 forget_relative_warp();
                 *state = Some(Recentring {
@@ -1702,6 +1709,9 @@ pub(crate) fn end_recentring_if_idle(from: (f32, f32)) -> bool {
     let Some(r) = ended else {
         return false;
     };
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: recentring ends, the guest stopped warping");
+    }
     let window = r.window as sdl3::Window;
     let local = crate::event::pointer_position();
     // Before relative mode ends, or SDL exposes the position it integrated.
@@ -1722,6 +1732,9 @@ pub(crate) fn forget_recentring() {
     let Some(r) = RECENTRING.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         return;
     };
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: recentring dropped, the window lost focus");
+    }
     if r.active {
         sdl3::video::set_relative_mouse_mode(r.window as sdl3::Window, false);
     }
