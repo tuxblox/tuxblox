@@ -3756,6 +3756,10 @@ pub(crate) fn window_state_changed(receiver: Id) -> Option<&'static str> {
         refresh_idle_opengl_clip(window_of(receiver).sdl);
     }
     if entered {
+        // SDL resets the pointer across the transition, and a window that is
+        // already focused gets no focus event afterwards to put it back.
+        crate::cursor::sync_visibility();
+        crate::screen::apply_mouse_association();
         crate::screen::confine_pointer(receiver);
         apply_mouse_confinement(receiver);
     }
