@@ -184,6 +184,7 @@ nlohmann::json buildReportJson(const CrashReport& report, const std::string& tim
     j["settings"]["tuxblox"]["parallel_shader_compile"] = settings.parallelShaderCompile;
     j["settings"]["tuxblox"]["webview_gpu"] = settings.webviewGpu;
     j["settings"]["tuxblox"]["virtual_desktop"] = settings.virtualDesktop;
+    j["settings"]["tuxblox"]["wine_file_dialog"] = settings.wineFileDialog;
     j["settings"]["tuxblox"]["debug_logging"] = settings.debugLogging;
     j["settings"]["tuxblox"]["env_vars"] = envVarsJson(settings.envVars);
     j["settings"]["tuxblox"]["fast_flags"]["player"] =

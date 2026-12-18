@@ -455,6 +455,12 @@ fn agent() -> &'static ureq::Agent {
         ureq::Agent::config_builder()
             .user_agent(concat!("rosemary/", env!("CARGO_PKG_VERSION")))
             .http_status_as_error(false)
+            // ureq keeps 10 idle connections and 3 per host. A client loading a
+            // place asks a handful of CDN hosts for hundreds of assets at once,
+            // so at that size nearly every one of them pays a fresh TLS
+            // handshake and the connection is then dropped instead of reused.
+            .max_idle_connections(128)
+            .max_idle_connections_per_host(32)
             .build()
             .into()
     })

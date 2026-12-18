@@ -85,14 +85,11 @@ modules:
           - shared/ui/libadwaita
 
       # The components are copied in already built, because nothing in this sandbox can build them:
-      # the layer needs podman and the interface stack takes an hour. The source above skips build,
-      # so these four are the only way in and cannot arrive twice.
+      # the layer needs podman. The source above skips build, so these three are the only way in
+      # and cannot arrive twice. The interface libraries are inside the launcher and need no entry.
       - type: dir
         path: ../../build/native/compat
         dest: prebuilt/compat
-      - type: dir
-        path: ../../build/native/libtuxblox
-        dest: prebuilt/libtuxblox
       - type: file
         path: ../../build/native/TuxBloxLauncher
         dest: prebuilt

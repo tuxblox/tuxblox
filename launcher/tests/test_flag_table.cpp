@@ -23,9 +23,7 @@ int main() {
     using namespace tuxblox;
 
     {
-        assert(isFlagName("tuxbloxEnableChristmasTheme"));
         assert(isFlagName("tuxbloxMacMenuBar"));
-        assert(isFlagName("tuxbloxEnableChristmasTheme"));   // still read, for published sets
         assert(!isFlagName("somethingElse"));
         assert(!isFlagName("tuxblox"));   // a prefix and nothing else is not a name
         assert(!isFlagName(""));
@@ -73,7 +71,6 @@ int main() {
         assert(isLocalOnlyFlag("tuxbloxDisableUpdater"));
         // Read before any route has loaded the flags, so a value from the server could not be seen anyway.
         assert(isLocalOnlyFlag("tuxbloxBypassSystemRequirements"));
-        assert(!isLocalOnlyFlag("tuxbloxEnableChristmasTheme"));
         assert(parseFlagJson(R"({"tuxbloxDisableUpdater":true})", true).empty());
         assert(parseFlagJson(R"({"tuxbloxDisableUpdater":true})", false).size() == 1);
         // The rest of a server answer survives its presence.

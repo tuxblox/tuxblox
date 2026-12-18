@@ -336,7 +336,6 @@ void HomePage::onLaunchClicked(GtkButton *pButton, gpointer data) {
     }
     pSelf->beginLaunchCooldown(card);
     pSelf->app_.requestLaunch(static_cast<LaunchTarget>(target));
-    pSelf->app_.setActiveTab(Tab::Sessions);
 }
 
 void HomePage::onShowClicked(GtkButton *pButton, gpointer data) {

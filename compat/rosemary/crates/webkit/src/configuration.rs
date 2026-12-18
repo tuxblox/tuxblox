@@ -15,6 +15,8 @@ pub struct Configuration {
     data_store: usize,
     preferences: usize,
     pub application_name: Option<String>,
+    /// `WKAudiovisualMediaTypes`, kept whole so the getter answers what was set.
+    media_types_needing_gesture: usize,
 }
 
 #[derive(Clone)]
@@ -283,6 +285,27 @@ object_property!(
 object_property!(preferences_object, set_preferences, preferences, || {
     new_object(preferences_class())
 });
+
+unsafe extern "C" fn set_media_types_needing_gesture(receiver: Id, _sel: Sel, value: usize) {
+    // SAFETY: a configuration.
+    if let Some(c) = unsafe { configuration(receiver) } {
+        c.media_types_needing_gesture = value;
+    }
+}
+
+unsafe extern "C" fn media_types_needing_gesture(receiver: Id, _sel: Sel) -> usize {
+    // SAFETY: a configuration.
+    unsafe { configuration(receiver) }.map_or(0, |c| c.media_types_needing_gesture)
+}
+
+/// Whether media in this configuration's views waits for a click to play.
+///
+/// # Safety
+///
+/// `configuration` must be null or an object this runtime allocated.
+pub unsafe fn media_needs_gesture(configuration: Id) -> bool {
+    unsafe { self::configuration(configuration) }.is_some_and(|c| c.media_types_needing_gesture != 0)
+}
 
 unsafe extern "C" fn set_application_name(receiver: Id, _sel: Sel, value: Id) {
     // SAFETY: a configuration.
@@ -636,6 +659,8 @@ pub fn install() {
         "setPreferences:" => set_preferences, c"v24@0:8@16";
         "applicationNameForUserAgent" => application_name, c"@16@0:8";
         "setApplicationNameForUserAgent:" => set_application_name, c"v24@0:8@16";
+        "mediaTypesRequiringUserActionForPlayback" => media_types_needing_gesture, c"Q16@0:8";
+        "setMediaTypesRequiringUserActionForPlayback:" => set_media_types_needing_gesture, c"v24@0:8Q16";
     });
 
     let controller = controller_class();

@@ -44,6 +44,7 @@ struct Settings {
     bool webviewGpu = true;
     bool noRollback = false;
     bool virtualDesktop = false;
+    bool wineFileDialog = false;
     bool debugLogging = false;
     bool vsync = true;
     bool parallelShaderCompile = true;

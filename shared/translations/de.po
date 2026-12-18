@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tuxblox\n"
 "Report-Msgid-Bugs-To: cherry@tuxblox.net\n"
-"POT-Creation-Date: 2026-12-17 22:06+0300\n"
+"POT-Creation-Date: 2026-12-17 22:49+0300\n"
 "Language-Team: German\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
@@ -1156,6 +1156,9 @@ msgid "Upgrading {0}"
 msgstr ""
 
 msgid "Uptime"
+msgstr ""
+
+msgid "Use Wine file manager for Studio"
 msgstr ""
 
 msgid "VARIABLE=value"

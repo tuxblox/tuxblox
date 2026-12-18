@@ -22,7 +22,6 @@
 #include "flag_startup.h"
 #include "i18n.h"
 #include "open_url.h"
-#include "seasonal.h"
 #include "session_facts.h"
 #include "packaged_form.h"
 #include "version.h"
@@ -39,12 +38,10 @@ const char *const Channels[] = {"stable", "canary", "experimental"};
 const char *const ChannelLabels[] = {"Stable", "Canary", "Experimental"};
 
 // what settings.json stores, in the order the dropdown offers them
-const char *const Themes[] = {"system", "dark", "grey", "light", "christmas"};
-const char *const ThemeLabels[] = {"System theme", "Moon Dark", "Grey", "Light", "Christmas"};
+const char *const Themes[] = {"system", "grey", "light"};
+const char *const ThemeLabels[] = {"System theme", "Dark", "Light"};
 
-size_t themeCount() {
-    return christmasThemeAvailable() && launcherFlags().christmasTheme ? 5 : 4;
-}
+size_t themeCount() { return G_N_ELEMENTS(Themes); }
 
 std::string automaticGpuLabel(const std::vector<GpuDevice> &gpus) {
     if (gpus.empty()) return i18n::tr("Automatic");
@@ -129,7 +126,12 @@ GtkWidget *SettingsPage::settingRow(const std::string &title, const std::string 
     gtk_widget_set_hexpand(pText, TRUE);
     gtk_widget_set_valign(pText, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(pText), pTitleRow);
-    if (!subtitle.empty()) gtk_box_append(GTK_BOX(pText), tbxLabel(subtitle, "tbx-row-subtitle"));
+    if (!subtitle.empty()) {
+        GtkWidget *pSubtitle = tbxLabel(subtitle, "tbx-row-subtitle");
+        gtk_label_set_wrap(GTK_LABEL(pSubtitle), TRUE);
+        gtk_label_set_wrap_mode(GTK_LABEL(pSubtitle), PANGO_WRAP_WORD_CHAR);
+        gtk_box_append(GTK_BOX(pText), pSubtitle);
+    }
 
     gtk_widget_set_valign(pControl, GTK_ALIGN_CENTER);
 
@@ -232,6 +234,7 @@ void SettingsPage::buildEnvironment() {
               &Settings::webviewGpu);
     toggleRow(card, i18n::tr("Virtual Desktop Mode"),
               i18n::tr("Run Roblox Studio in a separate window that acts as a desktop"), &Settings::virtualDesktop);
+    toggleRow(card, i18n::tr("Use Wine file manager for Studio"), "", &Settings::wineFileDialog);
 
     pEnvironment_ = gtk_entry_new();
     gtk_entry_set_placeholder_text(GTK_ENTRY(pEnvironment_), i18n::tr("VARIABLE=value"));

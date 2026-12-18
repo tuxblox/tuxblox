@@ -129,6 +129,7 @@ api! {
     webkit_settings_set_allow_file_access_from_file_urls: fn(Ptr, c_int);
     webkit_settings_set_allow_universal_access_from_file_urls: fn(Ptr, c_int);
     webkit_settings_set_enable_write_console_messages_to_stdout: fn(Ptr, c_int);
+    webkit_settings_set_media_playback_requires_user_gesture: fn(Ptr, c_int);
     webkit_web_view_load_request: fn(Ptr, Ptr);
     webkit_uri_request_new: fn(*const c_char) -> Ptr;
     webkit_uri_request_get_http_headers: fn(Ptr) -> Ptr;

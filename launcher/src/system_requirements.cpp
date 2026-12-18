@@ -15,15 +15,23 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "system_requirements.h"
+#include "FlagManager.h"
 #include "i18n.h"
+#include "install_paths.h"
+#include <cstdint>
+#include <cstring>
 #include <dlfcn.h>
 #include <fstream>
 #include <sstream>
 #include <sys/utsname.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace tuxblox {
 
 namespace {
+
+bool g_vulkanRunsDxvk = true;
 
 // The published floors, as documented at tuxblox.net/docs.
 constexpr int kMinimumKernelMajor = 6;
@@ -63,6 +71,71 @@ std::string readWholeFile(const std::string& path) {
     std::ostringstream out;
     out << file.rdbuf();
     return out.str();
+}
+
+struct MiniInstanceCreateInfo {
+    uint32_t sType;
+    const void* pNext;
+    uint32_t flags;
+    const void* pApplicationInfo;
+    uint32_t enabledLayerCount;
+    const char* const* ppEnabledLayerNames;
+    uint32_t enabledExtensionCount;
+    const char* const* ppEnabledExtensionNames;
+};
+
+// returns 0 when some device reports Vulkan 1.3 or newer
+int probeVulkanInChild() {
+    void* pLib = dlopen(kVulkanLibrary, RTLD_LAZY | RTLD_LOCAL);
+    if (pLib == nullptr) return 1;
+
+    using CreateFn = int32_t (*)(const MiniInstanceCreateInfo*, const void*, void**);
+    using EnumerateFn = int32_t (*)(void*, uint32_t*, void**);
+    using PropertiesFn = void (*)(void*, void*);
+
+    auto create = reinterpret_cast<CreateFn>(dlsym(pLib, "vkCreateInstance"));
+    auto enumerate = reinterpret_cast<EnumerateFn>(dlsym(pLib, "vkEnumeratePhysicalDevices"));
+    auto properties = reinterpret_cast<PropertiesFn>(dlsym(pLib, "vkGetPhysicalDeviceProperties"));
+    if (create == nullptr || enumerate == nullptr || properties == nullptr) return 1;
+
+    MiniInstanceCreateInfo info{};
+    info.sType = 1;
+    void* pInstance = nullptr;
+    if (create(&info, nullptr, &pInstance) != 0 || pInstance == nullptr) return 1;
+
+    uint32_t count = 0;
+    if (enumerate(pInstance, &count, nullptr) != 0 || count == 0) return 1;
+    if (count > 16) count = 16;
+    void* devices[16] = {};
+    if (enumerate(pInstance, &count, devices) != 0) return 1;
+
+    for (uint32_t at = 0; at < count; ++at) {
+        // apiVersion is the first field of the properties struct in every Vulkan
+        alignas(8) unsigned char buffer[2048];
+        std::memset(buffer, 0, sizeof(buffer));
+        properties(devices[at], buffer);
+
+        uint32_t version = 0;
+        std::memcpy(&version, buffer, sizeof(version));
+        const uint32_t major = (version >> 22) & 0x7F;
+        const uint32_t minor = (version >> 12) & 0x3FF;
+        if (major > 1 || (major == 1 && minor >= 3)) return 0;
+    }
+    return 1;
+}
+
+// a driver that hangs or faults must not take the launcher with it
+bool vulkanDevicesReach13() {
+    const pid_t child = fork();
+    if (child < 0) return true;
+    if (child == 0) {
+        alarm(10);
+        _exit(probeVulkanInChild());
+    }
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 bool canLoadLibrary(const char* pName) {
@@ -144,9 +217,22 @@ SystemFacts collectSystemFacts() {
     // Opened, not used: this asks whether a Vulkan driver is installed at all, which is cheap. Creating
     // an instance to ask whether it works would mean loading the graphics driver into the launcher.
     facts.vulkanLoadable = canLoadLibrary(kVulkanLibrary);
+    facts.vulkanRunsDxvk = facts.vulkanLoadable && vulkanDevicesReach13();
+    g_vulkanRunsDxvk = facts.vulkanRunsDxvk;
 
     return facts;
 }
+
+bool bypassesSystemRequirements() {
+    std::string dir;
+    try {
+        dir = installDir();
+    } catch (...) {
+    }
+    return flagBoolOffline(dir, "tuxbloxBypassSystemRequirements");
+}
+
+bool vulkanRunsDxvk() { return g_vulkanRunsDxvk; }
 
 std::string unsupportedSystemMessage(const std::vector<UnmetRequirement>& unmet) {
     if (unmet.empty()) return "";

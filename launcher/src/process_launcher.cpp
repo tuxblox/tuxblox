@@ -230,6 +230,7 @@ bool TrackedProcess::start(const std::vector<std::string>& argv, const std::vect
             }
         }
 
+        clearInheritedQtEnvironment();
         for (const auto& kv : env) {
             auto pos = kv.find('=');
             if (pos != std::string::npos) {
@@ -403,6 +404,7 @@ bool launchRegistryEditor(const std::string& installDir) {
     if (outer == 0) {
         if (fork() == 0) {
             setsid();
+            clearInheritedQtEnvironment();
             for (const std::string& pair : env) {
                 const size_t equals = pair.find('=');
                 if (equals != std::string::npos) {
@@ -448,8 +450,6 @@ static void macClientEnv(LaunchTarget target, const std::string& installDir,
     env.push_back("TUXBLOX_WEBVIEW_GPU=0");
     // the desktop draws the window, never the client.
     env.push_back("ROSEMARY_DECORATIONS=server");
-    env.push_back(std::string("ROSEMARY_REJECT_CUSTOM_TITLEBAR=") +
-                  (flagBool("tuxbloxMacRejectCustomTopbars") ? "1" : "0"));
     env.push_back(std::string("ROSEMARY_PLAIN_CTRL_CLICK=") +
                   (flagBool("tuxbloxMacPlainCtrlClick") ? "1" : "0"));
     if (const std::string icons = windowControlIconsPath(); !icons.empty()) {

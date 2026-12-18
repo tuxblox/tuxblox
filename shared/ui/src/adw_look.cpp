@@ -19,7 +19,6 @@
 #include "adw_env.h"
 #include "host_icons.h"
 #include "palette.h"
-#include "seasonal.h"
 #include "svg_raster.h"
 
 #include <algorithm>
@@ -41,12 +40,10 @@ namespace tuxblox {
 namespace {
 
 bool isKnownTheme(const std::string &theme) {
-    if (theme == "christmas") return christmasThemeAvailable();
-    return theme == "system" || theme == "dark" || theme == "grey" || theme == "light";
+    return theme == "system" || theme == "grey" || theme == "light";
 }
 
 AdwColorScheme colourSchemeFor(const std::string &theme) {
-    if (theme == "dark" || theme == "christmas") return ADW_COLOR_SCHEME_FORCE_DARK;
     if (theme == "light") return ADW_COLOR_SCHEME_FORCE_LIGHT;
     if (theme == "grey") return ADW_COLOR_SCHEME_PREFER_DARK;
     return ADW_COLOR_SCHEME_DEFAULT;
@@ -57,13 +54,11 @@ std::string CurrentTheme = "system";
 
 void loadPalette() {
     if (pPalette == nullptr) return;
-    std::string css;
-    if (CurrentTheme == "christmas") {
-        css = std::string(christmasPaletteCss()) + paletteStylesCss();
-    } else if (CurrentTheme != "grey") {
-        const bool dark = CurrentTheme == "dark" ||
-                          (CurrentTheme == "system" && adw_style_manager_get_dark(adw_style_manager_get_default()));
-        css = std::string(dark ? darkPaletteCss() : lightPaletteCss()) + paletteStylesCss();
+    // grey takes libadwaita's own colours, but the widget rules still apply to it
+    std::string css = paletteStylesCss();
+    if (CurrentTheme != "grey") {
+        const bool dark = adw_style_manager_get_dark(adw_style_manager_get_default());
+        css = std::string(dark ? darkPaletteCss() : lightPaletteCss()) + css;
     }
     gtk_css_provider_load_from_string(pPalette, css.c_str());
 }

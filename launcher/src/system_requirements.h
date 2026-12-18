@@ -31,6 +31,7 @@ struct SystemFacts {
     std::string kernelRelease;      // uname()'s release, e.g. "6.14.2-arch1-1"
     std::string nvidiaProcContent;  // /proc/driver/nvidia/version, empty when there is no NVIDIA driver
     bool vulkanLoadable = true;     // libvulkan.so.1 could be opened
+    bool vulkanRunsDxvk = true;     // some device reports Vulkan 1.3, which DXVK needs
 };
 
 // Whether `release` names a kernel older than major.minor.
@@ -55,6 +56,12 @@ bool versionIsOlder(const std::string& version, const std::string& minimum);
 // amount of memory or disk a machine has says nothing certain about whether Roblox will run on it, so
 // neither is ever a reason to refuse.
 std::vector<UnmetRequirement> unmetRequirements(const SystemFacts& facts);
+
+// Whether DirectX and Metal can work here. Set by collectSystemFacts, true until then.
+bool vulkanRunsDxvk();
+
+// Whether the flag that turns the requirement checks off is set.
+bool bypassesSystemRequirements();
 
 // This machine. Never throws: anything unreadable is left empty, which no check treats as a failure.
 SystemFacts collectSystemFacts();

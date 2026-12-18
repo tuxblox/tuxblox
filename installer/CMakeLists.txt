@@ -220,7 +220,6 @@ if(TUXBLOX_UI_STACK_DEV)
         ${TUXBLOX_UI_SRC}/host_icons.cpp
         ${TUXBLOX_UI_SRC}/svg_raster.cpp
         ${TUXBLOX_UI_SRC}/palette.cpp
-        ${TUXBLOX_UI_SRC}/seasonal.cpp
     )
     target_include_directories(TuxBloxInstaller-ui PRIVATE
         ${CMAKE_BINARY_DIR}/generated ${TUXBLOX_UI_SRC} ${ADWAITA_INCLUDE_DIRS})

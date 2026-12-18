@@ -19,7 +19,9 @@
 
 #include "ui_icons.h"
 #include "asset_roblox_player.h"
+#include "asset_roblox_player_app.h"
 #include "asset_roblox_studio.h"
+#include "asset_roblox_studio_app.h"
 #include "flag_startup.h"
 #include "mac_client.h"
 #include "prefix_user.h"
@@ -110,42 +112,13 @@ bool writeFileAtomic(const fs::path& dest, const std::string& contents) {
     return true;
 }
 
-// An .icns is a flat container of typed entries. Modern ones carry their
-// bitmaps as ordinary PNG files, so the largest one can be handed straight to
-// the icon theme without an image library. Older ARGB entries are ignored.
-std::string pngFromIcns(const std::string& icns) {
-    auto bigEndian = [](const unsigned char *p) {
-        return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16) |
-               (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
-    };
-    if (icns.size() < 8 || icns.compare(0, 4, "icns") != 0) return std::string();
-    const auto *bytes = reinterpret_cast<const unsigned char *>(icns.data());
-    const uint32_t total = bigEndian(bytes + 4);
-    if (total < 8 || total > icns.size()) return std::string();
-
-    std::string best;
-    std::size_t at = 8;
-    while (at + 8 <= total) {
-        const uint32_t length = bigEndian(bytes + at + 4);
-        if (length < 8 || at + length > total) break;
-        const unsigned char *payload = bytes + at + 8;
-        const std::size_t payloadLength = length - 8;
-        const bool isPng = payloadLength >= 8 && std::memcmp(payload, "\x89PNG\r\n\x1a\n", 8) == 0;
-        if (isPng && payloadLength > best.size()) {
-            best.assign(reinterpret_cast<const char *>(payload), payloadLength);
-        }
-        at += length;
-    }
-    return best;
-}
 
 
 // The macOS client has no Windows shortcut to copy an icon out of. Prefer the
 // Player icon the client itself ships, which is the artwork people recognise
 // and stays legible on both light and dark panels; fall back to the embedded
 // one if a build ever stops carrying it.
-std::string writeMacClientIcon(const std::string& installDir, const std::string& iconsDir,
-                               LaunchTarget target, const std::string& slug) {
+std::string writeClientIcon(const std::string& iconsDir, LaunchTarget target, const std::string& slug) {
     const std::string name = "tuxblox-roblox-" + slug;
     // A Windows client installed earlier copied its own artwork into every
     // bucket under this name, and a panel asking for 32px is served the bucket
@@ -155,44 +128,27 @@ std::string writeMacClientIcon(const std::string& installDir, const std::string&
         fs::remove(fs::path(iconsDir) / sizeDir(side) / "apps" / (name + ".png"), rmEc);
     }
 
-    macclient::Build build;
-    if (macclient::installedBuild(installDir, build, target)) {
-        const fs::path icns = fs::path(build.app) / "Contents" / "Resources" / "AppIcon.icns";
-        std::error_code ec;
-        if (fs::is_regular_file(icns, ec) && !ec) {
-            const std::string png = pngFromIcns(readWholeFile(icns));
-            const std::string trimmed = png.empty() ? std::string() : trimIconPng(png);
-            const std::string &icon = trimmed.empty() ? png : trimmed;
-            bool wroteAny = false;
-            for (const int side : kIconSides) {
-                if (icon.empty()) break;
-                const std::string scaled = side == 256 ? icon : scalePngTo(icon, side);
-                if (scaled.empty()) continue;
-                const fs::path dir = fs::path(iconsDir) / sizeDir(side) / "apps";
-                fs::create_directories(dir, ec);
-                if (ec) continue;
-                if (writeFileAtomic(dir / (name + ".png"), scaled)) wroteAny = true;
-            }
-            if (wroteAny) {
-                // An older fallback SVG would otherwise win the theme lookup on
-                // desktops that prefer scalable icons, bringing back the
-                // unreadable black-on-dark artwork.
-                std::error_code rmEc;
-                fs::remove(fs::path(iconsDir) / "scalable" / "apps" / (name + ".svg"), rmEc);
-                return name;
-            }
-        }
-    }
-
-    const fs::path dir = fs::path(iconsDir) / "scalable" / "apps";
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    if (ec) return std::string();
     const bool player = target == LaunchTarget::Player;
-    const std::string svg(
-        reinterpret_cast<const char *>(player ? kAssetRobloxPlayer : kAssetRobloxStudio),
-        player ? kAssetRobloxPlayerLen : kAssetRobloxStudioLen);
-    if (!writeFileAtomic(dir / (name + ".svg"), svg)) return std::string();
+    const std::string icon(
+        reinterpret_cast<const char *>(player ? kAssetRobloxPlayerApp : kAssetRobloxStudioApp),
+        player ? kAssetRobloxPlayerAppLen : kAssetRobloxStudioAppLen);
+
+    std::error_code ec;
+    bool wroteAny = false;
+    for (const int side : kIconSides) {
+        const std::string scaled = side == 256 ? icon : scalePngTo(icon, side);
+        if (scaled.empty()) continue;
+        const fs::path dir = fs::path(iconsDir) / sizeDir(side) / "apps";
+        fs::create_directories(dir, ec);
+        if (ec) continue;
+        if (writeFileAtomic(dir / (name + ".png"), scaled)) wroteAny = true;
+    }
+    if (!wroteAny) return std::string();
+
+    // An older fallback SVG would otherwise win the theme lookup on desktops
+    // that prefer scalable icons, bringing back the unreadable artwork.
+    std::error_code rmEc;
+    fs::remove(fs::path(iconsDir) / "scalable" / "apps" / (name + ".svg"), rmEc);
     return name;
 }
 
@@ -472,7 +428,7 @@ void exportPrefixShortcutsTo(const std::string& installDir, const std::string& l
             // Wayland matches a window to its entry by app id, so the file carries that name.
             const std::string id = macTarget ? windowClassFor(t, true) + ".desktop" : legacyId;
             if (macTarget || isTargetInstalled(installDir, t.exeLeaf)) {
-                if (macTarget) writeMacClientIcon(installDir, iconsDir, target, t.slug);
+                writeClientIcon(iconsDir, target, t.slug);
                 writeFileAtomic(fs::path(appsDir) / id,
                                 builtinEntry(t, launcherExePath, iconsDir,
                                              windowClassFor(t, macTarget).c_str()));

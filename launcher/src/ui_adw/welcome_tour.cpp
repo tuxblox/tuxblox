@@ -44,8 +44,7 @@ struct ThemeChoice {
 
 const ThemeChoice Themes[] = {
     {"system", "System", nullptr},
-    {"dark", "Dark", "theme-swatch-dark"},
-    {"grey", "Grey", "theme-swatch-grey"},
+    {"grey", "Dark", "theme-swatch-grey"},
     {"light", "Light", "theme-swatch-light"},
 };
 

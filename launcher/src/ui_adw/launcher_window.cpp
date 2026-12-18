@@ -38,7 +38,6 @@
 #include "page_home.h"
 #include "page_sessions.h"
 #include "page_settings.h"
-#include "snow.h"
 #include "welcome_tour.h"
 #include "welcome_tour_state.h"
 #include "widgets.h"
@@ -79,7 +78,6 @@ struct WindowUi {
     std::optional<Tab> shownTab;
     ActionNotification updateNotice;
     std::string appliedTheme;
-    GtkWidget *pSnow = nullptr;
     GtkLabel *pSessionCount = nullptr;
     int shownSessionCount = -1;
     bool containerWarningShown = false;
@@ -176,7 +174,6 @@ gboolean onTick(gpointer data) {
     if (pUi->appliedTheme != launcherThemeFor(snap.settings.theme)) {
         pUi->appliedTheme = launcherThemeFor(snap.settings.theme);
         applyLauncherTheme(pUi->appliedTheme);
-        if (pUi->pSnow != nullptr) gtk_widget_set_visible(pUi->pSnow, pUi->appliedTheme == "christmas");
     }
     if (pUi->pSessionCount != nullptr) {
         int running = 0;
@@ -287,10 +284,15 @@ GtkWidget *buildChrome(WindowUi &ui) {
     adw_header_bar_pack_start(ADW_HEADER_BAR(pHeader), pBrand);
     if (ui.pUpdateButton != nullptr) adw_header_bar_pack_end(ADW_HEADER_BAR(pHeader), ui.pUpdateButton);
 
+    // whatever a page holds, it scrolls rather than pushing the window bigger
+    GtkWidget *pPages = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(pPages), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(pPages), GTK_WIDGET(ui.pStack));
+    gtk_widget_set_hexpand(pPages, TRUE);
+
     GtkWidget *pBody = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_box_append(GTK_BOX(pBody), buildRail(ui));
-    gtk_box_append(GTK_BOX(pBody), GTK_WIDGET(ui.pStack));
-    gtk_widget_set_hexpand(GTK_WIDGET(ui.pStack), TRUE);
+    gtk_box_append(GTK_BOX(pBody), pPages);
 
     GtkWidget *pView = adw_toolbar_view_new();
     adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(pView), pHeader);
@@ -386,7 +388,8 @@ void onActivate(GtkApplication *pGtkApp, gpointer data) {
     GtkWidget *pWindow = adw_application_window_new(pGtkApp);
     pUi->pWindow = GTK_WINDOW(pWindow);
     gtk_window_set_title(pUi->pWindow, "TuxBlox");
-    gtk_window_set_default_size(pUi->pWindow, 988, 549);
+    // wide enough for a session's log actions; 988 is still allowed, and scrolls
+    gtk_window_set_default_size(pUi->pWindow, 1048, 549);
     gtk_widget_set_size_request(pWindow, 988, 549);
     g_signal_connect(pWindow, "close-request", G_CALLBACK(onCloseRequest), pUi);
     g_signal_connect(pWindow, "realize", G_CALLBACK(onRealize), pUi);
@@ -403,13 +406,7 @@ void onActivate(GtkApplication *pGtkApp, gpointer data) {
     addPage(*pUi, Tab::Settings, i18n::tr("Settings"), kAssetSettings, kAssetSettingsLen, true, std::make_unique<SettingsPage>(app));
     addPage(*pUi, Tab::About, i18n::tr("About"), kAssetInfo, kAssetInfoLen, true, std::make_unique<AboutPage>(pUi->installDir));
 
-    GtkWidget *pOverlay = gtk_overlay_new();
-    pUi->pSnow = createSnowLayer();
-    gtk_overlay_set_child(GTK_OVERLAY(pOverlay), pUi->pSnow);
-    gtk_overlay_add_overlay(GTK_OVERLAY(pOverlay), pSplit);
-    gtk_overlay_set_measure_overlay(GTK_OVERLAY(pOverlay), pSplit, TRUE);
-    gtk_widget_set_visible(pUi->pSnow, pUi->appliedTheme == "christmas");
-    adw_application_window_set_content(ADW_APPLICATION_WINDOW(pWindow), pOverlay);
+    adw_application_window_set_content(ADW_APPLICATION_WINDOW(pWindow), pSplit);
 
     onTick(pUi);
     pUi->tickId = g_timeout_add(100, onTick, pUi);

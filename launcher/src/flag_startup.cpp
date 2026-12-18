@@ -83,7 +83,6 @@ const LauncherFlags& launcherFlags() {
     // happens there and not under a window that is trying to draw.
     static const LauncherFlags flags = [] {
         LauncherFlags out;
-        out.christmasTheme = flagBool("tuxbloxEnableChristmasTheme");
         out.geoTool = !flagBool("tuxbloxDisableGeoTool");
         out.crashTelemetry = !flagBool("tuxbloxDisableCrashTelemetry");
         out.robloxNextVersion = flagBool("tuxbloxEnableRobloxNextVersionDownload");

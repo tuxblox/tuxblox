@@ -171,8 +171,8 @@ int main() {
         // installed rather than pinning the one present right now.
         assert(entry.find("--launch-studio\n") != std::string::npos);
         assert(entry.find("version-abc123") == std::string::npos);
-        // No icon was copied for this one, so it falls back.
-        assert(entry.find("Icon=tuxblox\n") != std::string::npos);
+        assert(entry.find("Icon=tuxblox-roblox-studio\n") != std::string::npos);
+        assert(fs::exists(noLnkIcons / "256x256" / "apps" / "tuxblox-roblox-studio.png"));
 
         // Once Roblox is gone the entry goes with it.
         fs::remove_all(versions);
@@ -258,8 +258,10 @@ int main() {
         assert(entry.find("Icon=tuxblox-roblox-player\n") != std::string::npos);
         // The SDL app id the mac client is started with, not a Windows exe name.
         assert(entry.find("StartupWMClass=net.tuxblox.TuxBlox.Player\n") != std::string::npos);
-        // The PNG is taken out of the client's own .icns.
-        assert(readAll(macIcons / "256x256" / "apps" / "tuxblox-roblox-player.png") == png);
+        // shipped artwork now, not taken from the client bundle
+        const std::string written = readAll(macIcons / "256x256" / "apps" / "tuxblox-roblox-player.png");
+        assert(written != png);
+        assert(written.size() > 8 && static_cast<unsigned char>(written[0]) == 0x89 && written[1] == 'P');
         assert(!fs::exists(macIcons / "scalable" / "apps" / "tuxblox-roblox-player.svg"));
         for (const char* size : sizes)
             assert(readAll(macIcons / size / "apps" / "tuxblox-roblox-player.png") != "WINDOWSPNG");

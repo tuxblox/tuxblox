@@ -60,7 +60,7 @@ done
 [[ -n "$HOME" ]] || fail "HOME is not set, cannot find installation path"
 INSTALL_DIR="$HOME/.tuxblox"
 
-COMPONENTS=(compat libtuxblox TuxBloxLauncher TuxBloxInstaller studio-mcp)
+COMPONENTS=(compat TuxBloxLauncher TuxBloxInstaller studio-mcp)
 
 [[ -d build/native ]] || fail "build/native/ not found, make sure to run make first"
 [[ -f build/native/compat/main ]] || fail "build/native/compat/main not found, make sure to run make first"

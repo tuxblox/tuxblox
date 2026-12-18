@@ -29,6 +29,8 @@ std::string resolveActiveVersionExePath(LaunchTarget target, const std::string& 
 std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, bool vsync = true,
                                        bool parallelShaders = true);
 
+void clearInheritedQtEnvironment();
+
 unsigned shaderCompileThreads();
 
 std::string shaderCachePath(LaunchTarget target);

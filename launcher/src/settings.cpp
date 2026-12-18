@@ -17,7 +17,6 @@
 #include "settings.h"
 #include "i18n.h"
 #include "json.hpp"
-#include "seasonal.h"
 #include "system_info.h"
 #include <filesystem>
 #include <fstream>
@@ -34,8 +33,13 @@ std::string settingsFilePath(const std::string& installDir) {
 }
 
 bool isKnownTheme(const std::string& theme) {
-    if (theme == "christmas") return christmasThemeAvailable();
-    return theme == "system" || theme == "dark" || theme == "grey" || theme == "light";
+    return theme == "system" || theme == "grey" || theme == "light";
+}
+
+// the two that went were both dark, so they land on the one that stayed
+std::string migrateTheme(const std::string& theme) {
+    if (theme == "dark" || theme == "christmas") return "grey";
+    return theme;
 }
 
 bool isKnownChannel(const std::string& channel) {
@@ -105,6 +109,7 @@ Settings loadSettings(const std::string& installDir) {
         settings.webviewGpu = j.value("webview_gpu", true);
         settings.noRollback = j.value("norollback", false);
         settings.virtualDesktop = j.value("virtual_desktop", false);
+        settings.wineFileDialog = j.value("wine_file_dialog", false);
         settings.debugLogging = j.value("debug_logging", false);
         settings.vsync = j.value("vsync", true);
         settings.parallelShaderCompile = j.value("parallel_shader_compile", true);
@@ -115,7 +120,7 @@ Settings loadSettings(const std::string& installDir) {
         settings.serverRegionNotify = j.value("server_region_notify", false);
         settings.discordJoinButton = j.value("discord_join_button", true);
         settings.discordGameStatus = j.value("discord_game_status", true);
-        const std::string theme = j.value("theme", std::string("system"));
+        const std::string theme = migrateTheme(j.value("theme", std::string("system")));
         settings.theme = isKnownTheme(theme) ? theme : "system";
         settings.language = i18n::normalizeLanguageSetting(
             j.value("language", std::string("system")));
@@ -146,6 +151,7 @@ void saveSettings(const std::string& installDir, const Settings& settings) {
         j["webview_gpu"] = settings.webviewGpu;
         j["norollback"] = settings.noRollback;
         j["virtual_desktop"] = settings.virtualDesktop;
+        j["wine_file_dialog"] = settings.wineFileDialog;
         j["debug_logging"] = settings.debugLogging;
         j["vsync"] = settings.vsync;
         j["parallel_shader_compile"] = settings.parallelShaderCompile;
@@ -191,6 +197,10 @@ std::vector<std::string> launchEnvPairs(const Settings& settings) {
 
     if (settings.virtualDesktop) {
         pairs.push_back("TUXBLOX_VIRTUAL_DESKTOP=1");
+    }
+
+    if (settings.wineFileDialog) {
+        pairs.push_back("TUXBLOX_USE_WINE_FILE_DIALOG=1");
     }
 
     if (settings.debugLogging) {

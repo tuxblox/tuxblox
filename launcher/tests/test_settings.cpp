@@ -622,7 +622,7 @@ int main() {
         assert(s.welcomeSeen == false);
         assert(s.sendCrashReports == true);
         assert(s.channel == "canary");
-        assert(s.theme == "dark");
+        assert(s.theme == "grey");   // the theme it names was removed, so it lands on the one that stayed
         fs::remove_all(dir);
     }
     // This file can be edited by hand, so a typo in it must not throw the whole thing away.
