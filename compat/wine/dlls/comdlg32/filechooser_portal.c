@@ -22,6 +22,19 @@ static UINT64 owner_x11_window(HWND owner)
     return (UINT64)(ULONG_PTR)GetPropA(top_level, "__wine_x11_whole_window");
 }
 
+static BOOL portal_wanted(void)
+{
+    static int wanted = -1;
+
+    if (wanted == -1)
+    {
+        WCHAR buf[8];
+        DWORD len = GetEnvironmentVariableW(L"TUXBLOX_USE_WINE_FILE_DIALOG", buf, ARRAY_SIZE(buf));
+        wanted = !(len && len < ARRAY_SIZE(buf) && buf[0] == '1' && !buf[1]);
+    }
+    return wanted;
+}
+
 static void convert_filters(const struct filechooser_request *req, struct portal_open_save_params *params)
 {
     UINT i;
@@ -130,6 +143,8 @@ BOOL comdlg32_portal_open_file(const struct filechooser_request *req, struct fil
     const HWND focus = GetFocus();
     NTSTATUS status;
 
+    if (!portal_wanted()) return FALSE;
+
     params.parent_xid = owner_x11_window(req->owner);
     params.title = req->title;
     params.initial_dir = req->initial_dir;
@@ -155,6 +170,8 @@ BOOL comdlg32_portal_save_file(const struct filechooser_request *req, struct fil
     const HWND foreground = GetForegroundWindow();
     const HWND focus = GetFocus();
     NTSTATUS status;
+
+    if (!portal_wanted()) return FALSE;
 
     params.parent_xid = owner_x11_window(req->owner);
     params.title = req->title;

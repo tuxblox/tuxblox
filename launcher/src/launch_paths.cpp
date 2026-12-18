@@ -19,6 +19,7 @@
 #include "install_paths.h"
 #include "versions_manifest.h"
 
+#include <cstdlib>
 #include <filesystem>
 #include <thread>
 
@@ -56,6 +57,11 @@ std::string windowControlIconsPath() {
     std::error_code ec;
     if (!fs::is_directory(icons, ec)) return std::string();
     return icons.string();
+}
+
+void clearInheritedQtEnvironment() {
+    static const char* const kNames[] = {"QT_QPA_PLATFORM", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"};
+    for (const char* pName : kNames) unsetenv(pName);
 }
 
 std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, bool vsync,

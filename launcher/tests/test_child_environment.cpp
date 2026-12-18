@@ -16,6 +16,7 @@
 
 #include "adw_env.h"
 #include "app.h"
+#include "launch_paths.h"
 #include "open_url.h"
 
 #include <cassert>
@@ -124,6 +125,23 @@ void browserDoesNotInheritTheBundledEnvironment(const fs::path &work) {
     assert(hasLine(arguments, "https://tuxblox.net/docs"));
 }
 
+void qtVariablesAreDroppedButSettingsCanPutThemBack() {
+    setenv("QT_QPA_PLATFORM", "wayland", 1);
+    setenv("QT_PLUGIN_PATH", "/usr/lib/qt/plugins", 1);
+    setenv("QT_QPA_PLATFORM_PLUGIN_PATH", "/usr/lib/qt/plugins/platforms", 1);
+
+    tuxblox::clearInheritedQtEnvironment();
+
+    assert(getenv("QT_QPA_PLATFORM") == nullptr);
+    assert(getenv("QT_PLUGIN_PATH") == nullptr);
+    assert(getenv("QT_QPA_PLATFORM_PLUGIN_PATH") == nullptr);
+
+    // What a launch does next with the pairs from Settings, so an explicit one still arrives.
+    setenv("QT_QPA_PLATFORM", "xcb", 1);
+    assert(std::string(getenv("QT_QPA_PLATFORM")) == "xcb");
+    unsetenv("QT_QPA_PLATFORM");
+}
+
 } // namespace
 
 int main() {
@@ -136,6 +154,7 @@ int main() {
 
     watcherDoesNotInheritTheBundledEnvironment(work);
     browserDoesNotInheritTheBundledEnvironment(work);
+    qtVariablesAreDroppedButSettingsCanPutThemBack();
 
     fs::remove_all(work);
     printf("child_environment: all tests passed\n");

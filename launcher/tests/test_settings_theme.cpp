@@ -31,7 +31,7 @@ int main() {
     const tuxblox::Settings fresh = tuxblox::loadSettings(dir);
     assert(fresh.theme == "system");
 
-    for (const char *theme : {"dark", "grey", "light", "system"}) {
+    for (const char *theme : {"grey", "light", "system"}) {
         tuxblox::Settings chosen = fresh;
         chosen.theme = theme;
         tuxblox::saveSettings(dir, chosen);

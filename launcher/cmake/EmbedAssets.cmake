@@ -59,6 +59,8 @@ function(embedPlainFile input headerName symbol name)
 endfunction()
 
 embedPlainFile("${CMAKE_SOURCE_DIR}/../assets/css/theme-tokens.css" asset_theme_tokens.h kAssetThemeTokens theme-tokens)
+embedPlainFile("${CMAKE_SOURCE_DIR}/../assets/css/tokens-dark.css" asset_tokens_dark.h kAssetTokensDark tokens-dark)
+embedPlainFile("${CMAKE_SOURCE_DIR}/../assets/css/tokens-light.css" asset_tokens_light.h kAssetTokensLight tokens-light)
 
 function(embedAsset name headerName symbol)
     # Defaults to png so anything that must stay a bitmap needs nothing said about it
@@ -89,6 +91,8 @@ embedAsset(engine asset_engine.h kAssetEngine svg)
 embedAsset(roblox-rdd asset_roblox_rdd.h kAssetRobloxRdd svg)
 embedAsset(roblox-player asset_roblox_player.h kAssetRobloxPlayer svg)
 embedAsset(roblox-studio asset_roblox_studio.h kAssetRobloxStudio svg)
+embedAsset(roblox-player-app asset_roblox_player_app.h kAssetRobloxPlayerApp png)
+embedAsset(roblox-studio-app asset_roblox_studio_app.h kAssetRobloxStudioApp png)
 embedAsset(sessions asset_sessions.h kAssetSessions svg)
 embedAsset(follow asset_follow.h kAssetFollow svg)
 embedAsset(wrap asset_wrap.h kAssetWrap svg)

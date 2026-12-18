@@ -218,7 +218,6 @@ add_library(launcher_core STATIC
     ${TUXBLOX_UI_SRC}/svg_raster.cpp
     ${TUXBLOX_UI_SRC}/palette.cpp
     ${TUXBLOX_UI_SRC}/ui_payload.cpp
-    ${TUXBLOX_UI_SRC}/seasonal.cpp
     src/session_facts.cpp
     src/session_list.cpp
     src/session_log_match.cpp
@@ -313,7 +312,6 @@ if(TUXBLOX_UI_STACK_DEV OR TUXBLOX_SYSTEM_UI)
         src/ui_adw/welcome_tour_state.cpp
         src/ui_adw/welcome_tour.cpp
         src/ui_adw/page_sessions.cpp
-        src/ui_adw/snow.cpp
         ${TUXBLOX_UI_SRC}/adw_look.cpp
         ${TUXBLOX_UI_SRC}/host_icons.cpp
     )

@@ -654,6 +654,40 @@ std::string Prefix::accountFolder() const {
     return found.empty() ? wanted : found;
 }
 
+// wineboot builds a second profile when the registry spells the folder canonically
+void Prefix::mergeStrayUsersFolder() {
+    const fs::path real = prefixDir / "drive_c/users";
+    const fs::path stray = prefixDir / "drive_c/Users";
+
+    std::error_code error;
+    if (!fs::is_directory(stray, error) || error) return;
+    if (fs::equivalent(real, stray, error) || error) return;
+
+    if (!fs::is_directory(real, error) || error) {
+        fs::rename(stray, real, error);
+        if (!error) log("Corrected the capitalisation of the virtual drive's profile folder");
+        return;
+    }
+
+    for (const fs::directory_entry& entry : fs::directory_iterator(stray, error)) {
+        const fs::path target = real / entry.path().filename();
+        if (fileExists(target, false)) continue;
+        fs::rename(entry.path(), target, error);
+    }
+
+    // Emptied by the move unless something was already there under that name
+    fs::remove(stray, error);
+    if (!fs::is_directory(stray, error)) {
+        log("Removed a second profile folder the virtual drive had grown");
+        return;
+    }
+
+    const fs::path kept = stray.string() + ".superseded-" + utcStamp();
+    fs::rename(stray, kept, error);
+    log("Kept what a second profile folder still held as " + kept.string() +
+        ". Nothing was deleted; remove it yourself once nothing is missing.");
+}
+
 void Prefix::migrateAccountFolder() {
     const std::string wanted = accountName();
     switch (tuxblox::migrateAccountFolder(prefixDir, wanted)) {
@@ -999,6 +1033,7 @@ void Prefix::setup(Session& session) {
         ::sync();
     }
 
+    mergeStrayUsersFolder();
     migrateAccountFolder();
     migrateUserPaths();
     // shortcut: only the template brings lower-case paths

@@ -16,6 +16,7 @@
 
 
 #include "engine_settings.h"
+#include "system_requirements.h"
 #include "i18n.h"
 
 #include <algorithm>
@@ -51,6 +52,8 @@ std::vector<EngineSetting> build() {
     const std::string geometry = i18n::tr("Geometry");
     std::vector<EngineSetting> list;
 
+    const bool vulkanUsable = vulkanRunsDxvk() || bypassesSystemRequirements();
+
     const EngineOption vulkan{"Vulkan", "vulkan", {{"FFlagDebugGraphicsPreferVulkan", "True"}}};
     const EngineOption openGl{"OpenGL", "opengl", {{"FFlagDebugGraphicsPreferOpenGL", "True"}}};
 
@@ -59,8 +62,9 @@ std::vector<EngineSetting> build() {
     playerApi.section = rendering;
     playerApi.title = i18n::tr("Graphics API");
     playerApi.only = LaunchTarget::Player;
-    playerApi.options = {automatic(), vulkan, openGl,
-                         {"Metal", "metal", {{"FFlagDebugGraphicsPreferMetal", "True"}}}};
+    playerApi.options = vulkanUsable ? std::vector<EngineOption>{automatic(), vulkan, openGl,
+                         {"Metal", "metal", {{"FFlagDebugGraphicsPreferMetal", "True"}}}}
+                                     : std::vector<EngineOption>{openGl};
     list.push_back(playerApi);
 
     EngineSetting studioApi;
@@ -68,8 +72,9 @@ std::vector<EngineSetting> build() {
     studioApi.section = rendering;
     studioApi.title = i18n::tr("Graphics API");
     studioApi.only = LaunchTarget::Studio;
-    studioApi.options = {automatic(), vulkan, openGl,
-                         {"DirectX 11", "d3d11", {{"FFlagDebugGraphicsPreferD3D11", "True"}}}};
+    studioApi.options = vulkanUsable ? std::vector<EngineOption>{automatic(), vulkan, openGl,
+                         {"DirectX 11", "d3d11", {{"FFlagDebugGraphicsPreferD3D11", "True"}}}}
+                                     : std::vector<EngineOption>{openGl};
     list.push_back(studioApi);
 
     EngineSetting msaa;

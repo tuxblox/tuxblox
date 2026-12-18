@@ -264,13 +264,13 @@ static void events_OnTypeChange(FileDialogImpl *This)
         DeactivateActCtx(0, ctx_cookie);
 }
 
-static HRESULT events_OnOverwrite(FileDialogImpl *This, IShellItem *shellitem)
+static HRESULT events_OnOverwrite(FileDialogImpl *This, IShellItem *shellitem, BOOL prompt)
 {
     ULONG_PTR ctx_cookie = 0;
     events_client *cursor;
     HRESULT hr = S_OK;
     FDE_OVERWRITE_RESPONSE response = FDEOR_DEFAULT;
-    TRACE("%p %p\n", This, shellitem);
+    TRACE("%p %p %d\n", This, shellitem, prompt);
 
     if (This->user_actctx != INVALID_HANDLE_VALUE)
         ActivateActCtx(This->user_actctx, &ctx_cookie);
@@ -292,7 +292,7 @@ static HRESULT events_OnOverwrite(FileDialogImpl *This, IShellItem *shellitem)
 
     if(SUCCEEDED(hr))
     {
-        if (response == FDEOR_DEFAULT)
+        if (response == FDEOR_DEFAULT && prompt)
         {
             WCHAR buf[100];
             int answer;
@@ -774,7 +774,7 @@ static HRESULT on_default_action(FileDialogImpl *This)
                     if (SUCCEEDED(hr))
                     {
                         if (shell_item_exists(shellitem))
-                            hr = events_OnOverwrite(This, shellitem);
+                            hr = events_OnOverwrite(This, shellitem, TRUE);
 
                         IShellItem_Release(shellitem);
                     }
@@ -2703,7 +2703,7 @@ static HRESULT try_portal_show(FileDialogImpl *This, HWND hwndOwner)
             if (SUCCEEDED(hr2))
             {
                 if (shell_item_exists(shellitem))
-                    hr2 = events_OnOverwrite(This, shellitem);
+                    hr2 = events_OnOverwrite(This, shellitem, FALSE);
 
                 IShellItem_Release(shellitem);
             }

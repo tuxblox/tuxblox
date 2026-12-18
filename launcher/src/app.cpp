@@ -490,10 +490,8 @@ void App::sessionPollThreadMain() {
             snapshot_.sessions = sessions;
             snapshot_.sessionList = merged;
             if (settled) snapshot_.launchPending = false;
-            if (wanted && arrived != 0) {
-                snapshot_.activeTab = Tab::Sessions;
-                sessionToShow_ = arrived;
-            }
+            // the tab stays where it was: starting Roblox is not a reason to move it
+            if (wanted && arrived != 0) sessionToShow_ = arrived;
             if (sessions.player == 0) snapshot_.stoppingPlayer = false;
             if (sessions.studio == 0) snapshot_.stoppingStudio = false;
         }

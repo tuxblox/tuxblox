@@ -158,26 +158,6 @@ mod style {
     pub const FULL_SIZE_CONTENT_VIEW: usize = 1 << 15;
 }
 
-/// `ROSEMARY_REJECT_CUSTOM_TITLEBAR=1`: a window asking to draw a titlebar of
-/// its own is decorated anyway, which leaves dragging, resizing, tiling and the
-/// window menu to whoever decorates it.
-pub const REJECT_CUSTOM_TITLEBAR_ENV: &str = "ROSEMARY_REJECT_CUSTOM_TITLEBAR";
-
-fn reject_custom_titlebar() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os(REJECT_CUSTOM_TITLEBAR_ENV).is_some_and(|v| v != "0"))
-}
-
-/// The style mask as this runtime keeps it. The rejection takes the full-size
-/// content view out of it, so the window is decorated and the guest reads back
-/// the plainly titled window it now has.
-fn kept_mask(mask: usize) -> usize {
-    match reject_custom_titlebar() {
-        true => mask & !style::FULL_SIZE_CONTENT_VIEW,
-        false => mask,
-    }
-}
-
 /// Whether a titlebar belongs above a window's content. A full-size content
 /// view already covers that area with the guest's own.
 fn wants_titlebar(style_mask: usize) -> bool {
@@ -1538,7 +1518,6 @@ unsafe extern "C" fn init_with_content_rect(
     _backing: usize,
     _defer: u8,
 ) -> Id {
-    let style_mask = kept_mask(style_mask);
     let window = window_of(receiver);
     window.style_mask = style_mask;
     // The content rectangle grows upwards by the chrome, as a Mac's frame
@@ -1704,8 +1683,7 @@ fn creation_flags(style_mask: usize, api: Api) -> u64 {
     }
     // Wayland only, and at creation: the guest adds the bit long after.
     let alpha = sdl3::video::is_wayland() || sdl3::desktop::active();
-    let may_round = draws_own_titlebar() || !reject_custom_titlebar();
-    if style_mask & style::TITLED != 0 && may_round && alpha {
+    if style_mask & style::TITLED != 0 && alpha {
         flags |= sdl3::video::flags::TRANSPARENT;
     }
     flags
@@ -3188,7 +3166,7 @@ unsafe extern "C" fn set_style_mask(receiver: Id, _sel: Sel, mask: usize) {
     let window = window_of(receiver);
     // A program that edits the mask it read back hands the full-screen bit
     // along with it; that bit is the window's state, not a style to keep.
-    let mask = kept_mask(mask & !style::FULL_SCREEN);
+    let mask = mask & !style::FULL_SCREEN;
     if window.style_mask != mask {
         trace!("{receiver:p} style {:#x} -> {mask:#x}", window.style_mask);
     }

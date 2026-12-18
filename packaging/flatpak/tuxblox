@@ -8,10 +8,13 @@ TUXBLOX_PACKAGED_CHANNEL=
 export TUXBLOX_PACKAGED_FORM TUXBLOX_PACKAGED_CHANNEL
 mkdir -p "$TUXBLOX_ROOT"
 
-for part in TuxBloxLauncher compat libtuxblox; do
+for part in TuxBloxLauncher compat; do
     [ -L "$TUXBLOX_ROOT/$part" ] || rm -rf "$TUXBLOX_ROOT/$part"
     ln -sfn "/app/tuxblox/$part" "$TUXBLOX_ROOT/$part"
 done
+
+# An older build linked this to /app, where nothing ships now: the launcher places its own.
+[ -L "$TUXBLOX_ROOT/libtuxblox" ] && rm -f "$TUXBLOX_ROOT/libtuxblox"
 
 # A real copy, not a link: a link into /app resolves nowhere outside the sandbox. Compared by
 # content, because OSTree gives every file in /app an mtime of 0 and no newer test ever fires.

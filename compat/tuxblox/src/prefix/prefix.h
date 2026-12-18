@@ -77,6 +77,7 @@ private:
     void restoreWebViewRuntime();
     void syncWebViewVersionKeys(bool microsoft);
     void migrateUserPaths();
+    void mergeStrayUsersFolder();
     void canonicaliseRegistryPaths();
     void linkHostUserFolders();
     bool moveFolderAndLink(const std::filesystem::path& from, const std::filesystem::path& to);

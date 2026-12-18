@@ -286,9 +286,6 @@ add_executable(test_adw_env test_adw_env.cpp ${TUXBLOX_UI_SRC}/adw_env.cpp)
 target_include_directories(test_adw_env PRIVATE ${TUXBLOX_UI_SRC})
 add_test(NAME adw_env COMMAND test_adw_env)
 
-add_executable(test_seasonal test_seasonal.cpp ${TUXBLOX_UI_SRC}/seasonal.cpp)
-target_include_directories(test_seasonal PRIVATE ${TUXBLOX_UI_SRC})
-add_test(NAME seasonal COMMAND test_seasonal)
 
 add_executable(test_svg_raster test_svg_raster.cpp ${TUXBLOX_UI_SRC}/svg_raster.cpp)
 target_include_directories(test_svg_raster PRIVATE ${TUXBLOX_UI_SRC} ${CMAKE_SOURCE_DIR}/third_party)

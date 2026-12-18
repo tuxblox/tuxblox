@@ -980,6 +980,10 @@ unsafe fn make_gtk_view(engine: &Engine, configuration: Id, id: usize) -> Ptr {
             settings,
             c_int::from(engine::tracing()),
         );
+        (api.webkit_settings_set_media_playback_requires_user_gesture)(
+            settings,
+            c_int::from(configuration::media_needs_gesture(configuration)),
+        );
     }
     connect(
         engine,

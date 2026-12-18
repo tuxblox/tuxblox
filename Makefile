@@ -142,7 +142,7 @@ $(TUXBLOX_ICONS): $(ASSETS_DIR)/tuxblox/%.png: assets/images/tuxblox.svg
 APPIMAGE_DIR := $(BUILD)/appimage
 APPIMAGE_APPDIR := $(APPIMAGE_DIR)/TuxBlox.AppDir
 APPIMAGE := $(APPIMAGE_DIR)/TuxBlox.AppImage
-APPIMAGE_PARTS := compat libtuxblox TuxBloxLauncher studio-mcp
+APPIMAGE_PARTS := compat TuxBloxLauncher studio-mcp
 
 appimage: $(TUXBLOX_ICONS)
 	@missing=''; \
@@ -167,8 +167,9 @@ appimage: $(TUXBLOX_ICONS)
 	cp $(NATIVE)/TuxBloxLauncher $(APPIMAGE_DIR)/TuxBloxLauncher
 	@# A failed pack must leave no image behind, or the next deploy publishes the last one
 	rm -f $(APPIMAGE)
+	@# ARCH, because the layer ships i386 Wine beside the x86_64 one and the tool will not guess
 	@if command -v appimagetool >/dev/null 2>&1; then \
-	    appimagetool $(APPIMAGE_APPDIR) $(APPIMAGE); \
+	    ARCH=x86_64 appimagetool $(APPIMAGE_APPDIR) $(APPIMAGE); \
 	else \
 	    printf '!! appimagetool was not found, so the AppDir was assembled but not packed\n' >&2; \
 	    printf '   it runs in place: %s/AppRun\n' '$(APPIMAGE_APPDIR)' >&2; \
@@ -192,7 +193,7 @@ FLATPAK_DESKTOP_FILES = net.tuxblox.TuxBlox net.tuxblox.TuxBlox.Player \
 ifdef FLATPAK_DEST
 flatpak: $(TUXBLOX_ICONS)
 	@missing=''; \
-	for p in compat libtuxblox TuxBloxLauncher studio-mcp; do \
+	for p in compat TuxBloxLauncher studio-mcp; do \
 	    [ -e '$(FLATPAK_PREBUILT)'/$$p ] || missing="$$missing $$p"; \
 	done; \
 	[ -z "$$missing" ] && exit 0; \
@@ -203,9 +204,8 @@ flatpak: $(TUXBLOX_ICONS)
 	install -Dm755 $(FLATPAK_PREBUILT)/TuxBloxLauncher $(FLATPAK_DEST)/tuxblox/TuxBloxLauncher
 	install -Dm755 $(FLATPAK_PREBUILT)/studio-mcp $(FLATPAK_DEST)/tuxblox/studio-mcp
 	@# cp -a, because -L would flatten the layer's symlinks into gigabytes
-	rm -rf $(FLATPAK_DEST)/tuxblox/compat $(FLATPAK_DEST)/tuxblox/libtuxblox
+	rm -rf $(FLATPAK_DEST)/tuxblox/compat
 	cp -a $(FLATPAK_PREBUILT)/compat $(FLATPAK_DEST)/tuxblox/compat
-	cp -a $(FLATPAK_PREBUILT)/libtuxblox $(FLATPAK_DEST)/tuxblox/libtuxblox
 	install -Dm755 packaging/flatpak/tuxblox $(FLATPAK_DEST)/bin/tuxblox
 	sed -i 's|^TUXBLOX_PACKAGED_CHANNEL=.*|TUXBLOX_PACKAGED_CHANNEL=$(CHANNEL)|' $(FLATPAK_DEST)/bin/tuxblox
 	install -Dm644 packaging/flatpak/ld.so.conf $(FLATPAK_DEST)/etc/ld.so.conf
@@ -251,8 +251,8 @@ flatpak:
 	@# flatpak-builder --run nests a sandbox that bwrap refuses
 	@if [ -z "$$TUXBLOX_SKIP_SMOKE" ]; then \
 	    printf ':: Smoke testing the bundle\n'; \
-	    flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher --version | grep -qE '^[0-9]+(\.[0-9]+)+$$' \
-	        || { printf '!! --version did not answer a bare version\n' >&2; exit 1; }; \
+	    flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher --version | grep -qE '^[0-9]+(\.[0-9]+)+(-[a-z]+)?( \([0-9]+(\.[0-9]+)+\))?$$' \
+	        || { printf '!! --version did not answer a version\n' >&2; exit 1; }; \
 	    env -u DISPLAY -u WAYLAND_DISPLAY flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher \
 	        >/dev/null 2>$(FLATPAK_DIR)/smoke-nodisplay.txt; \
 	    [ $$? -eq 1 ] || { printf '!! a run with no display should exit 1\n' >&2; exit 1; }; \
@@ -1033,9 +1033,7 @@ $(LAUNCHER): $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_FILES) $(TUXBLO
 	@mkdir -p $(ART)
 	rm -rf $(ART)/launcher && mv launcher/build $(ART)/launcher
 	cp $(ART)/launcher/TuxBloxLauncher $@
-	rm -rf $(NATIVE)/libtuxblox && mkdir -p $(NATIVE)/libtuxblox
-	tar --zstd -xf $(UI) -C $(NATIVE)/libtuxblox
-	cp $(ART)/launcher/libtuxbloxui.so $(NATIVE)/libtuxblox/lib/x86_64-linux-gnu/
+	rm -rf $(NATIVE)/libtuxblox
 
 define BUILD_ENTRY_POINT
 set -euo pipefail
@@ -1358,7 +1356,7 @@ help:
 	@echo "make launcher        the launcher only"
 	@echo "make installer       the installer only"
 	@echo "make studio-mcp      the Studio MCP gateway only"
-	@echo "make appimage        the installer as an AppImage"
+	@echo "make appimage        the whole of TuxBlox as an AppImage (needs appimagetool)"
 	@echo "make flatpak         the whole of TuxBlox as a Flatpak"
 	@echo "make assets          render assets/images/tuxblox.svg into build/assets/ (needs librsvg)"
 	@echo "make compat          the compatibility layer only"
