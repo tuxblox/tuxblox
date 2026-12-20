@@ -1640,7 +1640,7 @@ fn recentre(window: sdl3::Window, point: (f32, f32)) -> bool {
             if crate::cursor::tracing() {
                 eprintln!("rosemary: appkit: recentring ends, the guest warped elsewhere");
             }
-            sdl3::video::set_relative_mouse_mode(r.window as sdl3::Window, false);
+            leave_relative_mode(r.window as sdl3::Window);
         }
         Some(r)
             if r.moved
@@ -1716,7 +1716,7 @@ pub(crate) fn end_recentring_if_idle(from: (f32, f32)) -> bool {
     let local = crate::event::pointer_position();
     // Before relative mode ends, or SDL exposes the position it integrated.
     sdl3::video::warp_mouse_in_window(window, local.0, local.1);
-    sdl3::video::set_relative_mouse_mode(window, false);
+    leave_relative_mode(window);
     let origin = crate::window::global_position(window).unwrap_or((0, 0));
     let global = (local.0 + origin.0 as f32, local.1 + origin.1 as f32);
     if warp_physical(Some(window), global, local) {
@@ -1736,7 +1736,7 @@ pub(crate) fn forget_recentring() {
         eprintln!("rosemary: appkit: recentring dropped, the window lost focus");
     }
     if r.active {
-        sdl3::video::set_relative_mouse_mode(r.window as sdl3::Window, false);
+        leave_relative_mode(r.window as sdl3::Window);
     }
 }
 
@@ -1886,7 +1886,7 @@ pub(crate) fn hold_at_edge(id: u32, x: f32, y: f32, dx: f32, dy: f32) {
             // The pointer stayed at the edge, or on X11 kept moving under the
             // grab, while SDL's position followed the deltas: bring it back.
             sdl3::video::warp_mouse_in_window(sdl, x, y);
-            sdl3::video::set_relative_mouse_mode(sdl, false);
+            leave_relative_mode(sdl);
             let origin = crate::window::global_position(sdl).unwrap_or((0, 0));
             let global = (x + origin.0 as f32, y + origin.1 as f32);
             warp_physical(Some(sdl), global, (x, y));
@@ -1932,7 +1932,7 @@ fn end_edge_hold() {
         .into_iter()
         .find(|w| sdl3::video::window_id(*w) == hold.id);
     if let Some(sdl) = held {
-        sdl3::video::set_relative_mouse_mode(sdl, false);
+        leave_relative_mode(sdl);
     }
 }
 
@@ -2068,6 +2068,14 @@ fn lock_at_frozen_pointer(window: sdl3::Window) {
     };
     let origin = crate::window::global_position(window).unwrap_or((0, 0));
     lock_relative_pointer(window, local_warp_point(frozen, origin));
+}
+
+/// Leave relative mode for `window`, lifting the pointer lock taken with it.
+/// A lock that outlives its relative mode holds the pointer while no delta
+/// reaches the guest, and only a focus change would then let it go.
+fn leave_relative_mode(window: sdl3::Window) {
+    clear_relative_pointer_lock(window);
+    sdl3::video::set_relative_mouse_mode(window, false);
 }
 
 fn clear_relative_pointer_lock(window: sdl3::Window) {
