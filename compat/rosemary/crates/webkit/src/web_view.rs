@@ -50,6 +50,8 @@ struct View {
     cursor: Option<&'static str>,
     /// `-customUserAgent`, which replaces the configuration's agent.
     custom_user_agent: Option<String>,
+    /// `-allowsLinkPreview`, kept whole so the getter answers what was set.
+    allows_link_preview: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -875,6 +877,16 @@ unsafe extern "C" fn custom_user_agent(receiver: Id, _sel: Sel) -> Id {
     }
 }
 
+/// `-allowsLinkPreview`: the force-touch peek at a link. No pointer here makes
+/// that gesture, so the flag is answered and nothing acts on it.
+unsafe extern "C" fn allows_link_preview(receiver: Id, _sel: Sel) -> u8 {
+    with_object(receiver, |v| v.allows_link_preview).unwrap_or(false) as u8
+}
+
+unsafe extern "C" fn set_allows_link_preview(receiver: Id, _sel: Sel, allows: u8) {
+    with_object(receiver, |v| v.allows_link_preview = allows != 0);
+}
+
 /// `-setCustomUserAgent:`: the agent sent from now on; nil or empty goes
 /// back to the configuration's.
 unsafe extern "C" fn set_custom_user_agent(receiver: Id, _sel: Sel, agent: Id) {
@@ -1156,6 +1168,7 @@ unsafe extern "C" fn init_with_frame_configuration(
             modifier_flags: 0,
             cursor: None,
             custom_user_agent: None,
+            allows_link_preview: true,
         })
     });
     receiver
@@ -2081,6 +2094,8 @@ pub fn install() {
         "evaluateJavaScript:completionHandler:" => evaluate_javascript, c"v32@0:8@16@?24";
         "customUserAgent" => custom_user_agent, c"@16@0:8";
         "setCustomUserAgent:" => set_custom_user_agent, c"v24@0:8@16";
+        "allowsLinkPreview" => allows_link_preview, c"c16@0:8";
+        "setAllowsLinkPreview:" => set_allows_link_preview, c"v20@0:8c16";
         "setValue:forKey:" => set_value_for_key, c"v32@0:8@16@24";
         "acceptsFirstResponder" => yes, c"c16@0:8";
         "becomeFirstResponder" => become_first_responder, c"c16@0:8";
