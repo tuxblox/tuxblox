@@ -106,7 +106,7 @@ fi
 case "$prefix_mode" in
     keep)
         if [[ -d "$INSTALL_DIR/runtime" ]]; then
-            step "Keeping the prefix in $INSTALL_DIR"
+            # step "Keeping the prefix in $INSTALL_DIR"
             prefix_summary="kept"
         else
             step "No prefix in $INSTALL_DIR yet"
@@ -115,7 +115,7 @@ case "$prefix_mode" in
         ;;
     carry)
         [[ -d build/runtime ]] || fail "build/runtime/ not found, no prefix to carry"
-        step "Carrying build/runtime/ over the prefix in $INSTALL_DIR"
+        # step "Carrying build/runtime/ over the prefix in $INSTALL_DIR"
         rm -rf "$INSTALL_DIR/runtime"
         cp -a build/runtime "$INSTALL_DIR/runtime"
         prefix_summary="carried"
@@ -137,27 +137,5 @@ echo
 echo -e "${ORANGE}Staged${RESET} $INSTALL_DIR"
 [[ -n "$staged_version" ]] && echo "  Version:   $staged_version"
 echo "  Prefix:    $prefix_summary"
-echo "  Run:       $INSTALL_DIR/TuxBloxLauncher"
-echo "  Installer: $INSTALL_DIR/TuxBloxInstaller"
-
-flatpak_repo=""
-[[ -d build/flatpak/repo ]] && flatpak_repo="$PWD/build/flatpak/repo"
-appimage=""
-if [[ -e build/appimage/TuxBlox.AppImage ]]; then
-    appimage="$PWD/build/appimage/TuxBlox.AppImage"
-elif [[ -d build/appimage/TuxBlox.AppDir ]]; then
-    appimage="unpacked"
-fi
-
-if [[ -n "$flatpak_repo" || -n "$appimage" ]]; then
-    echo
-    echo -e "${ORANGE}Also built${RESET} not staged, each installs its own way"
-    [[ -n "$flatpak_repo" ]] &&
-        echo "  Flatpak:   flatpak install --user $flatpak_repo net.tuxblox.TuxBlox"
-    if [[ "$appimage" == "unpacked" ]]; then
-        appdir="$PWD/build/appimage/TuxBlox.AppDir"
-        echo "  AppImage:  not packed, no appimagetool; run $appdir/AppRun"
-    elif [[ -n "$appimage" ]]; then
-        echo "  AppImage:  $appimage"
-    fi
-fi
+# echo "  Run:       $INSTALL_DIR/TuxBloxLauncher"
+# echo "  Installer: $INSTALL_DIR/TuxBloxInstaller"
