@@ -497,7 +497,10 @@ WINE_DEPENDS = gst_orc gstreamer gst_base ffmpeg
 WINE_i386_DEPENDS = vkd3d
 ## gnutls is here for its headers only. ntdll loads it at runtime instead of
 ## linking it, so that nothing new is mapped into every process.
-WINE_x86_64_DEPENDS = vkd3d gnutls
+## gnutls's own dependencies as well: ld resolves libgnutls.so's DT_NEEDED at
+## link time, so without their -rpath-link the -lgnutls test fails on nettle's
+## symbols and configure caches bcrypt a build with no crypto at all.
+WINE_x86_64_DEPENDS = vkd3d gnutls nettle libtasn1 gmp
 
 WINE_i386_LIBDIR = $(WINE_i386_DST)/lib
 WINE_x86_64_LIBDIR = $(WINE_x86_64_DST)/lib

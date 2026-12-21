@@ -686,6 +686,7 @@ dependencies = [
  "corefoundation",
  "exports",
  "foundation",
+ "objc",
  "owned_ttf_parser",
  "prefix",
 ]

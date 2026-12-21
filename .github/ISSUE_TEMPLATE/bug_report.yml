@@ -1,66 +1,35 @@
 name: Bug Report
-description: Report a problem with an unmodified, official TuxBlox build
-labels: ["bug", "triage"]
+description: Report a problem with TuxBlox
+labels: "bug"
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug!
-
-        **Before you continue:** if you're running a modified or forked version of TuxBlox,
-        please use the "Forked / Modified Build" issue template instead, or report to your
-        fork's maintainers. We can only support bugs reproducible on unmodified, official
-        TuxBlox builds.
-
-        **NOTE:** Roblox Player not launching is NOT a bug, it is a current limitation, and we will close bug reports that have anything related to Roblox Player.
+        Reports without enough information to act on, or reports that modify the core of the issue template will be automatically closed and ignored.
 
   - type: checkboxes
     id: prerequisites
     attributes:
       label: Checklist
       options:
-        - label: I am running an unmodified, official TuxBlox build
+        - label: I am on the latest version of TuxBlox, and the bug still happens.
           required: true
-        - label: I have searched existing issues and this hasn't already been reported
+        - label: I have searched for existing open issues and I confirm this hasn't already been reported.
           required: true
-        - label: I have redacted any personal account information from logs/screenshots below
-          required: true
+        - label: I agree I checked off every box without reading them.
+        - label: I used help from Generative AI to create this issue.
 
-  - type: input
-    id: tuxbloxVersion
+  - type: textarea
+    id: whatHappened
     attributes:
-      label: TuxBlox version
-      description: Output of `~/.tuxblox/compat/main --version` (or the release/commit you built from)
-      placeholder: e.g. 3.9.11.0 or commit abc1234
+      label: Please explain what happened
     validations:
       required: true
 
-  - type: input
-    id: distro
+  - type: textarea
+    id: expectedBehavior
     attributes:
-      label: Linux distribution and version
-      placeholder: e.g. Arch Linux (rolling), Ubuntu 24.04
-    validations:
-      required: true
-
-  - type: input
-    id: kernelVersion
-    attributes:
-      label: Kernel version
-      description: Output of `uname -r`
-      placeholder: e.g. 6.10.4-arch1-1
-    validations:
-      required: true
-
-  - type: dropdown
-    id: targetComponent
-    attributes:
-      label: Which component is affected?
-      options:
-        - Roblox Studio
-        - Launcher
-        - Installer
-        - Build system / not sure
+      label: Please explain what you expected to happen
     validations:
       required: true
 
@@ -68,21 +37,89 @@ body:
     id: reproSteps
     attributes:
       label: Steps to reproduce
-      description: What did you do, what did you expect, what happened instead?
-      placeholder: |
-        1. Launched TuxBlox with ...
-        2. Opened Roblox and ...
-        3. Expected: ...
-        4. Actual: ...
+    validations:
+      required: true
+
+  - type: input
+    id: tuxbloxVersion
+    attributes:
+      label: TuxBlox version and channel
+      description: Displayed on the launcher's About page (the "i" icon on the bottom left), below the "TuxBlox" title.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: installMethod
+    attributes:
+      label: How do you use TuxBlox?
+      description: This includes installations built from source.
+      options:
+        - AppImage
+        - Flatpak (from a remote)
+        - Flatpak (manual installation)
+        - Native binary
+    validations:
+      required: true
+
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution and version
+      # e.g. Arch Linux (rolling), Ubuntu 26.04
+    validations:
+      required: true
+
+  - type: input
+    id: kernelVersion
+    attributes:
+      label: Kernel version
+      placeholder: e.g. 6.10.4-arch1-1 
+      # Output of "uname -r"
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver version 
+      # Output of your GPU model and driver version. List all GPUs available.
+    validations:
+      required: true
+
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop environment and version
+      # e.g. KDE Plasma 6.8, GNOME 50, Hyprland
+    validations:
+      required: true
+
+  - type: dropdown
+    id: sessionType
+    attributes:
+      label: Display server
+      options:
+        - Wayland
+        - X11
     validations:
       required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Relevant logs
-      description: Paste relevant log output. Please redact any personal account information first.
-      render: shell
+      label: Logs
+      description: |
+        Drag and drop your log file here. It can be found in the sessions tab, or in the logs folder inside your TuxBlox installation folder. If there is no log, say why (for example, "the installer never started").
+
+        **This issue is public.** Logs can contain your Linux username, file paths and Roblox account details, so check them and remove anything private first.
+    validations:
+      required: true
+
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots or video
+      description: Drag and drop relevant files here.
     validations:
       required: false
 
@@ -90,6 +127,5 @@ body:
     id: additionalContext
     attributes:
       label: Additional context
-      description: GPU/driver info, X11/Wayland version, anything else that might be relevant
     validations:
       required: false

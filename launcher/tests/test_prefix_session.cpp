@@ -282,6 +282,15 @@ int main() {
         makeChild("201", "300");   // Roblox under the intermediate
         makeChild("202", "102");   // belongs to another install
         makeChild("203", "1");     // orphaned, parented to init
+        // Wine reparents what it starts, so the only way back is the stamp.
+        auto makeStamped = [&](const std::string& pid, const std::string& session) {
+            makeChild(pid, "1");
+            writeNulJoined(sessRoot / pid / "environ",
+                           {"PATH=/usr/bin", "TUXBLOX_SESSION_ID=" + session});
+        };
+        makeStamped("204", "100");
+        makeStamped("205", "102");
+        makeStamped("206", "nonsense");
 
         const std::string install = installDir.string();
 
@@ -293,6 +302,10 @@ int main() {
         assert(layerProcessForSessionIn(sessRoot.string(), install, LaunchTarget::Studio, 202) == -1);
         // walking up from an orphan terminates rather than looping.
         assert(layerProcessForSessionIn(sessRoot.string(), install, LaunchTarget::Studio, 203) == -1);
+        assert(layerProcessForSessionIn(sessRoot.string(), install, LaunchTarget::Studio, 204) == 100);
+        // a stamp naming another install's layer is not this install's session.
+        assert(layerProcessForSessionIn(sessRoot.string(), install, LaunchTarget::Studio, 205) == -1);
+        assert(layerProcessForSessionIn(sessRoot.string(), install, LaunchTarget::Studio, 206) == -1);
         // A Player session is never matched to a Studio layer.
         assert(layerProcessForSessionIn(sessRoot.string(), install, LaunchTarget::Player, 200) == -1);
     }

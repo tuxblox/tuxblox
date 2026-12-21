@@ -1363,6 +1363,7 @@ mod tests {
         _lock: std::sync::MutexGuard<'static, ()>,
         associated: bool,
         recentring: Option<Recentring>,
+        deferred: bool,
     }
 
     impl MouseState {
@@ -1376,6 +1377,7 @@ mod tests {
                     &mut *RECENTRING.lock().unwrap_or_else(|e| e.into_inner()),
                     recentring,
                 ),
+                deferred: RELEASE_DEFERRED.swap(false, std::sync::atomic::Ordering::AcqRel),
             }
         }
     }
@@ -1384,6 +1386,7 @@ mod tests {
         fn drop(&mut self) {
             *RECENTRING.lock().unwrap_or_else(|e| e.into_inner()) = self.recentring;
             ASSOCIATED.store(self.associated, std::sync::atomic::Ordering::Release);
+            RELEASE_DEFERRED.store(self.deferred, std::sync::atomic::Ordering::Release);
         }
     }
 
@@ -1413,6 +1416,28 @@ mod tests {
         let _state = MouseState::take(true, camera_recentre(stale));
         assert_eq!(unsafe { CGAssociateMouseAndMouseCursorPosition(1) }, 0);
         assert!(!recentring(), "an idle recentre outlived the association");
+    }
+
+    #[test]
+    fn a_held_off_release_is_made_once_the_recentre_goes_idle() {
+        let _state = MouseState::take(true, camera_recentre(std::time::Instant::now()));
+        RELEASE_DEFERRED.store(true, std::sync::atomic::Ordering::Release);
+
+        service_mouse_association();
+        assert!(recentring(), "the retry took a recentre that was still live");
+        assert!(
+            RELEASE_DEFERRED.load(std::sync::atomic::Ordering::Acquire),
+            "the release was dropped instead of kept for later"
+        );
+
+        *RECENTRING.lock().unwrap_or_else(|e| e.into_inner()) =
+            camera_recentre(std::time::Instant::now() - 2 * RECENTRE_IDLE);
+        service_mouse_association();
+        assert!(!recentring(), "the release never reached the idle recentre");
+        assert!(
+            !RELEASE_DEFERRED.load(std::sync::atomic::Ordering::Acquire),
+            "the release stayed pending after it was made"
+        );
     }
 
     #[test]
@@ -1612,7 +1637,10 @@ fn recentre(window: sdl3::Window, point: (f32, f32)) -> bool {
         }
         // A warp anywhere else is a real one: the user has to see it.
         Some(r) if r.active => {
-            sdl3::video::set_relative_mouse_mode(r.window as sdl3::Window, false);
+            if crate::cursor::tracing() {
+                eprintln!("rosemary: appkit: recentring ends, the guest warped elsewhere");
+            }
+            leave_relative_mode(r.window as sdl3::Window);
         }
         Some(r)
             if r.moved
@@ -1621,6 +1649,10 @@ fn recentre(window: sdl3::Window, point: (f32, f32)) -> bool {
                 && button_held() =>
         {
             sdl3::video::set_hint(sdl3::video::HINT_RELATIVE_CURSOR_VISIBLE, c"1");
+            if crate::cursor::tracing() {
+                eprintln!("rosemary: appkit: recentring starts on window {}",
+                          sdl3::video::window_id(window));
+            }
             if sdl3::video::set_relative_mouse_mode(window, true) {
                 forget_relative_warp();
                 *state = Some(Recentring {
@@ -1677,11 +1709,14 @@ pub(crate) fn end_recentring_if_idle(from: (f32, f32)) -> bool {
     let Some(r) = ended else {
         return false;
     };
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: recentring ends, the guest stopped warping");
+    }
     let window = r.window as sdl3::Window;
     let local = crate::event::pointer_position();
     // Before relative mode ends, or SDL exposes the position it integrated.
     sdl3::video::warp_mouse_in_window(window, local.0, local.1);
-    sdl3::video::set_relative_mouse_mode(window, false);
+    leave_relative_mode(window);
     let origin = crate::window::global_position(window).unwrap_or((0, 0));
     let global = (local.0 + origin.0 as f32, local.1 + origin.1 as f32);
     if warp_physical(Some(window), global, local) {
@@ -1697,8 +1732,11 @@ pub(crate) fn forget_recentring() {
     let Some(r) = RECENTRING.lock().unwrap_or_else(|e| e.into_inner()).take() else {
         return;
     };
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: recentring dropped, the window lost focus");
+    }
     if r.active {
-        sdl3::video::set_relative_mouse_mode(r.window as sdl3::Window, false);
+        leave_relative_mode(r.window as sdl3::Window);
     }
 }
 
@@ -1717,6 +1755,9 @@ pub(crate) fn forget_recentring() {
 #[allow(non_snake_case)]
 pub unsafe extern "C" fn CGAssociateMouseAndMouseCursorPosition(connected: u32) -> i32 {
     let was = ASSOCIATED.swap(connected != 0, std::sync::atomic::Ordering::AcqRel);
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: mouse association {was} -> {}", connected != 0);
+    }
     // The cursor stops where it is, which is what the guest is told from here.
     if connected == 0 && was {
         crate::event::settle_pointer();
@@ -1845,7 +1886,7 @@ pub(crate) fn hold_at_edge(id: u32, x: f32, y: f32, dx: f32, dy: f32) {
             // The pointer stayed at the edge, or on X11 kept moving under the
             // grab, while SDL's position followed the deltas: bring it back.
             sdl3::video::warp_mouse_in_window(sdl, x, y);
-            sdl3::video::set_relative_mouse_mode(sdl, false);
+            leave_relative_mode(sdl);
             let origin = crate::window::global_position(sdl).unwrap_or((0, 0));
             let global = (x + origin.0 as f32, y + origin.1 as f32);
             warp_physical(Some(sdl), global, (x, y));
@@ -1891,7 +1932,7 @@ fn end_edge_hold() {
         .into_iter()
         .find(|w| sdl3::video::window_id(*w) == hold.id);
     if let Some(sdl) = held {
-        sdl3::video::set_relative_mouse_mode(sdl, false);
+        leave_relative_mode(sdl);
     }
 }
 
@@ -2029,6 +2070,14 @@ fn lock_at_frozen_pointer(window: sdl3::Window) {
     lock_relative_pointer(window, local_warp_point(frozen, origin));
 }
 
+/// Leave relative mode for `window`, lifting the pointer lock taken with it.
+/// A lock that outlives its relative mode holds the pointer while no delta
+/// reaches the guest, and only a focus change would then let it go.
+fn leave_relative_mode(window: sdl3::Window) {
+    clear_relative_pointer_lock(window);
+    sdl3::video::set_relative_mouse_mode(window, false);
+}
+
 fn clear_relative_pointer_lock(window: sdl3::Window) {
     sdl3::pointer::pin(window, None);
     let original = {
@@ -2112,6 +2161,7 @@ pub fn apply_mouse_association() {
     // itself, so the hint is what stops it from making that decision twice.
     sdl3::video::set_hint(sdl3::video::HINT_RELATIVE_CURSOR_VISIBLE, c"1");
     let mut changed = false;
+    let mut deferred = false;
     for window in crate::window::sdl_windows() {
         if !relative {
             // Remove the X11 lock before SDL releases relative mode and the
@@ -2120,6 +2170,14 @@ pub fn apply_mouse_association() {
         }
         let owned =
             held == Some(sdl3::video::window_id(window)) || recentred == Some(window as usize);
+        if owned && !relative && sdl3::video::relative_mouse_mode(window) {
+            deferred = true;
+        }
+        if crate::cursor::tracing() && sdl3::video::relative_mouse_mode(window) != relative {
+            eprintln!("rosemary: appkit: window {} relative mode -> {relative}{}",
+                      sdl3::video::window_id(window),
+                      if owned { ", held off by its owner" } else { "" });
+        }
         if !owned && sdl3::video::relative_mouse_mode(window) != relative {
             if !relative {
                 // SDL's restore point; the physical warp follows the loop.
@@ -2147,6 +2205,38 @@ pub fn apply_mouse_association() {
     }
     if changed {
         forget_relative_warp();
+    }
+    RELEASE_DEFERRED.store(deferred, std::sync::atomic::Ordering::Release);
+}
+
+/// A release an owning recentre or edge hold held off, still to be made.
+static RELEASE_DEFERRED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Make a release that was held off, once what owned the window has let go.
+///
+/// Without this the cursor stays captured: a game recentres every frame, so its
+/// release lands inside [`RECENTRE_IDLE`] and is skipped, and nothing asks
+/// again until the guest disassociates or the window takes focus afresh.
+pub fn service_mouse_association() {
+    if !RELEASE_DEFERRED.load(std::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    if !mouse_is_associated() {
+        RELEASE_DEFERRED.store(false, std::sync::atomic::Ordering::Release);
+        return;
+    }
+    let owner_let_go = {
+        let hold = EDGE_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+        let state = RECENTRING.lock().unwrap_or_else(|e| e.into_inner());
+        hold.is_none() && !state.is_some_and(|r| r.active && r.at.elapsed() <= RECENTRE_IDLE)
+    };
+    if crate::cursor::tracing() {
+        eprintln!("rosemary: appkit: a held off release is {}",
+                  if owner_let_go { "going through" } else { "still waiting" });
+    }
+    if owner_let_go {
+        apply_mouse_association();
     }
 }
 
