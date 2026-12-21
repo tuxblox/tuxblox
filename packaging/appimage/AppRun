@@ -9,16 +9,11 @@ TUXBLOX_PACKAGED_CHANNEL=
 export TUXBLOX_PACKAGED_FORM TUXBLOX_PACKAGED_CHANNEL
 mkdir -p "$TUXBLOX_ROOT"
 
-# Nothing is linked into the mount: it lives under /tmp and is gone after this run, so a link left
-# behind points at a path anyone could later create, and the layer runs $TUXBLOX_ROOT/TuxBloxLauncher
-# in preference to anything else. An older build made these, so they are cleared rather than ignored.
 for part in TuxBloxLauncher compat libtuxblox; do
     [ -L "$TUXBLOX_ROOT/$part" ] && rm -f "$TUXBLOX_ROOT/$part"
 done
 
-# The layer is exported, not run from the mount: the prefix fills with hundreds of absolute paths
-# into wherever it ran, and this mount is under /tmp and gone after the session.
-want="$("$HERE/usr/tuxblox/compat/main" --component-version 2>/dev/null || echo unknown)"
+want="$("$HERE/usr/tuxblox/compat/main" --version 2>/dev/null || echo unknown)"
 have="$(cat "$TUXBLOX_ROOT/compat/.exported" 2>/dev/null || echo none)"
 if [ ! -x "$TUXBLOX_ROOT/compat/main" ] || [ "$want" != "$have" ]; then
     printf 'TuxBlox: setting up the compatibility layer, this happens once per version\n' >&2
@@ -29,8 +24,6 @@ if [ ! -x "$TUXBLOX_ROOT/compat/main" ] || [ "$want" != "$have" ]; then
     mv "$TUXBLOX_ROOT/compat.incoming" "$TUXBLOX_ROOT/compat"
 fi
 
-# A real copy at a stable path, for the same reason. Every step can fail without stopping the
-# launcher: an editor losing the gateway is a smaller problem than TuxBlox not starting.
 if [ -n "$HOME" ] && mkdir -p "$HOME/.tuxblox" 2>/dev/null; then
     cmp -s "$HERE/usr/tuxblox/studio-mcp" "$HOME/.tuxblox/studio-mcp" \
         || cp -f "$HERE/usr/tuxblox/studio-mcp" "$HOME/.tuxblox/studio-mcp" 2>/dev/null || :
