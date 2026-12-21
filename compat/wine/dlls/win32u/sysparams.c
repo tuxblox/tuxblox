@@ -7405,6 +7405,9 @@ int get_system_metrics( int index )
     case SM_CYDRAG:
         get_entry( &entry_DRAGHEIGHT, 0, &ret );
         return ret;
+    case SM_CXPADDEDBORDER:
+        get_entry( &entry_PADDEDBORDERWIDTH, 0, &ret );
+        return ret;
     case SM_SHOWSOUNDS:
         get_entry( &entry_SHOWSOUNDS, 0, &ret );
         return ret;
