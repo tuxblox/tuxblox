@@ -6,9 +6,11 @@ body:
     attributes:
       value: |
         Please report as much information as possible, as it will make it easier for contributors to fix this issue. Reports without enough information to act on will be automatically closed and ignored.
-        Reports about Roblox itself shouldn't go here. We are not affiliated with Roblox Corporation, and we cannot fix issues that belong to the Roblox app.
-        Please check the **Known Issues** documentation before creating an issue: https://tuxblox.net/docs/troubleshooting/known-issues
         
+        Reports about Roblox itself shouldn't go here. We are not affiliated with Roblox Corporation, and we cannot fix issues that belong to the Roblox app.
+        
+        Please check the **Known Issues** documentation before creating an issue: [tuxblox.net/docs/troubleshooting/known-issues](https://tuxblox.net/docs/troubleshooting/known-issues)
+
   - type: checkboxes
     id: prerequisites
     attributes:
