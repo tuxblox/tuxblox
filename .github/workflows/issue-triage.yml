@@ -1,0 +1,30 @@
+name: Issue triage
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: issue-triage-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: ./.github/scripts/triage-issue.py
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRIAGE_REPO: ${{ github.repository }}
+          TRIAGE_ISSUE: ${{ github.event.issue.number }}
+          TRIAGE_TITLE: ${{ github.event.issue.title }}
+          TRIAGE_BODY: ${{ github.event.issue.body }}
+          TRIAGE_STATE: ${{ github.event.issue.state }}
+          TRIAGE_ASSOCIATION: ${{ github.event.issue.author_association }}
+          TRIAGE_LABELS: ${{ join(github.event.issue.labels.*.name, ',') }}
