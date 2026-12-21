@@ -67,6 +67,10 @@ g++ -std=c++17 -O0 -g -Wall -Wextra -UNDEBUG -I../src \
 "$out/test_graphics"
 
 g++ -std=c++17 -O0 -g -Wall -Wextra -UNDEBUG -I../src \
+    -o "$out/test_client_process" test_client_process.cpp ../src/launch/client_process.cpp
+"$out/test_client_process"
+
+g++ -std=c++17 -O0 -g -Wall -Wextra -UNDEBUG -I../src \
     -o "$out/test_registry" test_registry.cpp ../src/prefix/registry.cpp ../src/support/util.cpp
 "$out/test_registry"
 

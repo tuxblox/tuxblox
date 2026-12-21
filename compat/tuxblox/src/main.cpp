@@ -38,6 +38,7 @@
 #include "prefix/prefix.h"
 #include "support/account_name.h"
 #include "support/host_folders.h"
+#include "launch/client_process.h"
 #include "launch/proton.h"
 #include "launch/session.h"
 #include "launch/webview_env.h"
@@ -226,7 +227,7 @@ int execRosemary(const std::filesystem::path& layerDir, const std::string& tuxbl
     }
     raw.push_back(nullptr);
 
-    ::execv(rosemary.c_str(), raw.data());
+    ::execv(tuxblox::clientProcessPath(rosemary, application).c_str(), raw.data());
     tuxblox::log("Could not start the macOS runtime: " + std::string(std::strerror(errno)));
     return 1;
 }
