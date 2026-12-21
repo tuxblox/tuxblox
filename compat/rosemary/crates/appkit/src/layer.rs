@@ -140,6 +140,16 @@ pub unsafe fn view_of(layer: Id) -> Id {
     }
 }
 
+/// Whether `layer` waits for the display before its frame appears. A Metal
+/// layer told not to is a guest asking for every frame it can make.
+///
+/// # Safety
+///
+/// As [`set_view`].
+pub unsafe fn display_sync_of(layer: Id) -> bool {
+    !is_metal(layer) || metal_layer_of(layer).display_sync_enabled != 0
+}
+
 /// A layer's `-bounds`, for the layer tree in `crate::coreanimation`.
 pub(crate) fn bounds_of(layer: Id) -> NSRect {
     match is_layer(layer) {
@@ -641,6 +651,33 @@ mod tests {
         let class = objc::class::lookup(c"CALayer").expect("CALayer");
         // SAFETY: the class this crate declared.
         unsafe { new_layer(objc::class::ptr(class) as Id, objc::sel::get("layer")) }
+    }
+
+    fn metal_layer() -> Id {
+        crate::bootstrap();
+        let class = objc::class::lookup(c"CAMetalLayer").expect("CAMetalLayer");
+        // SAFETY: the class this crate declared.
+        unsafe { new_layer(objc::class::ptr(class) as Id, objc::sel::get("layer")) }
+    }
+
+    #[test]
+    fn a_metal_layer_reports_the_display_sync_it_was_given() {
+        let metal = metal_layer();
+        // SAFETY: a CAMetalLayer this test made.
+        assert!(unsafe { display_sync_of(metal) }, "a new layer waits for the display");
+        // SAFETY: as above, and the setter takes a BOOL.
+        unsafe { set_display_sync_enabled(metal, objc::sel::get("setDisplaySyncEnabled:"), 0) };
+        assert!(
+            // SAFETY: as above.
+            !unsafe { display_sync_of(metal) },
+            "the layer was told not to wait and still says it does"
+        );
+    }
+
+    #[test]
+    fn a_plain_layer_waits_for_the_display() {
+        // SAFETY: a CALayer this test made; it has no Metal body to read.
+        assert!(unsafe { display_sync_of(layer()) });
     }
 
     /// A mask is a strong property: the layer that was set is the layer that

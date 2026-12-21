@@ -438,7 +438,13 @@ pub fn apply() {
     }
     let current = CURRENT.load(std::sync::atomic::Ordering::Acquire) as Id;
     let chosen = match rects_enabled() {
-        true => holding_rect().unwrap_or(current),
+        true => match holding_rect() {
+            Some(cursor) => {
+                hold(cursor);
+                cursor
+            }
+            None => held().unwrap_or(current),
+        },
         false => current,
     };
     if tracing() {
@@ -457,6 +463,33 @@ pub fn apply() {
         }
     }
     show(chosen);
+}
+
+/// The cursor a rectangle last resolved, retained while it is remembered.
+static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Remember `cursor` as the one a rectangle resolved.
+fn hold(cursor: Id) {
+    let previous = HELD.swap(objc::arc::retain(cursor) as usize, std::sync::atomic::Ordering::AcqRel);
+    if previous != cursor as usize {
+        objc::arc::release(previous as Id);
+    } else {
+        objc::arc::release(cursor);
+    }
+}
+
+/// What a pointer the guest has taken over still shows. It stops moving over
+/// the rectangles, so none of them holding it stops being an answer: a warp to
+/// a lock point, or a window resized under a frozen pointer, would otherwise
+/// drop the guest's cursor for as long as the guest holds the pointer.
+fn held() -> Option<Id> {
+    if crate::screen::mouse_is_associated() {
+        return None;
+    }
+    match HELD.load(std::sync::atomic::Ordering::Acquire) as Id {
+        held if held.is_null() => None,
+        held => Some(held),
+    }
 }
 
 /// The cursor of the last rectangle installed that holds the pointer, which is
@@ -1367,6 +1400,42 @@ mod tests {
 
         discard_rects(two);
         assert_eq!(objc::arc::retain_count(cursor), before);
+    }
+
+    /// Remembering the cursor a rectangle resolved must not leak it, nor keep
+    /// a cursor the rectangles have already released.
+    #[test]
+    fn the_remembered_cursor_is_retained_once() {
+        crate::bootstrap();
+        let class = objc::class::lookup(c"NSCursor").expect("NSCursor");
+        let cursor = objc::object::create_instance(class, 0);
+        let other = objc::object::create_instance(class, 0);
+
+        let before = objc::arc::retain_count(cursor);
+        hold(cursor);
+        assert_eq!(objc::arc::retain_count(cursor), before + 1);
+
+        hold(cursor);
+        assert_eq!(
+            objc::arc::retain_count(cursor),
+            before + 1,
+            "holding the same cursor again does not retain it twice"
+        );
+
+        hold(other);
+        assert_eq!(
+            objc::arc::retain_count(cursor),
+            before,
+            "the cursor it replaces is let go"
+        );
+
+        assert!(
+            held().is_none(),
+            "a pointer the guest has not taken over reads its rectangles"
+        );
+
+        HELD.store(0, std::sync::atomic::Ordering::Release);
+        objc::arc::release(other);
     }
 
     /// A rectangle does not keep its view alive; the view's `-dealloc` takes

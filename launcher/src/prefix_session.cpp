@@ -353,11 +353,27 @@ std::vector<int> layerProcessesFor(const std::string& installDir, LaunchTarget t
     return layerProcessesForIn("/proc", installDir, target);
 }
 
+/// The layer stamps its own pid on every client it starts.
+static int stampedLayerPid(const std::string& procRoot, int robloxPid) {
+    std::ifstream environ(procRoot + "/" + std::to_string(robloxPid) + "/environ", std::ios::binary);
+    std::istreambuf_iterator<char> first(environ), last;
+    const std::string value = envValueFromEnviron(std::string(first, last), "TUXBLOX_SESSION_ID");
+    try {
+        return value.empty() ? -1 : std::stoi(value);
+    } catch (const std::exception&) {
+        return -1;
+    }
+}
+
 int layerProcessForSessionIn(const std::string& procRoot, const std::string& installDir,
                              LaunchTarget target, int robloxPid) {
     if (robloxPid <= 0) return -1;
     const std::vector<int> layers = layerProcessesForIn(procRoot, installDir, target);
     if (layers.empty()) return -1;
+
+    // Wine reparents what it starts, so the walk below can lose its way back.
+    const int stamped = stampedLayerPid(procRoot, robloxPid);
+    if (std::find(layers.begin(), layers.end(), stamped) != layers.end()) return stamped;
 
     int pid = robloxPid;
     for (int step = 0; step < 32 && pid > 1; ++step) {
