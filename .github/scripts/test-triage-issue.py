@@ -244,6 +244,13 @@ def testTemplateParity():
         assert needle in template, needle
 
 
+def testOnlyTheIssueBodyIsJudged():
+    workflow = (Path(__file__).resolve().parents[1] / "workflows" / "issue-triage.yml").read_text(encoding="utf-8")
+    assert "issue_comment" not in workflow, "a comment must never start a run"
+    assert "types: [opened, edited]" in workflow, workflow
+    assert "TRIAGE_BODY: ${{ github.event.issue.body }}" in workflow, workflow
+
+
 def testTenWordsIsEnough():
     ten = "one two three four five six seven eight nine ten"
     assert countWords(ten) == 10
@@ -276,6 +283,7 @@ TESTS = [
     testNonLatinScripts,
     testBotCommentQueryChecksAuthor,
     testTemplateParity,
+    testOnlyTheIssueBodyIsJudged,
     testTenWordsIsEnough,
     testDuplicateHeadingKeepsTheFirst,
 ]
