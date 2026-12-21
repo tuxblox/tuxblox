@@ -5,8 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Reports without enough information to act on, or reports that modify the core of the issue template will be automatically closed and ignored.
-
+        Please report as much information as possible, as it will make it easier for contributors to fix this issue. Reports without enough information to act on will be automatically closed and ignored.
+        Reports about Roblox itself shouldn't go here. We are not affiliated with Roblox Corporation, and we cannot fix issues that belong to the Roblox app.
+        Please check the **Known Issues** documentation before creating an issue: https://tuxblox.net/docs/troubleshooting/known-issues
+        
   - type: checkboxes
     id: prerequisites
     attributes:
@@ -22,14 +24,16 @@ body:
   - type: textarea
     id: whatHappened
     attributes:
-      label: Please explain what happened
+      label: What happened
+      description: Please describe what happened in as much detail as possible, with at least 10 words.
     validations:
       required: true
 
   - type: textarea
     id: expectedBehavior
     attributes:
-      label: Please explain what you expected to happen
+      label: What you expected to happen
+      description: Please describe what you think the expected behavior is, in as much detail as possible, with at least 10 words.
     validations:
       required: true
 
@@ -45,6 +49,7 @@ body:
     attributes:
       label: TuxBlox version and channel
       description: Displayed on the launcher's About page (the "i" icon on the bottom left), below the "TuxBlox" title.
+      placeholder: e.g. 3.12.15.4-stable
     validations:
       required: true
 
@@ -56,7 +61,7 @@ body:
       options:
         - AppImage
         - Flatpak (from a remote)
-        - Flatpak (manual installation)
+        - Flatpak (manual installation or built from source)
         - Native binary
     validations:
       required: true
@@ -65,7 +70,7 @@ body:
     id: distro
     attributes:
       label: Linux distribution and version
-      # e.g. Arch Linux (rolling), Ubuntu 26.04
+      placeholder: e.g. Arch Linux (rolling), Ubuntu 26.04
     validations:
       required: true
 
@@ -82,7 +87,7 @@ body:
     id: gpu
     attributes:
       label: GPU and driver version 
-      # Output of your GPU model and driver version. List all GPUs available.
+      description: List all GPUs available.
     validations:
       required: true
 
@@ -90,7 +95,7 @@ body:
     id: desktop
     attributes:
       label: Desktop environment and version
-      # e.g. KDE Plasma 6.8, GNOME 50, Hyprland
+      placeholder: e.g. KDE Plasma 6.8, GNOME 50, Hyprland
     validations:
       required: true
 
@@ -111,7 +116,7 @@ body:
       description: |
         Drag and drop your log file here. It can be found in the sessions tab, or in the logs folder inside your TuxBlox installation folder. If there is no log, say why (for example, "the installer never started").
 
-        **This issue is public.** Logs can contain your Linux username, file paths and Roblox account details, so check them and remove anything private first.
+        **This issue is public.** Logs can contain your Linux username, file paths and Roblox account details, and anybody will be able to read them. Check them and remove any sensitive information.
     validations:
       required: true
 
@@ -119,7 +124,7 @@ body:
     id: media
     attributes:
       label: Screenshots or video
-      description: Drag and drop relevant files here.
+      description: Drag and drop relevant media here.
     validations:
       required: false
 
