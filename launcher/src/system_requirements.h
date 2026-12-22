@@ -22,8 +22,8 @@ namespace tuxblox {
 
 // One requirement this machine does not meet, in the words the user is shown.
 struct UnmetRequirement {
-    std::string requirement; // "Linux 6.7 or newer"
-    std::string found;       // "6.1.0-generic", or empty when nothing could be read
+    std::string requirement; // "Linux 3.17 or newer"
+    std::string found;       // "3.16.0-generic", or empty when nothing could be read
 };
 
 // What the checks read. Separate from the machine so a test can describe one without being one.

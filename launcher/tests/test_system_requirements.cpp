@@ -42,8 +42,7 @@ tuxblox::SystemFacts supportedMachine() {
 int main() {
     using namespace tuxblox;
 
-    // The published floor is Linux 6.7: below it Roblox's own protection stops for the slow way the
-    // kernel has to answer "which pages has this program written to".
+    // version comparison, independent of the floor the caller passes.
     assert(kernelIsOlderThan("6.1.0-generic", 6, 7));
     assert(kernelIsOlderThan("5.15.0-91-generic", 6, 7));
     assert(kernelIsOlderThan("6.6.99", 6, 7));
@@ -84,13 +83,24 @@ int main() {
     // A machine that meets everything is not stopped.
     assert(unmetRequirements(supportedMachine()).empty());
 
+    // studio degrades on an older kernel instead of refusing.
+    {
+        SystemFacts facts = supportedMachine();
+        facts.kernelRelease = "3.16.7";
+        assert(unmetRequirements(facts).size() == 1);
+        facts.kernelRelease = "3.17.0";
+        assert(unmetRequirements(facts).empty());
+        facts.kernelRelease = "6.1.0-generic";
+        assert(unmetRequirements(facts).empty());
+    }
+
     // Each failure is reported on its own, and says what was found so the message is actionable.
     {
         SystemFacts facts = supportedMachine();
-        facts.kernelRelease = "6.1.0-generic";
+        facts.kernelRelease = "3.16.0-generic";
         const std::vector<UnmetRequirement> unmet = unmetRequirements(facts);
         assert(unmet.size() == 1);
-        assert(unmet[0].found == "6.1.0-generic");
+        assert(unmet[0].found == "3.16.0-generic");
         assert(!unmet[0].requirement.empty());
     }
     {
@@ -122,7 +132,7 @@ int main() {
     // Several failures at once are all reported, so a user fixes one and does not meet the next as a surprise.
     {
         SystemFacts facts;
-        facts.kernelRelease = "5.4.0";
+        facts.kernelRelease = "3.10.0";
         facts.nvidiaProcContent = "NVRM version: NVIDIA UNIX x86_64 Kernel Module  390.157  Wed\n";
         facts.vulkanLoadable = false;
         assert(unmetRequirements(facts).size() == 3);
@@ -131,10 +141,10 @@ int main() {
     // The message names every requirement and what was found, and is empty when there is nothing wrong.
     {
         SystemFacts facts = supportedMachine();
-        facts.kernelRelease = "6.1.0-generic";
+        facts.kernelRelease = "3.16.0-generic";
         const std::string message = unsupportedSystemMessage(unmetRequirements(facts));
-        assert(message.find("6.1.0-generic") != std::string::npos);
-        assert(message.find("6.7") != std::string::npos);
+        assert(message.find("3.16.0-generic") != std::string::npos);
+        assert(message.find("3.17") != std::string::npos);
         assert(unsupportedSystemMessage({}).empty());
     }
 

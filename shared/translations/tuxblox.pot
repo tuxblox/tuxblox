@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: TuxBlox\n"
 "Report-Msgid-Bugs-To: cherry@tuxblox.net\n"
-"POT-Creation-Date: 2026-12-18 18:00+0300\n"
+"POT-Creation-Date: 2026-12-22 00:09+0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -483,7 +483,8 @@ msgstr ""
 msgid "Licences"
 msgstr ""
 
-msgid "Linux 6.7 or newer"
+#, c++-format
+msgid "Linux {0} or newer"
 msgstr ""
 
 msgid "Luau system menu"

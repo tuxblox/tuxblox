@@ -34,8 +34,8 @@ namespace {
 bool g_vulkanRunsDxvk = true;
 
 // The published floors, as documented at tuxblox.net/docs.
-constexpr int kMinimumKernelMajor = 6;
-constexpr int kMinimumKernelMinor = 7;
+constexpr int kMinimumKernelMajor = 3;
+constexpr int kMinimumKernelMinor = 17;
 const char* const kMinimumNvidiaDriver = "418.49.04";
 const char* const kVulkanLibrary = "libvulkan.so.1";
 
@@ -190,7 +190,8 @@ std::vector<UnmetRequirement> unmetRequirements(const SystemFacts& facts) {
     std::vector<UnmetRequirement> unmet;
 
     if (kernelIsOlderThan(facts.kernelRelease, kMinimumKernelMajor, kMinimumKernelMinor)) {
-        unmet.push_back({i18n::tr("Linux 6.7 or newer"), facts.kernelRelease});
+        const std::string floor = std::to_string(kMinimumKernelMajor) + "." + std::to_string(kMinimumKernelMinor);
+        unmet.push_back({i18n::trf("Linux {0} or newer", {floor}), facts.kernelRelease});
     }
 
     // Only when there is an NVIDIA driver to read. Mesa does not publish its version anywhere TuxBlox
