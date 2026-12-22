@@ -109,10 +109,8 @@ std::string themeTokens() {
     return std::string(reinterpret_cast<const char *>(kAssetThemeTokens), kAssetThemeTokensLen);
 }
 
-bool themeIsLight(const std::string &theme) {
-    if (theme == "light") return true;
-    if (theme == "system") return !systemPrefersDark();
-    return false;
+bool themeIsLight(const std::string &) {
+    return adw_style_manager_get_dark(adw_style_manager_get_default()) == FALSE;
 }
 
 std::string themeColours(const std::string &theme) {
