@@ -107,8 +107,13 @@ pub unsafe fn dispose_instance(object: Id) {
 /// # Safety
 ///
 /// As [`class_of`].
+pub fn canonical(object: Id) -> bool {
+    let top = (object as usize) >> 47;
+    top == 0 || top == 0x1ffff
+}
+
 pub unsafe fn isa(object: Id) -> *const Class {
-    if object.is_null() {
+    if object.is_null() || !canonical(object) {
         return std::ptr::null();
     }
     crate::debug::validate(object, "object_getClass");
@@ -130,6 +135,9 @@ pub unsafe fn class_of(object: Id) -> Option<&'static Class> {
         return None;
     }
     let isa = unsafe { isa(object) };
+    if isa.is_null() {
+        return None;
+    }
     if crate::class::is_known(isa) {
         // SAFETY: a class this runtime built or adopted.
         return Some(unsafe { &*isa });
@@ -202,4 +210,27 @@ pub unsafe fn set_ivar(object: Id, name: &CStr, value: Id) {
 unsafe fn ivar_offset(object: Id, name: &CStr) -> Option<usize> {
     let class = unsafe { class_of(object) }?;
     Some(class.ivar(name)?.offset() as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_accepts_real_addresses_and_rejects_tagged_ones() {
+        assert!(canonical(std::ptr::null_mut()));
+        assert!(canonical(0x7efd_3503_e700_usize as Id));
+        assert!(canonical(0xffff_8000_0000_0000_u64 as usize as Id));
+
+        // the receiver that faulted: a mapped address with bit 63 set
+        assert!(!canonical(0x8000_7efd_3503_e700_u64 as usize as Id));
+        assert!(!canonical(0x0001_0000_0000_0000_u64 as usize as Id));
+    }
+
+    #[test]
+    fn a_non_canonical_object_has_no_class_instead_of_faulting() {
+        let faulted = 0x8000_7efd_3503_e700_u64 as usize as Id;
+        assert!(unsafe { isa(faulted) }.is_null());
+        assert!(unsafe { class_of(faulted) }.is_none());
+    }
 }
