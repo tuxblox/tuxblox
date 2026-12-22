@@ -1,0 +1,23 @@
+name: Issue triage tests
+
+on:
+  push:
+    branches: [main, canary, stable]
+    paths: ['.github/**']
+  pull_request:
+    paths: ['.github/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: issue-triage-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: ./.github/scripts/test-triage-issue.py
