@@ -472,7 +472,8 @@ static LRESULT handle_set_cursor( HWND hwnd, WPARAM wparam, LPARAM lparam )
 
     case HTCLIENT:
         cursor = (HCURSOR)get_class_long_ptr( hwnd, GCLP_HCURSOR, FALSE );
-        if (!cursor) break;
+        /* no class cursor means the program draws its own */
+        if (!cursor) return FALSE;
         NtUserSetCursor( cursor );
         return TRUE;
 
