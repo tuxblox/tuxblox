@@ -1272,6 +1272,20 @@ BOOL X11DRV_KeymapNotify( HWND hwnd, XEvent *event )
     return TRUE;
 }
 
+void X11DRV_resync_keyboard_state( HWND hwnd )
+{
+    struct x11drv_thread_data *thread_data = x11drv_thread_data();
+    XEvent event;
+
+    if (!thread_data || !hwnd) return;
+
+    memset( &event, 0, sizeof(event) );
+    event.type = KeymapNotify;
+    XQueryKeymap( thread_data->display, event.xkeymap.key_vector );
+    thread_data->keymapnotify_hwnd = hwnd;
+    X11DRV_KeymapNotify( hwnd, &event );
+}
+
 static void adjust_lock_state( BYTE *keystate, HWND hwnd, WORD vkey, WORD scan, DWORD flags, DWORD time )
 {
     BYTE prev_state = keystate[vkey] & 0x01;

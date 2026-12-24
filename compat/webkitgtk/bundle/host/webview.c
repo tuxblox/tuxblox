@@ -137,7 +137,16 @@ static void on_click_take_focus(GtkGestureClick *gesture, int n_press, double x,
                                 void *user_data)
 {
     geometry_focus((struct native_webview *)user_data);
+    geometry_refresh_key_input((struct native_webview *)user_data);
 }
+
+static void on_pointer_leave(GtkEventControllerMotion *motion, void *user_data)
+{
+    (void)motion;
+    geometry_unfocus((struct native_webview *)user_data);
+    geometry_refresh_key_input((struct native_webview *)user_data);
+}
+
 
 static gboolean on_close_request(GtkWindow *window, void *user_data)
 {
@@ -801,6 +810,11 @@ struct native_webview *webview_create(int is_message_only)
         gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(click), GTK_PHASE_CAPTURE);
         g_signal_connect_data(click, "pressed", (GCallback)on_click_take_focus, nv, NULL, 0);
         gtk_widget_add_controller(nv->window, GTK_EVENT_CONTROLLER(click));
+    }
+    {
+        GtkEventController *motion = gtk_event_controller_motion_new();
+        g_signal_connect_data(motion, "leave", (GCallback)on_pointer_leave, nv, NULL, 0);
+        gtk_widget_add_controller(nv->window, motion);
     }
     /* Task 7 crash fix, round 13 (original unixlib.c comment): set before
      * the window is ever shown (below) so the window manager never draws

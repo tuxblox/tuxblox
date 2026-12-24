@@ -621,6 +621,7 @@ extern BOOL X11DRV_MotionNotify( HWND hwnd, XEvent *event );
 extern BOOL X11DRV_EnterNotify( HWND hwnd, XEvent *event );
 extern BOOL X11DRV_KeyEvent( HWND hwnd, XEvent *event );
 extern BOOL X11DRV_KeymapNotify( HWND hwnd, XEvent *event );
+extern void X11DRV_resync_keyboard_state( HWND hwnd );
 extern BOOL X11DRV_DestroyNotify( HWND hwnd, XEvent *event );
 extern BOOL X11DRV_SelectionRequest( HWND hWnd, XEvent *event );
 extern BOOL X11DRV_SelectionClear( HWND hWnd, XEvent *event );

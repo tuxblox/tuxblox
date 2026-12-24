@@ -898,6 +898,12 @@ static BOOL X11DRV_FocusIn( HWND hwnd, XEvent *xev )
     XFocusChangeEvent *event = &xev->xfocus;
     BOOL was_grabbed;
 
+    if (!hwnd && event->window == x11drv_thread_data()->clip_window)
+    {
+        NtUserClipCursor( NULL );
+        XUnmapWindow( event->display, event->window );
+        return FALSE;
+    }
     if (event->detail == NotifyPointer) return FALSE;
     if (!hwnd) return FALSE;
 
@@ -1015,6 +1021,13 @@ static BOOL X11DRV_FocusOut( HWND hwnd, XEvent *xev )
         return TRUE;
     }
     if (!hwnd) return FALSE;
+
+    /* focus moving to a child window is not losing focus */
+    if (event->detail == NotifyInferior)
+    {
+        X11DRV_resync_keyboard_state( hwnd );
+        return FALSE;
+    }
 
     if (window_has_pending_wm_state( hwnd, NormalState )) /* ignore FocusOut only if the window is being shown */
     {

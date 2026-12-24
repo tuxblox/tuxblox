@@ -1743,6 +1743,24 @@ void move_resize_window( HWND hwnd, int dir, POINT pos )
 }
 
 
+static void reclaim_input_focus( struct x11drv_win_data *data )
+{
+    XWindowAttributes attrs;
+    Window focus;
+    int revert;
+
+    if (!data->whole_window || data->embedder) return;
+
+    XGetInputFocus( data->display, &focus, &revert );
+    if (focus == None || focus == PointerRoot || focus == data->whole_window) return;
+    if (focus == x11drv_thread_data()->clip_window) return;
+    if (!XGetWindowAttributes( data->display, focus, &attrs )) return;
+    if (!attrs.override_redirect) return;
+
+    TRACE( "reclaiming focus from %lx into %p/%lx\n", focus, data->hwnd, data->whole_window );
+    XSetInputFocus( data->display, data->whole_window, RevertToParent, CurrentTime );
+}
+
 /***********************************************************************
  *           X11DRV_ButtonPress
  */
@@ -1767,6 +1785,7 @@ BOOL X11DRV_ButtonPress( HWND hwnd, XEvent *xev )
     if ((data = get_win_data( hwnd )))
     {
         window_set_user_time( data, event->time, FALSE );
+        reclaim_input_focus( data );
         release_win_data( data );
     }
 
@@ -1850,6 +1869,8 @@ BOOL X11DRV_EnterNotify( HWND hwnd, XEvent *xev )
     x11drv_thread_data()->keymapnotify_hwnd = hwnd;
 
     if (hwnd == x11drv_thread_data()->grab_hwnd) return FALSE;
+
+    X11DRV_resync_keyboard_state( hwnd );
 
     record_pointer_root( event->x_root, event->y_root, NULL );
 

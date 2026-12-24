@@ -1495,7 +1495,7 @@ Window init_clip_window(void)
     if (!data->clip_window &&
         (data->clip_window = (Window)NtUserGetProp( NtUserGetDesktopWindow(), clip_window_prop )))
     {
-        XSelectInput( data->display, data->clip_window, StructureNotifyMask );
+        XSelectInput( data->display, data->clip_window, StructureNotifyMask | FocusChangeMask );
     }
     return data->clip_window;
 }

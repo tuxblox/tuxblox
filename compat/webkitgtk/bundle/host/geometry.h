@@ -104,6 +104,8 @@ gboolean geometry_get(struct native_webview *nv, struct wv2l_rect *out);
 /* Hands the X11 keyboard focus to the page's window -- see the definition for why GTK's own focus is
  * not enough on its own. */
 gboolean geometry_focus(struct native_webview *nv);
+void geometry_refresh_key_input(struct native_webview *nv);
+gboolean geometry_unfocus(struct native_webview *nv);
 
 /* Task 7 crash fix, round 17/18 (original unixlib.c comment): a real,
  * reproducible crash -- XReparentWindow (round 15) against a stale/invalid
