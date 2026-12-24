@@ -2850,9 +2850,9 @@ BOOL WINAPI NtUserClipCursor( const RECT *rect )
 
     TRACE( "Clipping to %s\n", wine_dbgstr_rect(rect) );
 
-    if (foreground == NtUserGetDesktopWindow())
+    if (!foreground || foreground == NtUserGetDesktopWindow())
     {
-        WARN( "desktop is foreground, ignoring ClipCursor\n" );
+        WARN( "no usable foreground window, ignoring ClipCursor\n" );
         rect = NULL;
     }
 
@@ -2866,7 +2866,7 @@ BOOL WINAPI NtUserClipCursor( const RECT *rect )
             WARN( "Fullscreen clipping fixup to %s\n", wine_dbgstr_rect(&new_rect) );
             rect = &new_rect;
         }
-        if (rect->left > rect->right || rect->top > rect->bottom) return FALSE;
+        if (IsRectEmpty( rect )) return FALSE;
 
         if (keep_inside_window == -1)
         {
