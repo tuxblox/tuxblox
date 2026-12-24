@@ -51,6 +51,7 @@
 #endif
 
 #include <gtk/gtk.h>
+#include <gdk/x11/gdkx.h>
 #include <glib-unix.h>
 #include <X11/Xlib.h>
 #include <dlfcn.h>
@@ -240,6 +241,35 @@ static void log_gl_renderer(void *h, void *dpy)
 
     p_eglMakeCurrent(dpy, NULL, NULL, NULL);
     if (p_eglDestroyContext) p_eglDestroyContext(dpy, context);
+}
+
+static void apply_desktop_cursor_theme(void)
+{
+    GdkDisplay *display = gdk_display_get_default();
+    Display *xdisplay;
+    const char *theme, *size_str;
+    int size;
+
+    if (!display || !GDK_IS_X11_DISPLAY(display)) return;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+    xdisplay = gdk_x11_display_get_xdisplay(GDK_X11_DISPLAY(display));
+#pragma GCC diagnostic pop
+    if (!xdisplay) return;
+
+    theme = XGetDefault(xdisplay, "Xcursor", "theme");
+    if (!theme || !*theme) return;
+
+    size_str = XGetDefault(xdisplay, "Xcursor", "size");
+    size = size_str ? atoi(size_str) : 0;
+    if (size <= 0) size = 24;
+
+    g_object_set(gtk_settings_get_default(),
+                 "gtk-cursor-theme-name", theme,
+                 "gtk-cursor-theme-size", size,
+                 NULL);
+    fprintf(stderr, "webview2loader-host: cursor theme \"%s\" at %d\n", theme, size);
 }
 
 static void log_gl_dispatch_info(void)
@@ -952,6 +982,7 @@ int main(int argc, char **argv)
      * Wine side, so it has none of PDEATHSIG's race window. */
 
     gtk_ok = gtk_init_check();
+    if (gtk_ok) apply_desktop_cursor_theme();
 
     /* Task 7 crash fix, round 17 (see geometry.h's own x11_error_handler
      * comment for the full rationale): install AFTER gtk_init_check() (not

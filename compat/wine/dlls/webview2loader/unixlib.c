@@ -456,6 +456,11 @@ static void set_webkit_relocation_env(const char *dir)
     snprintf(path, sizeof(path), "%s/etc/fonts", dir);
     setenv("FONTCONFIG_PATH", path, 1);
 
+    snprintf(path, sizeof(path),
+             "~/.local/share/icons:~/.icons:%s/share/icons:%s/share/pixmaps:"
+             "/usr/local/share/icons:/usr/share/icons:/usr/share/pixmaps", dir, dir);
+    prepend_env("XCURSOR_PATH", path);
+
     /* gdk-pixbuf finds its loaders through a cache file whose location is also
      * baked in at build time (/opt/tuxblox-webview/...), so without this it
      * reads nothing and the bundle's GIF/TIFF loaders are simply absent.
