@@ -1005,7 +1005,7 @@ $(STUDIO_MCP): $(STUDIO_MCP_SRC) $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) | $(PODMA
 	rm -rf $(ART)/studio-mcp && mv studio-mcp/build $(ART)/studio-mcp
 	cp $(ART)/studio-mcp/studio-mcp $@
 
-$(LAUNCHER): $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_FILES) $(TUXBLOX_ICONS) | $(PODMAN)
+$(LAUNCHER): $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_FILES) $(TUXBLOX_ICONS) CHANGELOG.md | $(PODMAN)
 	@cd launcher && if [ -f build/CMakeCache.txt ] && ! grep -q '^CMAKE_CACHEFILE_DIR:INTERNAL=/src/build$$' build/CMakeCache.txt; then \
 	    echo ":: Dropping stale host-configured launcher/build"; rm -rf build; fi
 	@cd launcher && if [ -f build/CMakeCache.txt ] && ! grep -q '^CMAKE_GENERATOR:INTERNAL=Ninja$$' build/CMakeCache.txt; then \
@@ -1015,6 +1015,7 @@ $(LAUNCHER): $(LAUNCHER_SRC) $(SHARED_SRC) $(LIBS) $(UI) $(ASSET_FILES) $(TUXBLO
 	    -e TUXBLOX_BUILD_VERSION="$(shell cat launcher/VERSION 2>/dev/null)" \
 	    -e TUXBLOX_RELEASE="$(RELEASE)" -e TUXBLOX_CHANNEL="$(CHANNEL)" \
 	    -v $(ROOT)/launcher:/src:Z -v $(ROOT)/LICENSE:/LICENSE:ro,z \
+	    -v $(ROOT)/CHANGELOG.md:/CHANGELOG.md:ro,z \
 	    -v $(ROOT)/assets:/assets:ro,z -v $(ASSETS_DIR):/assets-build:ro,z \
 	    -v $(ROOT)/shared/ui/src:/ui-src:ro -v $(UI_DIST)/dev:/ui-dev:ro \
 	    -v $(ART)/shared:/shared:ro,z -v $(ROOT)/shared/crypto:/shared-crypto:ro,z \
