@@ -3600,6 +3600,33 @@ pub mod video {
         unsafe { set_modal(window, true) }
     }
 
+    /// Make `window` a child of `parent`, as `-addChildWindow:ordered:` does,
+    /// or a toplevel of its own again when `parent` is null.
+    pub fn set_window_parent(window: Window, parent: Window) -> bool {
+        let Some(set_parent) = api().and_then(|a| a.SDL_SetWindowParent) else {
+            return false;
+        };
+        let mut live = LIVE_WINDOWS.lock().expect("live SDL windows");
+        let child_ok = live
+            .get(&(window as usize))
+            .is_some_and(|state| !state.retired && !state.closing);
+        let parent_ok = parent.is_null()
+            || live
+                .get(&(parent as usize))
+                .is_some_and(|state| !state.retired && !state.closing);
+        if !child_ok || !parent_ok {
+            return false;
+        }
+        // SAFETY: live windows this crate created, or a null parent.
+        if !unsafe { set_parent(window, parent) } {
+            return false;
+        }
+        live.get_mut(&(window as usize))
+            .expect("checked live child")
+            .parent = (!parent.is_null()).then_some(parent as usize);
+        true
+    }
+
     /// The window a popup is positioned against, or null for a toplevel.
     pub fn window_parent(window: Window) -> Window {
         if let Some(parent) = crate::desktop::window_parent(window) {
