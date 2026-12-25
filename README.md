@@ -72,18 +72,7 @@ Known issues are listed in the [documentation](https://tuxblox.net/docs).
 
 ## Installation
 
-### 1. Install from the Releases page
-We distribute TuxBlox files here in [GitHub releases](https://github.com/tuxblox/tuxblox/releases) and [tuxblox.net/releases](https://tuxblox.net/releases). Head over to whichever page you prefer, then download the `TuxBloxInstaller` binary.
-
-Make sure to set `chmod +x` on the installer:
-```bash
-chmod +x TuxBloxInstaller
-```
-Then run the installer.
-
-We also distribute `TuxBlox.AppImage`, which is the whole of TuxBlox in one file rather than an installer: the compatibility layer is already inside it, so there is nothing to install. Set `chmod +x` on it and run it. It keeps itself up to date by replacing its own file, and it adds itself to your application menu the first time it opens.
-
-### 2. Install from the command line
+### 1. Install from the command line
 
 This will automatically install the latest stable version of TuxBlox for you. Open a terminal and run:
 
@@ -99,26 +88,31 @@ less install.sh
 bash install.sh
 ```
 
+### 2. Install from the Releases page
+Head over to [the releases page](https://tuxblox.net/releases), in there, you have three options, Flatpaks, AppImages and native builds.
+
+For Flatpaks: Download **net.tuxblox.TuxBlox.flatpak**, then run `flatpak install --user ~/Downloads/net.tuxblox.TuxBlox.flatpak` (change the directory to where you downloaded the flatpak file).
+For AppImages: Download **TuxBlox.AppImage** and run it.
+For native builds: Download **tuxblox.tar.zst**, extract it to `~/.tuxblox`, then run `~/.tuxblox/TuxBloxLauncher`.
+
 ### 3. Install the Flatpak
-We also release Flatpak versions of TuxBlox, however **they are very experimental and Flatpak's sandbox might break TuxBlox**. We recommend using the releases page or the command-line.
-
-Head over to [GitHub Releases](https://github.com/tuxblox/tuxblox/releases) or [tuxblox.net/releases](https://tuxblox.net/releases), and download `net.tuxblox.TuxBlox.flatpak`.
-
-Then open a terminal, and go to your Downloads folder:
+We have our own remote for Flatpaks, add our remote to your system:
 ```bash
-cd ~/Downloads # change this to where you downloaded the flatpak to
-flatpak install --user ./net.tuxblox.TuxBlox.flatpak
+flatpak remote-add --if-not-exists tuxblox https://flatpak.tuxblox.net/tuxblox.flatpakrepo
 ```
-Note that the Flatpak releases do not automatically update, so you'll need to manually reinstall the Flatpak every time.
+Then install TuxBlox:
+```bash
+flatpak install net.tuxblox.TuxBlox
+```
 
 ## Building From Source
 
-For a full build, run `make`. For the Flatpak only, run `make flatpak`.
+For a full build, run `make`.
 Full documentation for building from source and the requirements can be seen here: https://tuxblox.net/docs/development/building-from-source
 
 ## Privacy
 
-Some features contact TuxBlox's own servers: self-updates, the optional server-location lookup for Team Create, and optional crash reports. Roblox itself is always downloaded from Roblox's servers, and your Roblox account cookie is never sent to TuxBlox. See our [privacy policy](https://tuxblox.net/privacy).
+Some features contact TuxBlox's own servers: self-updates, the optional server-location lookup for Team Create, and optional crash/bug reports. Roblox itself is always downloaded from Roblox's servers, and your Roblox account cookie is never sent to TuxBlox. See our [privacy policy](https://tuxblox.net/privacy).
 
 ## FAQ
 
@@ -128,13 +122,9 @@ No, TuxBlox is its own project. Vinegar runs the Windows client through the Wine
 
 **Does it work on Wayland?**
 
-Yes. The launcher runs natively on Wayland, and Studio runs through XWayland.
+Yes. The launcher and Roblox Player runs natively on Wayland, and Studio runs through XWayland.
 
-**Why isn't there a distro package?**
-
-TuxBlox updates itself whenever a release is published, which is not how a distribution's package manager expects to work.
-
-**Can I run other Windows apps with it?**
+**Can I run other applications with TuxBlox?**
 
 No. TuxBlox only runs programs signed by Roblox or by TuxBlox itself.
 
@@ -158,5 +148,5 @@ Join our [Discord server](https://tuxblox.net/discord) for support, development 
 
 - **TuxBlox is an independent, unofficial community project.** It is not affiliated with, authorized or endorsed by Roblox Corporation. Roblox is a trademark of Roblox Corporation.
 - **TuxBlox's own code is licensed under GPL-3.0-or-later.**
-- **This project includes a modified version of WineHQ's [Wine](https://gitlab.winehq.org/wine/wine) and parts of Valve's [Proton](https://github.com/ValveSoftware/Proton)**, which remain licensed under LGPL-2.1-or-later. TuxBlox's own code inside `compat/` (`compat/tuxblox/` and `compat/webkitgtk/bundle/`) is GPL-3.0-or-later.
+- **This project includes a modified version of WineHQ's [Wine](https://gitlab.winehq.org/wine/wine), Microlift's [Rosemary](https://github.com/microlift/rosemary) and parts of Valve's [Proton](https://github.com/ValveSoftware/Proton)**, which remain licensed under LGPL-2.1-or-later. TuxBlox's own code is GPL-3.0-or-later.
 - See [`third_party_licenses/`](third_party_licenses/) for the full licence text of all third-party code in this repository.
