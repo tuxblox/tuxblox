@@ -48,7 +48,7 @@ std::string readWholeFile(const std::string& path) {
 } // namespace
 
 namespace {
-constexpr uint64_t kMinFreeBytes = 3ULL * 1024 * 1024 * 1024; // 3GB, per README
+constexpr uint64_t kMinFreeBytes = 4ULL * 1024 * 1024 * 1024; // 4GB, per README
 // Where TuxBlox downloads itself from.
 //
 // Overridable ONLY in a build configured with -DTUXBLOX_TEST_SETUP_URL=ON, which nothing shipped
@@ -160,7 +160,7 @@ void App::run() {
             snapshot_.isUpgrade = isUpgrade;
         }
         if (!hasEnoughDiskSpace(existingAncestor(dir), kMinFreeBytes)) {
-            setError(i18n::tr("Not enough free disk space. TuxBlox requires at least 3GB free."));
+            setError(i18n::tr("Not enough free disk space. TuxBlox requires at least 4GB free."));
             return;
         }
         if (cancelRequested_.load()) return;

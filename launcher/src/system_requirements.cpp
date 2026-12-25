@@ -33,10 +33,10 @@ namespace {
 
 bool g_vulkanRunsDxvk = true;
 
-// The published floors, as documented at tuxblox.net/docs.
-constexpr int kMinimumKernelMajor = 3;
-constexpr int kMinimumKernelMinor = 17;
-const char* const kMinimumNvidiaDriver = "418.49.04";
+// the published floors, per the README
+constexpr int kMinimumKernelMajor = 5;
+constexpr int kMinimumKernelMinor = 4;
+const char* const kMinimumNvidiaDriver = "510.47.03";
 const char* const kVulkanLibrary = "libvulkan.so.1";
 
 // Dot-separated numbers, stopping at anything that is not one -- a kernel release carries a distribution

@@ -67,18 +67,19 @@ int main() {
     assert(nvidiaDriverVersion("some other file entirely\n").empty());
     assert(nvidiaDriverVersion("NVRM version: NVIDIA UNIX x86_64 Kernel Module\n").empty());
 
-    // The published NVIDIA floor is 418.49.04, compared part by part rather than as text.
-    assert(versionIsOlder("418.49.03", "418.49.04"));
-    assert(versionIsOlder("390.157", "418.49.04"));
-    assert(versionIsOlder("418.49", "418.49.04"));
-    assert(!versionIsOlder("418.49.04", "418.49.04"));
-    assert(!versionIsOlder("550.107.02", "418.49.04"));
-    assert(!versionIsOlder("615.71.09", "418.49.04"));
+    // the NVIDIA floor, compared part by part not as text
+    assert(versionIsOlder("510.47.02", "510.47.03"));
+    assert(versionIsOlder("418.49.04", "510.47.03"));
+    assert(versionIsOlder("390.157", "510.47.03"));
+    assert(versionIsOlder("510.47", "510.47.03"));
+    assert(!versionIsOlder("510.47.03", "510.47.03"));
+    assert(!versionIsOlder("550.107.02", "510.47.03"));
+    assert(!versionIsOlder("615.71.09", "510.47.03"));
     // "9" against "10" must not compare as text, or every two-digit release would read as older.
     assert(!versionIsOlder("1000.1", "999.1"));
     assert(versionIsOlder("999.1", "1000.1"));
-    assert(!versionIsOlder("", "418.49.04"));
-    assert(!versionIsOlder("garbage", "418.49.04"));
+    assert(!versionIsOlder("", "510.47.03"));
+    assert(!versionIsOlder("garbage", "510.47.03"));
 
     // A machine that meets everything is not stopped.
     assert(unmetRequirements(supportedMachine()).empty());
@@ -86,9 +87,9 @@ int main() {
     // studio degrades on an older kernel instead of refusing.
     {
         SystemFacts facts = supportedMachine();
-        facts.kernelRelease = "3.16.7";
+        facts.kernelRelease = "5.3.18";
         assert(unmetRequirements(facts).size() == 1);
-        facts.kernelRelease = "3.17.0";
+        facts.kernelRelease = "5.4.0";
         assert(unmetRequirements(facts).empty());
         facts.kernelRelease = "6.1.0-generic";
         assert(unmetRequirements(facts).empty());
@@ -97,10 +98,10 @@ int main() {
     // Each failure is reported on its own, and says what was found so the message is actionable.
     {
         SystemFacts facts = supportedMachine();
-        facts.kernelRelease = "3.16.0-generic";
+        facts.kernelRelease = "5.3.0-generic";
         const std::vector<UnmetRequirement> unmet = unmetRequirements(facts);
         assert(unmet.size() == 1);
-        assert(unmet[0].found == "3.16.0-generic");
+        assert(unmet[0].found == "5.3.0-generic");
         assert(!unmet[0].requirement.empty());
     }
     {
@@ -141,10 +142,10 @@ int main() {
     // The message names every requirement and what was found, and is empty when there is nothing wrong.
     {
         SystemFacts facts = supportedMachine();
-        facts.kernelRelease = "3.16.0-generic";
+        facts.kernelRelease = "5.3.0-generic";
         const std::string message = unsupportedSystemMessage(unmetRequirements(facts));
-        assert(message.find("3.16.0-generic") != std::string::npos);
-        assert(message.find("3.17") != std::string::npos);
+        assert(message.find("5.3.0-generic") != std::string::npos);
+        assert(message.find("5.4") != std::string::npos);
         assert(unsupportedSystemMessage({}).empty());
     }
 
