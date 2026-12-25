@@ -316,10 +316,6 @@ static void wv2l_schedule_paint_probe(Display *display, Window xid, void *nv, in
     g_timeout_add_seconds(seconds, wv2l_paint_probe_cb, p);
 }
 
-/* Whether the page's window stands beside the program's window instead of inside it. Inside is what
- * Windows does and what the programs expect, so it is the default; TUXBLOX_WEBVIEW_REPARENT=0 stands
- * it beside instead, which is a diagnostic rather than a mode to run in -- the page is then its own
- * window, clipped by nothing and always on top of the program it belongs to. */
 static gboolean webview_float_mode(void)
 {
     static int floating = -1;
@@ -363,8 +359,6 @@ gboolean geometry_sync(struct native_webview *nv, struct wv2l_rect bounds, gbool
     Display *display;
     int width = bounds.right - bounds.left;
     int height = bounds.bottom - bounds.top;
-
-    geometry_refresh_key_input(nv);
 
     /* Task 7 UAF guard -- see geometry.c's own top-of-file mapping comment
      * for why this is now a plain NULL check rather than a re-derived
