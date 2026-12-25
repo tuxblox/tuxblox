@@ -55,7 +55,7 @@ PODMAN := $(ART)/.podman
 
 COMPAT_VERSION := $(shell cat compat/VERSION 2>/dev/null)
 
-RELEASE_AWK = awk 'NR==1{s=$$0} NR==2{b=$$0} END{ gsub(/[ \t\r]/,"",s); gsub(/[ \t\r]/,"",b); n=split(s,v,"."); if (n==4) print s; else if (n==3) { if (b !~ /^[0-9]+$$/) b="0"; print v[1]"."v[2]"."b"."v[3] } }' VERSION
+RELEASE_AWK = awk 'NR==1{s=$$0} NR==2{b=$$0} END{ gsub(/[ \t\r]/,"",s); gsub(/[ \t\r]/,"",b); rc=""; if (match(s,/\.rc[0-9]+$$/)) { rc=substr(s,RSTART); s=substr(s,1,RSTART-1) } n=split(s,v,"."); if (n==4) print s rc; else if (n==3) { if (b !~ /^[0-9]+$$/) b="0"; print v[1]"."v[2]"."b"."v[3] rc } }' VERSION
 # A Flatpak build is handed these by the manifest
 RELEASE_ENV := $(TUXBLOX_RELEASE)
 CHANNEL_ENV := $(TUXBLOX_CHANNEL)
@@ -154,6 +154,11 @@ appimage: $(TUXBLOX_ICONS)
 	    case $$p in compat) t=compat ;; studio-mcp) t=studio-mcp ;; *) t=launcher ;; esac; \
 	    printf '!! build/native/%s is missing, run: make %s\n' "$$p" "$$t" >&2; \
 	done; exit 1
+	@command -v appimagetool >/dev/null 2>&1 || { \
+	    printf '!! appimagetool was not found, so no AppImage can be packed\n' >&2; \
+	    printf '   install it, or leave the packages out with TUXBLOX_NO_PACKAGES=1\n' >&2; \
+	    printf '   a dangling ~/.local/bin/appimagetool reads the same, so ls it\n' >&2; \
+	    exit 1; }
 	@rm -rf $(APPIMAGE_APPDIR)
 	@mkdir -p $(APPIMAGE_APPDIR)/usr/tuxblox $(APPIMAGE_APPDIR)/usr/share/licenses
 	@# cp -a, because -L would flatten the layer's symlinks into gigabytes
@@ -167,13 +172,10 @@ appimage: $(TUXBLOX_ICONS)
 	cp $(NATIVE)/TuxBloxLauncher $(APPIMAGE_DIR)/TuxBloxLauncher
 	@# A failed pack must leave no image behind, or the next deploy publishes the last one
 	rm -f $(APPIMAGE)
+	@# Whoever runs the image is not whoever packed it, so a 0600 file is unreadable
+	chmod -R a+rX $(APPIMAGE_APPDIR)
 	@# ARCH, because the layer ships i386 Wine beside the x86_64 one and the tool will not guess
-	@if command -v appimagetool >/dev/null 2>&1; then \
-	    ARCH=x86_64 appimagetool $(APPIMAGE_APPDIR) $(APPIMAGE); \
-	else \
-	    printf '!! appimagetool was not found, so the AppDir was assembled but not packed\n' >&2; \
-	    printf '   it runs in place: %s/AppRun\n' '$(APPIMAGE_APPDIR)' >&2; \
-	fi
+	ARCH=x86_64 appimagetool $(APPIMAGE_APPDIR) $(APPIMAGE)
 	@printf ':: the AppImage variant stays in %s, build/native is untouched\n' '$(APPIMAGE_DIR)'
 
 FLATPAK_DIR := $(BUILD)/flatpak
@@ -181,7 +183,7 @@ FLATPAK_BUNDLE := $(FLATPAK_DIR)/net.tuxblox.TuxBlox.flatpak
 FLATPAK_MANIFEST := packaging/flatpak/net.tuxblox.TuxBlox.yml
 FLATPAK_LOCAL_MANIFEST := $(FLATPAK_DIR)/net.tuxblox.TuxBlox.local.yml
 # Only a working tree holds these, so a published manifest cannot name them
-FLATPAK_LOCAL_SKIPS := .superpowers build build.log logs workspace
+FLATPAK_LOCAL_SKIPS := .superpowers build build.log logs workspace .env
 
 # Where the manifest places the already-built components inside the sandbox
 FLATPAK_PREBUILT := prebuilt
@@ -249,9 +251,10 @@ flatpak:
 	@# Staging reads this binary's compiled-in release
 	cp $(FLATPAK_DIR)/build/files/tuxblox/TuxBloxLauncher $(FLATPAK_DIR)/TuxBloxLauncher
 	@# flatpak-builder --run nests a sandbox that bwrap refuses
+	@# A version line carries a form tag and the channel
 	@if [ -z "$$TUXBLOX_SKIP_SMOKE" ]; then \
 	    printf ':: Smoke testing the bundle\n'; \
-	    flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher --version | grep -qE '^[0-9]+(\.[0-9]+)+(-[a-z]+)?( \([0-9]+(\.[0-9]+)+\))?$$' \
+	    flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher --version | grep -qE '^[0-9]+([.-][0-9a-z]+)*( \([0-9][0-9.]*\))?$$' \
 	        || { printf '!! --version did not answer a version\n' >&2; exit 1; }; \
 	    env -u DISPLAY -u WAYLAND_DISPLAY flatpak build --env=TUXBLOX_PACKAGED_FORM=flatpak $(FLATPAK_DIR)/build /app/tuxblox/TuxBloxLauncher \
 	        >/dev/null 2>$(FLATPAK_DIR)/smoke-nodisplay.txt; \
