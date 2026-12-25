@@ -2099,14 +2099,14 @@ pub(crate) fn forget_backing_store_for_test(window: sdl3::Window) {
 
 /// CPU backing-store contents and overlay references owned through completion
 /// of an asynchronous GPU upload. The SDL event thread only copies the bytes.
-/// On the AppKit thread, omit only DMA-BUF overlays that the native-scene
+/// On the AppKit thread, omit only overlays that the native-scene
 /// compositor has already captured as independent ordered sources. Both
 /// generation equality and ownership comparisons must use this same filter.
-fn unflattened_dma_overlays(
+fn unflattened_native_overlays(
     window: sdl3::Window,
     overlays: &[appkit::backing::GpuOverlay],
 ) -> Vec<appkit::backing::GpuOverlay> {
-    let separate = appkit::backing::native_dma_above_metal(window);
+    let separate = appkit::backing::native_above_metal(window);
     filter_native_overlay_instances(overlays, &separate)
 }
 
@@ -2163,7 +2163,7 @@ impl StoreUpload {
             underlay,
             store: owned,
             holes: holes.to_vec(),
-            overlays: unflattened_dma_overlays(window, overlays),
+            overlays: unflattened_native_overlays(window, overlays),
         }
     }
 
@@ -2182,7 +2182,7 @@ impl StoreUpload {
             (None, None) => self.generation == store.generation(),
             _ => false,
         };
-        let overlays = unflattened_dma_overlays(self.window as sdl3::Window, overlays);
+        let overlays = unflattened_native_overlays(self.window as sdl3::Window, overlays);
         self.identity == identity
             && same_underlay
             && self.store.width == store.width

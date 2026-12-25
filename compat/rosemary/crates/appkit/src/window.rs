@@ -2228,7 +2228,31 @@ pub(crate) fn note_moved(sdl: sdl3::Window) {
     ) else {
         return;
     };
+    let (was_x, was_y, _, _) = crate::geometry::rect_to_sdl(window.requested);
     window.requested = crate::geometry::rect_from_sdl(x, y, w, h);
+    drag_children(object, x - was_x, y - was_y);
+}
+
+/// AppKit keeps a child window at a fixed offset from its parent.
+fn drag_children(parent: Id, dx: i32, dy: i32) {
+    if dx == 0 && dy == 0 {
+        return;
+    }
+    for child in children_of(parent) {
+        if child.is_null() {
+            continue;
+        }
+        let window = window_of(child);
+        let sdl = window.sdl;
+        if sdl.is_null() || is_fullscreen(sdl) {
+            continue;
+        }
+        let (x, y, w, h) = crate::geometry::rect_to_sdl(window.requested);
+        let (x, y) = (x + dx, y + dy);
+        window.requested = crate::geometry::rect_from_sdl(x, y, w, h);
+        let (local_x, local_y) = local_position(sdl, x, y);
+        sdl3::video::set_window_position(sdl, local_x, local_y);
+    }
 }
 
 unsafe extern "C" fn set_content_size(receiver: Id, _sel: Sel, size: NSSize) {
@@ -2531,6 +2555,8 @@ fn order_front(receiver: Id, make_key: bool) {
     apply_style(receiver);
     // Told again here: a window remade above has a new SDL window.
     tell_desktop_level(window);
+    // a window that refuses key takes no host focus.
+    sdl3::video::set_window_focusable(sdl, takes_key(receiver, want));
     // The frame again, now that the window is the kind it is going to be: a
     // popup made a moment ago was placed against whatever its parent's position
     // was then, and a toplevel remade as a popup was never placed at all.
@@ -3957,21 +3983,46 @@ unsafe extern "C" fn shows_resize_indicator(receiver: Id, _sel: Sel) -> u8 {
 
 /// Child windows by parent, and each child's parent.
 ///
-/// FIXME (ACCURACY): the relation is kept and answered, but a child does not
-/// move with its parent or stay ordered above it; each is its own toplevel to
-/// the compositor.
+/// FIXME (ACCURACY): a child is given its parent's host window, so the desktop
+/// stacks and groups the two, but it still does not move when the parent moves.
 fn children() -> &'static std::sync::Mutex<Vec<(usize, usize)>> {
     static TABLE: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
     &TABLE
+}
+
+/// The host parent, so the desktop lists no second program.
+fn set_host_parent(child: Id, parent: Id) {
+    let child_sdl = window_of(child).sdl;
+    if child_sdl.is_null() || presentation(window_of(child)) != Presentation::Toplevel {
+        return;
+    }
+    let parent_sdl = match parent.is_null() {
+        true => std::ptr::null_mut(),
+        false => window_of(parent).sdl,
+    };
+    if !parent.is_null() && parent_sdl.is_null() {
+        return;
+    }
+    sdl3::video::set_window_parent(child_sdl, parent_sdl);
 }
 
 unsafe extern "C" fn add_child_window(receiver: Id, _sel: Sel, child: Id, _ordered: isize) {
     if child.is_null() {
         return;
     }
+    if std::env::var_os("ROSEMARY_TRACE_WEBKIT").is_some() {
+        let line = format!(
+            "rosemary: appkit: addChildWindow parent={:#x} child={:#x}",
+            receiver as usize, child as usize
+        );
+        eprintln!("{line}");
+        crate::event::debug_log(&line);
+    }
     let mut table = children().lock().unwrap_or_else(|e| e.into_inner());
     table.retain(|(_, c)| *c != child as usize);
     table.push((receiver as usize, child as usize));
+    drop(table);
+    set_host_parent(child, receiver);
 }
 
 /// The windows `receiver` is the parent of.
@@ -3990,6 +4041,9 @@ unsafe extern "C" fn remove_child_window(receiver: Id, _sel: Sel, child: Id) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .retain(|(p, c)| !(*p == receiver as usize && *c == child as usize));
+    if !child.is_null() {
+        set_host_parent(child, std::ptr::null_mut());
+    }
 }
 
 unsafe extern "C" fn child_windows(receiver: Id, _sel: Sel) -> Id {

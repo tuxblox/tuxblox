@@ -5199,6 +5199,107 @@ mod tests {
     }
 
     #[test]
+    fn overlay_only_view_above_metal_reaches_the_scene() {
+        if !sdl3::isolated::run_here() {
+            return;
+        }
+        crate::bootstrap();
+        crate::appearance::use_aqua_on_this_thread();
+        if !sdl3::may_pump() {
+            return;
+        }
+        let window =
+            objc::object::create_instance(objc::class::lookup(c"NSWindow").expect("NSWindow"), 0);
+        if !unsafe {
+            crate::window::init_with_content_rect_for_tests(window, rect(0.0, 0.0, 320.0, 240.0))
+        } {
+            return;
+        }
+        let sdl = unsafe { crate::window::sdl_window(window) };
+        let content = view(rect(0.0, 0.0, 320.0, 240.0));
+        let set_content: unsafe extern "C" fn(Id, objc::sel::Sel, Id) =
+            unsafe { std::mem::transmute(objc::msg::entry()) };
+        unsafe { set_content(window, objc::sel::get("setContentView:"), content) };
+        let metal_view = view(rect(0.0, 0.0, 320.0, 240.0));
+        let native = view(rect(0.0, 0.0, 320.0, 240.0));
+        let cls = objc::class::lookup(c"CAMetalLayer").expect("CAMetalLayer");
+        let maker = objc::sel::get("layer");
+        let make: unsafe extern "C" fn(Id, objc::sel::Sel) -> Id =
+            unsafe { std::mem::transmute(cls.metaclass().method(maker).unwrap().implementation()) };
+        let metal = unsafe { make(cls as *const _ as Id, maker) };
+        unsafe {
+            set_layer(metal_view, objc::sel::get("setLayer:"), metal);
+            add_subview(content, objc::sel::get("addSubview:"), metal_view);
+            add_subview(content, objc::sel::get("addSubview:"), native);
+        }
+        crate::backing::set_overlay(
+            native,
+            crate::backing::Overlay {
+                width: 320,
+                height: 240,
+                picture: crate::backing::Picture::Pixels([0u8, 0, 255, 255].repeat(320 * 240)),
+            },
+        );
+        invalidate_metal_scene(false);
+        flush_metal_scenes();
+        accept_published_native_for_tests(sdl);
+        invalidate_metal_scene(false);
+        flush_metal_scenes();
+        let scene = metal_scene(sdl).expect("live AppKit Metal/native scene");
+        eprintln!("probe: scene has {} entries", scene.len());
+        for (at, entry) in scene.iter().enumerate() {
+            eprintln!(
+                "probe:   [{at}] layer={:#x} owner={:#x} pixels={} dmabuf={} frame={}x{}",
+                entry.layer,
+                entry.native_owner,
+                entry.native_pixels.as_ref().map_or(0, |p| p.len()),
+                entry.native_dmabuf.is_some(),
+                entry.frame.width,
+                entry.frame.height,
+            );
+        }
+        let above = crate::backing::native_above_metal(sdl);
+        eprintln!("probe: settled: above_metal={above:#x?} view={:#x}", native as usize);
+        assert!(
+            above.contains(&(native as usize)),
+            "an overlay-only view above Metal must be an independent ordered source"
+        );
+        for step in 0..5 {
+            crate::backing::set_overlay(
+                native,
+                crate::backing::Overlay {
+                    width: 320,
+                    height: 240,
+                    picture: crate::backing::Picture::Pixels(
+                        [step as u8, 0, 255, 255].repeat(320 * 240),
+                    ),
+                },
+            );
+            invalidate_metal_scene(false);
+            flush_metal_scenes();
+            let moving = crate::backing::native_above_metal(sdl);
+            eprintln!(
+                "probe: frame {step}: published, not yet acknowledged: above_metal={} ({})",
+                moving.len(),
+                if moving.contains(&(native as usize)) {
+                    "drawn above the game"
+                } else {
+                    "FLATTENED UNDER THE GAME"
+                }
+            );
+            accept_published_native_for_tests(sdl);
+            let caught_up = crate::backing::native_above_metal(sdl);
+            eprintln!(
+                "probe: frame {step}: after acknowledgement:          above_metal={}",
+                caught_up.len()
+            );
+        }
+        crate::backing::remove_overlay(native);
+        crate::backing::forget(native);
+        crate::backing::forget(metal_view);
+    }
+
+    #[test]
     fn native_cpu_pixels_are_separate_above_metal_and_underneath_below_it() {
         if !sdl3::isolated::run_here() {
             return;
@@ -6778,7 +6879,7 @@ mod tests {
         }
         flush_metal_scenes();
         assert!(
-            crate::backing::native_dma_above_metal(sdl).is_empty(),
+            crate::backing::native_above_metal(sdl).is_empty(),
             "unadmitted DMA source must remain in original backing overlay path"
         );
         accept_published_native_for_tests(sdl);
@@ -6795,7 +6896,7 @@ mod tests {
                 .iter()
                 .any(|layer| layer.layer == ((above as usize) | (1usize << (usize::BITS - 1))))
         );
-        let admitted = crate::backing::native_dma_above_metal(sdl);
+        let admitted = crate::backing::native_above_metal(sdl);
         assert_eq!(
             admitted,
             [above as usize, huge as usize],
@@ -6846,7 +6947,7 @@ mod tests {
         };
         flush_metal_scenes();
         assert_eq!(
-            crate::backing::native_dma_above_metal(sdl),
+            crate::backing::native_above_metal(sdl),
             [above as usize]
         );
         assert!(

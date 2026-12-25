@@ -3053,6 +3053,7 @@ pub fn set_native_gpu_admission(window: sdl3::Window, admitted: &[(usize, u64)])
 fn admitted_native_in_published_scene(
     sdl: sdl3::Window,
     dma_only: bool,
+    require_current: bool,
 ) -> std::collections::HashSet<usize> {
     let admitted = GPU_ADMITTED_NATIVE
         .lock()
@@ -3070,7 +3071,14 @@ fn admitted_native_in_published_scene(
         }
         let member = grouped.entry(layer.native_owner).or_default();
         member.0 += 1;
-        if accepted.is_some_and(|a| a.get(&layer.layer) == Some(&layer.native_revision)) {
+        let ready = accepted.is_some_and(|a| {
+            if require_current {
+                a.get(&layer.layer) == Some(&layer.native_revision)
+            } else {
+                a.contains_key(&layer.layer)
+            }
+        });
+        if ready {
             member.1 += 1;
         }
     }
@@ -3304,7 +3312,7 @@ fn can_separate_native(sdl: sdl3::Window, placed: &[Placed], first: usize) -> bo
     // visible native view above the first Metal drawable. Oversized or not-
     // yet-ready native sources must remain visible, even if ordering cannot
     // be fully resolved during that transitional frame.
-    let captured = admitted_native_in_published_scene(sdl, false);
+    let captured = admitted_native_in_published_scene(sdl, false, true);
     let views = VIEW_STORES.lock().unwrap_or_else(|e| e.into_inner());
     let overlays = OVERLAYS.lock().unwrap_or_else(|e| e.into_inner());
     let sources = placed[first + 1..]
@@ -3497,7 +3505,10 @@ fn compose_window(window: Id) {
                 .any(|p| views.contains_key(&(p.view as usize)))
         }) || placed
             .iter()
-            .any(|p| crate::coreanimation::has_tree(crate::view::layer_of(p.view)));
+            .any(|p| crate::coreanimation::has_tree(crate::view::layer_of(p.view)))
+            || placed
+                .iter()
+                .any(|p| overlaid.contains(&(p.view as usize)));
         if !drawn {
             return;
         }
@@ -4161,7 +4172,7 @@ pub(crate) fn native_dma_overlay(view: Id) -> Option<(std::sync::Arc<Dmabuf>, u6
 
 /// Only DMA-BUF sources that have an independently retained native scene
 /// layer may be excluded from the bottom window-store overlay blending.
-pub fn native_dma_above_metal(sdl: sdl3::Window) -> Vec<usize> {
+pub fn native_above_metal(sdl: sdl3::Window) -> Vec<usize> {
     let window = crate::window::window_for(sdl);
     if window.is_null() {
         return Vec::new();
@@ -4173,9 +4184,9 @@ pub fn native_dma_above_metal(sdl: sdl3::Window) -> Vec<usize> {
     else {
         return Vec::new();
     };
-    let native = admitted_native_in_published_scene(sdl, true);
+    let native = admitted_native_in_published_scene(sdl, false, false);
     let overlays = OVERLAYS.lock().unwrap_or_else(|e| e.into_inner());
-    placed[first + 1..]
+    let result: Vec<usize> = placed[first + 1..]
         .iter()
         .filter_map(|p| {
             if !native.contains(&((p.view as usize) | (1usize << (usize::BITS - 1)))) {
@@ -4183,16 +4194,86 @@ pub fn native_dma_above_metal(sdl: sdl3::Window) -> Vec<usize> {
             }
             overlays
                 .iter()
-                .any(|(id, o)| *id == p.view as usize && matches!(o.picture, Picture::Dmabuf(_)))
+                .any(|(id, o)| {
+                    *id == p.view as usize
+                        && matches!(o.picture, Picture::Dmabuf(_) | Picture::Pixels(_))
+                })
                 .then_some(p.view as usize)
         })
-        .collect()
+        .collect();
+    if crate::window::tracing() || std::env::var_os("ROSEMARY_TRACE_WEBKIT").is_some() {
+        let mut detail = String::new();
+        for (at, p) in placed.iter().enumerate() {
+            let id = p.view as usize;
+            let admitted = native.contains(&(id | (1usize << (usize::BITS - 1))));
+            let kind = overlays
+                .iter()
+                .find(|(key, _)| *key == id)
+                .map_or("none", |(_, o)| match o.picture {
+                    Picture::Pixels(_) => "pixels",
+                    Picture::Dmabuf(_) => "dmabuf",
+                });
+            let metal = crate::layer::is_metal(crate::view::layer_of(p.view));
+            detail.push_str(&format!(
+                " [{at}]{id:#x}/{kind}/admitted={admitted}/metal={metal}"
+            ));
+        }
+        let line = format!(
+            "rosemary: appkit: above metal: placed={} metal_at={} separate={} candidates{}",
+            placed.len(),
+            first,
+            result.len(),
+            detail
+        );
+        eprintln!("{line}");
+        crate::event::debug_log(&line);
+    }
+    result
 }
 
 /// Show `overlay` over `view`'s rectangle from the next present on.
 ///
 /// The view must call [`remove_overlay`] before it is deallocated.
 pub fn set_overlay(view: Id, overlay: Overlay) {
+    static TRACE: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var_os("ROSEMARY_TRACE_WEBKIT").is_some());
+    if *TRACE {
+        let frame = unsafe { crate::view::presentation_frame(view) };
+        let line = format!(
+            "rosemary: appkit: set_overlay view={:#x} {}x{} parent={:#x} frame={}",
+            view as usize,
+            overlay.width,
+            overlay.height,
+            unsafe { crate::view::superview_of(view) } as usize,
+            frame.map_or_else(
+                || "NONE".to_string(),
+                |f| format!(
+                    "sdl={:#x} {}x{} at {},{} nswindow={:#x} hosts={} facts={}",
+                    f.window as usize,
+                    f.width,
+                    f.height,
+                    f.x,
+                    f.y,
+                    crate::window::window_for(f.window) as usize,
+                    crate::window::sdl_windows().len(),
+                    crate::window::facts(crate::window::window_for(f.window)).map_or_else(
+                        || "not-a-toplevel".to_string(),
+                        |w| format!(
+                            "shown={} key={} titled={} panel={} resizable={} at={:?}",
+                            w.shown,
+                            w.key,
+                            w.titled,
+                            w.panel,
+                            w.resizable,
+                            sdl3::video::window_position(f.window)
+                        )
+                    )
+                )
+            )
+        );
+        eprintln!("{line}");
+        crate::event::debug_log(&line);
+    }
     {
         let mut overlays = OVERLAYS.lock().unwrap_or_else(|e| e.into_inner());
         match overlays.iter_mut().find(|(key, _)| *key == view as usize) {
