@@ -560,6 +560,26 @@ meson setup /build/gst-plugins-bad/_build /build/gst-plugins-bad --prefix="$PREF
     -Dexamples=disabled -Dtests=disabled
 ninja -C /build/gst-plugins-bad/_build -j"$JOBS" install
 
+# autodetect off keeps the bundle self-contained.
+echo ":: Building ffmpeg $FFMPEG_VERSION"
+extract_source "ffmpeg-${FFMPEG_VERSION}.tar.xz" /build/ffmpeg
+cd /build/ffmpeg
+ffmpeg_args="--enable-shared --disable-static --disable-everything --disable-programs --disable-doc"
+ffmpeg_decoders="aac h264 vp8 vp9 opus vorbis mp3"
+ffmpeg_parsers="aac h264 vp8 vp9 opus vorbis"
+for c in $ffmpeg_decoders; do ffmpeg_args="$ffmpeg_args --enable-decoder=$c"; done
+for c in $ffmpeg_parsers; do ffmpeg_args="$ffmpeg_args --enable-parser=$c"; done
+./configure --prefix="$PREFIX" --libdir="$PREFIX/lib" $ffmpeg_args
+make -j"$JOBS"
+make install
+cd /build
+
+echo ":: Building gst-libav $GSTREAMER_VERSION"
+extract_source "gst-libav-${GSTREAMER_VERSION}.tar.xz" /build/gst-libav
+meson setup /build/gst-libav/_build /build/gst-libav --prefix="$PREFIX" \
+    -Dtests=disabled
+ninja -C /build/gst-libav/_build -j"$JOBS" install
+
 echo ":: Building webkitgtk $WEBKITGTK_VERSION"
 mkdir -p /build/webkitgtk
 rsync -a -c --delete --exclude=_build /src-webkitgtk/ /build/webkitgtk/

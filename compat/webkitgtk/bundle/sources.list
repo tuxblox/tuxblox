@@ -102,6 +102,13 @@ gstreamer-${GSTREAMER_VERSION}.tar.xz|https://gstreamer.freedesktop.org/src/gstr
 gst-plugins-base-${GSTREAMER_VERSION}.tar.xz|https://gstreamer.freedesktop.org/src/gst-plugins-base/gst-plugins-base-${GSTREAMER_VERSION}.tar.xz
 gst-plugins-good-${GSTREAMER_VERSION}.tar.xz|https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-${GSTREAMER_VERSION}.tar.xz
 gst-plugins-bad-${GSTREAMER_VERSION}.tar.xz|https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-${GSTREAMER_VERSION}.tar.xz
+
+# ffmpeg, for its AAC and H.264 decoders alone, and gst-libav, which is how GStreamer reaches them.
+# Without AAC an MP4 carrying both video and audio is refused whole, so a video ad never starts.
+# Every other decoder here is hardware-backed, so the software H.264 is what a machine with no
+# NVDEC and no working VA driver falls back on.
+ffmpeg-${FFMPEG_VERSION}.tar.xz|https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz https://www.ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz
+gst-libav-${GSTREAMER_VERSION}.tar.xz|https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-${GSTREAMER_VERSION}.tar.xz
 sqlite-autoconf-${SQLITE_VERSION}.tar.gz|https://www.sqlite.org/${SQLITE_YEAR}/sqlite-autoconf-${SQLITE_VERSION}.tar.gz
 
 # Meson subproject archives, resolved by meson rather than by extract_source.
