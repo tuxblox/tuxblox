@@ -17,6 +17,8 @@
 #include "release_stamp.h"
 
 #include <cstddef>
+#include <cstdlib>
+#include <unistd.h>
 
 namespace tuxblox {
 namespace {
@@ -67,6 +69,26 @@ std::string fieldEntry(std::size_t which) {
     return out;
 }
 
+const char *kFlavourTags[] = {"-appimage", "-flatpak"};
+
+const char *buildFlavour() {
+    if (std::getenv("APPIMAGE") != nullptr) return kFlavourTags[0];
+    if (access("/.flatpak-info", F_OK) == 0) return kFlavourTags[1];
+    return nullptr;
+}
+
+std::string withFlavour(const std::string& release) {
+    const char *tag = buildFlavour();
+    if (tag == nullptr) return release;
+    std::size_t at = 0;
+    for (int dot = 0; dot < 3; ++dot) {
+        at = release.find('.', at);
+        if (at == std::string::npos) return release;
+        ++at;
+    }
+    return release.substr(0, at - 1) + tag + release.substr(at - 1);
+}
+
 } // namespace
 
 const std::string& releaseVersion() {
@@ -90,7 +112,7 @@ std::string versionLine(const std::string& componentVersion) {
     const std::string& release = releaseVersion();
     if (release.empty()) return componentVersion;
 
-    std::string out = release;
+    std::string out = withFlavour(release);
     if (!releaseChannel().empty()) out += "-" + releaseChannel();
     if (!componentVersion.empty()) out += " (" + componentVersion + ")";
     return out;
@@ -98,7 +120,14 @@ std::string versionLine(const std::string& componentVersion) {
 
 std::string releaseFromVersionLine(const std::string& line) {
     const std::size_t space = line.find(' ');
-    const std::string release = space == std::string::npos ? line : line.substr(0, space);
+    std::string release = space == std::string::npos ? line : line.substr(0, space);
+    for (const char *tag : kFlavourTags) {
+        const std::size_t at = release.find(tag);
+        if (at != std::string::npos) {
+            release.erase(at, std::char_traits<char>::length(tag));
+            break;
+        }
+    }
     const std::size_t dash = release.find('-');
     return dash == std::string::npos ? release : release.substr(0, dash);
 }

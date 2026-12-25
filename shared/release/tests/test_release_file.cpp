@@ -258,6 +258,21 @@ void test_releases_order_by_number_not_by_text() {
     printf("  releases order by number, not by text\n");
 }
 
+void test_candidates_sort_below_the_release_they_name() {
+    assert(compareReleases("4.0.16.0.rc1", "4.0.16.0") < 0);
+    assert(compareReleases("4.0.16.0", "4.0.16.0.rc1") > 0);
+    assert(compareReleases("4.0.16.0.rc1", "4.0.16.0.rc2") < 0);
+    assert(compareReleases("4.0.16.0.rc2", "4.0.16.0.rc10") < 0);
+    assert(compareReleases("4.0.16.0.rc1", "4.0.16.0.rc1") == 0);
+    assert(compareReleases("4.0.15.0", "4.0.16.0.rc1") < 0);
+    assert(compareDottedVersions("4.0.16.0.rc1", "4.0.16.0") < 0);
+    assert(compareDottedVersions("4.0.16.0", "4.0.16.0.rc1") > 0);
+    assert(compareDottedVersions("4.0.16.0.rc1", "4.0.16.0.rc2") < 0);
+    assert(compareDottedVersions("4.0.16.0.rc1", "4.0.16.0.rc1") == 0);
+    assert(compareDottedVersions("4.0.16", "4.0.16.0") == 0);
+    printf("  candidates sort below the release they name\n");
+}
+
 // The stack is libraries, so it answers through the one thing in it that can be asked. Whether a
 // real library answers correctly is a question for a built stack; what matters here is that
 // everything else reads as "there is nothing to ask", rather than as a failure.
@@ -320,6 +335,18 @@ void test_a_merged_version_line_is_split() {
     assert(*readComponentIdentity(d.path(), "studio-mcp") == "4.0.18.0");
     assert(*readComponentVersion(d.path(), "studio-mcp") == "2.2.0");
     printf("  a merged version line is split\n");
+}
+
+void test_a_packaged_flavour_tag_is_not_part_of_the_release() {
+    TempDir d;
+    writeStub(d.path() + "/studio-mcp", "#!/bin/sh\necho '4.0.18-flatpak.0-stable (2.2.0)'\n");
+    assert(*readComponentIdentity(d.path(), "studio-mcp") == "4.0.18.0");
+    assert(*readComponentVersion(d.path(), "studio-mcp") == "2.2.0");
+
+    TempDir e;
+    writeStub(e.path() + "/studio-mcp", "#!/bin/sh\necho '4.0.18-appimage.0.rc3-stable (2.2.0)'\n");
+    assert(*readComponentIdentity(e.path(), "studio-mcp") == "4.0.18.0.rc3");
+    printf("  a packaged flavour tag is not part of the release\n");
 }
 
 // A component present but unusable must not hang the program that asks it. The installer execs the
@@ -428,11 +455,13 @@ int main() {
     test_a_published_path_is_held_to_an_allow_list();
     test_component_urls_try_the_release_s_own_address_first();
     test_releases_order_by_number_not_by_text();
+    test_candidates_sort_below_the_release_they_name();
     test_the_stack_answers_through_its_library();
     test_a_component_that_cannot_be_asked_has_no_version();
     test_a_version_is_trimmed_at_both_ends();
     test_the_layer_is_found_under_its_own_name();
     test_a_merged_version_line_is_split();
+    test_a_packaged_flavour_tag_is_not_part_of_the_release();
     test_a_component_that_never_exits_is_given_up_on();
     test_an_unknown_component_is_carried_not_refused();
     test_only_tuxblox_hosts_are_accepted();

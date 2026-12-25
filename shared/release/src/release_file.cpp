@@ -166,23 +166,39 @@ ReleaseComponent parseComponent(const std::string& name, const nlohmann::json& e
 
 namespace {
 
-// The four fields of a release, or empty when it does not have four numbers.
+constexpr long long kNotACandidate = 1000000000;
+
+std::string splitCandidate(const std::string& release, long long& candidate) {
+    candidate = kNotACandidate;
+    const std::string::size_type mark = release.rfind(".rc");
+    if (mark == std::string::npos) return release;
+    const std::string digits = release.substr(mark + 3);
+    if (digits.empty() || digits.size() > 9) return release;
+    if (digits.find_first_not_of("0123456789") != std::string::npos) return release;
+    candidate = std::stoll(digits);
+    return release.substr(0, mark);
+}
+
 std::vector<long long> releaseFields(const std::string& release) {
+    long long candidate = kNotACandidate;
+    const std::string numbers = splitCandidate(release, candidate);
     std::vector<long long> fields;
     std::string digits;
-    for (std::string::size_type at = 0; at <= release.size(); ++at) {
-        if (at == release.size() || release[at] == '.') {
+    for (std::string::size_type at = 0; at <= numbers.size(); ++at) {
+        if (at == numbers.size() || numbers[at] == '.') {
             if (digits.empty()) return {};
             fields.push_back(std::stoll(digits));
             digits.clear();
             continue;
         }
-        if (release[at] < '0' || release[at] > '9') return {};
-        digits.push_back(release[at]);
+        if (numbers[at] < '0' || numbers[at] > '9') return {};
+        digits.push_back(numbers[at]);
         // Longer than any real field, and what stops stoll throwing on something absurd.
         if (digits.size() > 9) return {};
     }
-    return fields.size() == 4 ? fields : std::vector<long long>();
+    if (fields.size() != 4) return {};
+    fields.push_back(candidate);
+    return fields;
 }
 
 } // namespace
@@ -550,14 +566,17 @@ int compareDottedVersions(const std::string& left, const std::string& right) {
         }
         return out;
     };
-    const std::vector<long long> a = fields(left);
-    const std::vector<long long> b = fields(right);
+    long long leftCandidate = kNotACandidate;
+    long long rightCandidate = kNotACandidate;
+    const std::vector<long long> a = fields(splitCandidate(left, leftCandidate));
+    const std::vector<long long> b = fields(splitCandidate(right, rightCandidate));
     if (a.empty() || b.empty()) return 0;
     for (size_t i = 0; i < a.size() || i < b.size(); i++) {
         const long long one = i < a.size() ? a[i] : 0;
         const long long two = i < b.size() ? b[i] : 0;
         if (one != two) return one < two ? -1 : 1;
     }
+    if (leftCandidate != rightCandidate) return leftCandidate < rightCandidate ? -1 : 1;
     return 0;
 }
 
