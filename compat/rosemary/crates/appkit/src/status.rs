@@ -448,13 +448,49 @@ fn menu_signature(menu: Id, hash: &mut impl std::hash::Hasher, depth: usize) {
     }
 }
 
+/// Why an item is showing the application's icon rather than its own, said
+/// once per reason: the two cases are indistinguishable on screen.
+fn say_icon_fallback(why: &'static str) {
+    static SAID: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.contains(&why) {
+        return;
+    }
+    said.push(why);
+    eprintln!("rosemary: appkit: NSStatusItem: showing the application icon: {why}");
+}
+
+/// A template image is black over an alpha mask, which a Mac fills with the
+/// menu bar's foreground; the desktop's theme is the only foreground here.
+fn tint_template(image: Id, mut bitmap: crate::raster::Bitmap) -> crate::raster::Bitmap {
+    if !crate::image::is_template_image(image) {
+        return bitmap;
+    }
+    let ink = match sdl3::video::system_theme() {
+        sdl3::video::SystemTheme::Dark => 255,
+        _ => 0,
+    };
+    for texel in bitmap.pixels.as_chunks_mut::<4>().0 {
+        (texel[0], texel[1], texel[2]) = (ink, ink, ink);
+    }
+    bitmap
+}
+
 /// An image's pixels, no larger than the tray needs.
 fn icon_pixels(image: Id) -> Option<crate::raster::Bitmap> {
     let bitmap = match image.is_null() {
-        false => crate::image::bitmap(image),
-        // An extra with no image shows its title on a Mac; a tray has no
-        // room for text, and the application's icon is what names it.
-        true => None,
+        false => crate::image::bitmap(image)
+            .map(|bitmap| tint_template(image, bitmap))
+            .or_else(|| {
+                say_icon_fallback("the item's image is one this runtime cannot rasterise");
+                None
+            }),
+        // An extra with no image shows its title on a Mac, and a tray has no
+        // room for text.
+        true => {
+            say_icon_fallback("the item has no image of its own");
+            None
+        }
     }
     .or_else(crate::icon::current)?;
     Some(crate::raster::shrink(bitmap, ICON_LIMIT))
@@ -667,4 +703,35 @@ pub(crate) fn install() {
         "setAppearsDisabled:" => set_appears_disabled, c"v24@0:8c16";
     });
     crate::event::add_pump_hook(pump);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn two_pixels() -> crate::raster::Bitmap {
+        crate::raster::Bitmap {
+            width: 1,
+            height: 2,
+            pixels: vec![10, 20, 30, 40, 50, 60, 70, 80],
+        }
+    }
+
+    #[test]
+    fn only_a_template_icon_is_recoloured_and_it_keeps_its_mask() {
+        crate::bootstrap();
+        let image = crate::image::empty(NSSize {
+            width: 1.0,
+            height: 2.0,
+        });
+        assert_eq!(tint_template(image, two_pixels()), two_pixels());
+        // SAFETY: `-setTemplate:` is `void (id, SEL, BOOL)` on an `NSImage`.
+        unsafe {
+            let f: unsafe extern "C" fn(Id, Sel, u8) = std::mem::transmute(objc::msg::entry());
+            f(image, objc::sel::get("setTemplate:"), 1);
+        }
+        let tinted = tint_template(image, two_pixels());
+        assert_eq!((tinted.pixels[3], tinted.pixels[7]), (40, 80));
+        assert_eq!(tinted.pixels[0..3], tinted.pixels[4..7]);
+    }
 }
