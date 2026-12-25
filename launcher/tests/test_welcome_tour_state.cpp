@@ -24,10 +24,10 @@
 int main() {
     using namespace tuxblox;
 
-    // A fresh install, and every install that predates the field, sees the tour.
+    // the tour is turned off, for an unseen install too
     {
         Settings s;
-        assert(shouldShowWelcome(s));
+        assert(!shouldShowWelcome(s));
     }
     {
         Settings s;

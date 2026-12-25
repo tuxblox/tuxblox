@@ -8,6 +8,7 @@
   {"name": "tuxbloxEnableChannelToUpperChannelUpgradeOnBuildPromotion", "value": true, "type": "bool"},
   {"name": "tuxbloxBypassSystemRequirements", "value": false, "type": "bool", "localOnly": true},
   {"name": "tuxbloxTranslateWindowsShortcuts", "value": true, "type": "bool"},
+  {"name": "tuxbloxEnableWelcomeTour", "value": false, "type": "bool"},
   {"name": "tuxbloxMacPlainCtrlClick", "value": false, "type": "bool"},
   {"name": "tuxbloxMacPreferXWayland", "value": false, "type": "bool"},
   {"name": "tuxbloxPrivacyPolicyVersion", "value": "2026-11-11", "type": "string"},

@@ -766,10 +766,7 @@ void App::dismissUpdateNotification() {
 }
 
 void App::applyEnvVars(const Settings& settings) {
-    for (const auto& kv : exportedEnvPairs(settings)) {
-        auto pos = kv.find('=');
-        setenv(kv.substr(0, pos).c_str(), kv.substr(pos + 1).c_str(), 1);
-    }
+    applyExportedEnv(settings);
 }
 
 void App::updateCheckThreadMain() {

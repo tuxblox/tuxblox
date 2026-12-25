@@ -18,8 +18,13 @@
 #include "i18n.h"
 #include "json.hpp"
 #include "system_info.h"
+#include "system_requirements.h"
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <optional>
+#include <set>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -40,6 +45,10 @@ bool isKnownTheme(const std::string& theme) {
 std::string migrateTheme(const std::string& theme) {
     if (theme == "dark" || theme == "christmas") return "grey";
     return theme;
+}
+
+bool isKnownDirectxRuntime(const std::string& runtime) {
+    return runtime == "dxvk" || runtime == "wined3d";
 }
 
 bool isKnownChannel(const std::string& channel) {
@@ -116,6 +125,8 @@ Settings loadSettings(const std::string& installDir) {
         settings.minimizeToBackground = j.value("minimize_to_background", false);
         settings.setDefaultHandler = j.value("set_default_handler", true);
         settings.gpu = j.value("gpu", std::string(""));
+        const std::string directx = j.value("directx_runtime", std::string("dxvk"));
+        settings.directxRuntime = isKnownDirectxRuntime(directx) ? directx : "dxvk";
         settings.discordRpc = j.value("discord_rpc", false);
         settings.serverRegionNotify = j.value("server_region_notify", false);
         settings.discordJoinButton = j.value("discord_join_button", true);
@@ -158,6 +169,7 @@ void saveSettings(const std::string& installDir, const Settings& settings) {
         j["minimize_to_background"] = settings.minimizeToBackground;
         j["set_default_handler"] = settings.setDefaultHandler;
         j["gpu"] = settings.gpu;
+        j["directx_runtime"] = settings.directxRuntime;
         j["discord_rpc"] = settings.discordRpc;
         j["server_region_notify"] = settings.serverRegionNotify;
         j["discord_join_button"] = settings.discordJoinButton;
@@ -187,6 +199,22 @@ std::vector<std::string> parseEnvPairs(const std::string& text) {
     return pairs;
 }
 
+std::string joinEnvPairs(const std::vector<std::string>& pairs) {
+    std::string text;
+    for (const std::string& pair : pairs) {
+        if (pair.empty()) continue;
+        if (!text.empty()) text += " ";
+        text += pair;
+    }
+    return text;
+}
+
+bool runsWineD3D(const Settings& settings) {
+    if (settings.directxRuntime == "wined3d") return true;
+    // DXVK needs a Vulkan 1.3 device
+    return !vulkanRunsDxvk() && !bypassesSystemRequirements();
+}
+
 std::vector<std::string> launchEnvPairs(const Settings& settings) {
     std::vector<std::string> pairs;
     if (!settings.gpu.empty()) {
@@ -207,6 +235,10 @@ std::vector<std::string> launchEnvPairs(const Settings& settings) {
         pairs.push_back("TUXBLOX_DEBUG=1");
     }
 
+    if (runsWineD3D(settings)) {
+        pairs.push_back("TUXBLOX_USE_WINED3D=1");
+    }
+
     for (auto& pair : exportedEnvPairs(settings)) {
         pairs.push_back(std::move(pair));
     }
@@ -215,6 +247,36 @@ std::vector<std::string> launchEnvPairs(const Settings& settings) {
 
 std::vector<std::string> exportedEnvPairs(const Settings& settings) {
     return parseEnvPairs(settings.envVars);
+}
+
+void applyExportedEnv(const Settings& settings) {
+    static std::map<std::string, std::optional<std::string>> inherited;
+
+    std::set<std::string> wanted;
+    for (const std::string& pair : exportedEnvPairs(settings)) {
+        const size_t equals = pair.find('=');
+        const std::string name = pair.substr(0, equals);
+        if (name.empty()) continue;
+        if (inherited.find(name) == inherited.end()) {
+            const char* before = std::getenv(name.c_str());
+            inherited[name] = before != nullptr ? std::optional<std::string>(before) : std::nullopt;
+        }
+        setenv(name.c_str(), pair.substr(equals + 1).c_str(), 1);
+        wanted.insert(name);
+    }
+
+    for (auto it = inherited.begin(); it != inherited.end();) {
+        if (wanted.count(it->first) != 0) {
+            ++it;
+            continue;
+        }
+        if (it->second.has_value()) {
+            setenv(it->first.c_str(), it->second->c_str(), 1);
+        } else {
+            unsetenv(it->first.c_str());
+        }
+        it = inherited.erase(it);
+    }
 }
 
 } // namespace tuxblox

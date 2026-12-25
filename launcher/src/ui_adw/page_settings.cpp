@@ -19,14 +19,17 @@
 #include "app.h"
 #include "asset_chevron_down.h"
 #include "asset_chevron_up.h"
+#include "asset_close.h"
 #include "flag_startup.h"
 #include "i18n.h"
 #include "open_url.h"
 #include "session_facts.h"
 #include "packaged_form.h"
+#include "system_requirements.h"
 #include "version.h"
 #include "widgets.h"
 
+#include <cctype>
 #include <string>
 #include <vector>
 
@@ -41,7 +44,23 @@ const char *const ChannelLabels[] = {"Stable", "Canary", "Experimental"};
 const char *const Themes[] = {"system", "grey", "light"};
 const char *const ThemeLabels[] = {"System theme", "Dark", "Light"};
 
+// library names, so they are not translated
+const char *const DirectxRuntimes[] = {"dxvk", "wined3d"};
+const char *const DirectxRuntimeLabels[] = {"DXVK", "wined3d"};
+
 size_t themeCount() { return G_N_ELEMENTS(Themes); }
+
+size_t directxRuntimeCount() { return G_N_ELEMENTS(DirectxRuntimes); }
+
+bool dxvkUsable() { return vulkanRunsDxvk() || bypassesSystemRequirements(); }
+
+std::string withoutSpaces(const char *pText) {
+    std::string packed;
+    for (const char *pAt = pText != nullptr ? pText : ""; *pAt != '\0'; ++pAt) {
+        if (std::isspace(static_cast<unsigned char>(*pAt)) == 0) packed += *pAt;
+    }
+    return packed;
+}
 
 std::string automaticGpuLabel(const std::vector<GpuDevice> &gpus) {
     if (gpus.empty()) return i18n::tr("Automatic");
@@ -236,12 +255,68 @@ void SettingsPage::buildEnvironment() {
               i18n::tr("Run Roblox Studio in a separate window that acts as a desktop"), &Settings::virtualDesktop);
     toggleRow(card, i18n::tr("Use Wine file manager for Studio"), "", &Settings::wineFileDialog);
 
-    pEnvironment_ = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(pEnvironment_), i18n::tr("VARIABLE=value"));
-    gtk_widget_add_css_class(pEnvironment_, "tbx-entry");
-    gtk_widget_set_size_request(pEnvironment_, 252, -1);
-    g_signal_connect(pEnvironment_, "changed", G_CALLBACK(onEnvironmentChanged), this);
-    addRow(card, settingRow(i18n::tr("Environment variables"), "", pEnvironment_));
+    std::vector<std::string> runtimes;
+    for (const char *pLabel : DirectxRuntimeLabels) runtimes.push_back(pLabel);
+    pDirectx_ = dropdown(runtimes, G_CALLBACK(onChoiceChanged));
+    gtk_widget_set_size_request(pDirectx_, 160, -1);
+    if (!dxvkUsable()) {
+        gtk_widget_set_sensitive(pDirectx_, FALSE);
+        gtk_widget_set_tooltip_text(
+            pDirectx_, i18n::tr("This computer's graphics driver is too old for DXVK."));
+    }
+    addRow(card, settingRow(i18n::tr("DirectX Runtime"), "", pDirectx_));
+
+    GtkWidget *pAdd = gtk_button_new_with_label("+");
+    gtk_widget_add_css_class(pAdd, "tbx-btn-outline");
+    gtk_widget_add_css_class(pAdd, "tbx-btn-sm");
+    gtk_widget_set_tooltip_text(pAdd, i18n::tr("Add a variable"));
+    g_signal_connect(pAdd, "clicked", G_CALLBACK(onEnvironmentAdd), this);
+    addRow(card, settingRow(i18n::tr("Environment variables"), "", pAdd));
+
+    pEnvironment_ = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+    gtk_widget_add_css_class(pEnvironment_, "tbx-nested-row");
+    gtk_box_append(GTK_BOX(card.pBox), pEnvironment_);
+}
+
+void SettingsPage::addEnvironmentRow(const std::string &pair) {
+    auto row = std::make_unique<EnvRow>();
+    row->pOwner = this;
+
+    row->pEntry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(row->pEntry), i18n::tr("VARIABLE=value"));
+    gtk_widget_add_css_class(row->pEntry, "tbx-entry");
+    gtk_widget_set_hexpand(row->pEntry, TRUE);
+    gtk_editable_set_text(GTK_EDITABLE(row->pEntry), pair.c_str());
+    g_signal_connect(row->pEntry, "changed", G_CALLBACK(onEnvironmentChanged), this);
+
+    GtkWidget *pRemove = gtk_button_new();
+    gtk_button_set_child(GTK_BUTTON(pRemove), iconImage(kAssetClose, kAssetCloseLen, 12));
+    gtk_widget_add_css_class(pRemove, "flat");
+    gtk_widget_set_valign(pRemove, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(pRemove, i18n::tr("Remove this variable"));
+    g_signal_connect(pRemove, "clicked", G_CALLBACK(onEnvironmentRemove), row.get());
+
+    row->pRow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_add_css_class(row->pRow, "tbx-setting-row");
+    gtk_box_append(GTK_BOX(row->pRow), row->pEntry);
+    gtk_box_append(GTK_BOX(row->pRow), pRemove);
+
+    gtk_box_append(GTK_BOX(pEnvironment_), row->pRow);
+    envRows_.push_back(std::move(row));
+}
+
+void SettingsPage::seedEnvironmentRows(const std::string &envVars) {
+    for (const auto &row : envRows_) gtk_box_remove(GTK_BOX(pEnvironment_), row->pRow);
+    envRows_.clear();
+    for (const std::string &pair : parseEnvPairs(envVars)) addEnvironmentRow(pair);
+}
+
+std::string SettingsPage::environmentText() const {
+    std::vector<std::string> pairs;
+    for (const auto &row : envRows_) {
+        pairs.push_back(withoutSpaces(gtk_editable_get_text(GTK_EDITABLE(row->pEntry))));
+    }
+    return joinEnvPairs(pairs);
 }
 
 void SettingsPage::buildPrivacy() {
@@ -402,6 +477,8 @@ void SettingsPage::onChoiceChanged(GObject *pControl, GParamSpec *, gpointer dat
         pSelf->pending_.channel = Channels[selected];
     } else if (pWidget == pSelf->pGpu_ && selected <= pSelf->gpus_.size()) {
         pSelf->pending_.gpu = selected == 0 ? "" : pSelf->gpus_[selected - 1].pciAddress;
+    } else if (pWidget == pSelf->pDirectx_ && selected < directxRuntimeCount()) {
+        pSelf->pending_.directxRuntime = DirectxRuntimes[selected];
     }
     pSelf->commit();
     if (languageMoved) {
@@ -413,7 +490,7 @@ void SettingsPage::onChoiceChanged(GObject *pControl, GParamSpec *, gpointer dat
 void SettingsPage::onEnvironmentChanged(GtkEditable *, gpointer data) {
     auto *pSelf = static_cast<SettingsPage *>(data);
     if (pSelf->seeding_) return;
-    pSelf->pending_.envVars = gtk_editable_get_text(GTK_EDITABLE(pSelf->pEnvironment_));
+    pSelf->pending_.envVars = pSelf->environmentText();
     if (pSelf->envTimer_ != 0) g_source_remove(pSelf->envTimer_);
     pSelf->envTimer_ = g_timeout_add(400, onEnvironmentSettled, pSelf);
 }
@@ -425,6 +502,29 @@ gboolean SettingsPage::onEnvironmentSettled(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+void SettingsPage::onEnvironmentAdd(GtkButton *, gpointer data) {
+    auto *pSelf = static_cast<SettingsPage *>(data);
+    pSelf->addEnvironmentRow("");
+    gtk_widget_grab_focus(pSelf->envRows_.back()->pEntry);
+}
+
+void SettingsPage::onEnvironmentRemove(GtkButton *, gpointer data) {
+    auto *pRow = static_cast<SettingsPage::EnvRow *>(data);
+    SettingsPage &self = *pRow->pOwner;
+    gtk_box_remove(GTK_BOX(self.pEnvironment_), pRow->pRow);
+    for (auto it = self.envRows_.begin(); it != self.envRows_.end(); ++it) {
+        if (it->get() != pRow) continue;
+        self.envRows_.erase(it);
+        break;
+    }
+    if (self.envTimer_ != 0) {
+        g_source_remove(self.envTimer_);
+        self.envTimer_ = 0;
+    }
+    self.pending_.envVars = self.environmentText();
+    self.commit();
+}
+
 void SettingsPage::commit() {
     Settings updated = app_.snapshot().settings;
     for (const auto &toggle : toggles_) updated.*(toggle->pField) = pending_.*(toggle->pField);
@@ -432,6 +532,7 @@ void SettingsPage::commit() {
     updated.language = pending_.language;
     updated.channel = pending_.channel;
     updated.gpu = pending_.gpu;
+    updated.directxRuntime = pending_.directxRuntime;
     updated.envVars = pending_.envVars;
     pending_ = updated;
     app_.updateSettings(updated);
@@ -574,7 +675,16 @@ void SettingsPage::seed(const Settings &settings) {
         if (!settings.gpu.empty() && gpus_[i].pciAddress == settings.gpu) gpuIndex = static_cast<guint>(i + 1);
     }
     gtk_drop_down_set_selected(GTK_DROP_DOWN(pGpu_), gpuIndex);
-    gtk_editable_set_text(GTK_EDITABLE(pEnvironment_), settings.envVars.c_str());
+
+    guint runtimeIndex = 0;
+    for (size_t i = 0; i < directxRuntimeCount(); ++i) {
+        if (settings.directxRuntime == DirectxRuntimes[i]) runtimeIndex = static_cast<guint>(i);
+    }
+    // a machine without DXVK runs on wined3d whatever is stored
+    if (!dxvkUsable()) runtimeIndex = 1;
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(pDirectx_), runtimeIndex);
+
+    seedEnvironmentRows(settings.envVars);
     for (const auto &toggle : toggles_) {
         gtk_switch_set_active(GTK_SWITCH(toggle->pSwitch), settings.*(toggle->pField));
     }

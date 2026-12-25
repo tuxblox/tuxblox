@@ -37,6 +37,7 @@ struct Settings {
     std::string channel = "stable";
     bool autoUpdate = false;
     std::string gpu;
+    std::string directxRuntime = "dxvk";
     bool discordRpc = false;
     bool serverRegionNotify = false;
     bool discordJoinButton = true;
@@ -62,8 +63,16 @@ void saveSettings(const std::string& installDir, const Settings& settings);
 
 std::vector<std::string> parseEnvPairs(const std::string& text);
 
+std::string joinEnvPairs(const std::vector<std::string>& pairs);
+
 std::vector<std::string> launchEnvPairs(const Settings& settings);
 
 std::vector<std::string> exportedEnvPairs(const Settings& settings);
+
+// whether a launch runs on Wine's Direct3D rather than DXVK.
+bool runsWineD3D(const Settings& settings);
+
+// restores a variable the user has removed
+void applyExportedEnv(const Settings& settings);
 
 } // namespace tuxblox

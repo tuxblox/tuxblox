@@ -25,7 +25,6 @@ namespace tuxblox {
 enum class TourPage { Welcome, Optional, Finish };
 
 // Kept apart from the tour dialog so it can be tested without a display.
-// An absent welcome_seen reads as false, so every install that predates the field sees the tour once.
 bool shouldShowWelcome(const Settings& settings);
 
 int tourPageCount();

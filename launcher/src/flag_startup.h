@@ -67,6 +67,7 @@ struct LauncherFlags {
     bool updater = true;              // tuxbloxDisableUpdater, which only this machine may set
     bool followPromotedBuild = false; // tuxbloxEnableChannelToUpperChannelUpgradeOnBuildPromotion
     bool translateWindowsShortcuts = true; // tuxbloxTranslateWindowsShortcuts
+    bool welcomeTour = false;              // tuxbloxEnableWelcomeTour
     // How many of the Roblox installer's downloads run at once. 1 when the flag that
     // enables them is off, so the switch is "parallel or not" and the number is "how much".
     int robloxInstallerWorkers = 1;

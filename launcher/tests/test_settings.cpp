@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -652,6 +653,83 @@ int main() {
         Settings back = loadSettings(dir);
         assert(back.welcomeSeen == true);
         fs::remove_all(dir);
+    }
+
+    // a file predating the setting takes DXVK
+    {
+        fs::create_directories(dir);
+        {
+            std::ofstream out(dir + "/settings.json");
+            out << R"({"send_crash_reports":false,"channel":"canary","env_vars":"FOO=bar"})";
+        }
+        Settings s = loadSettings(dir);
+        assert(s.directxRuntime == "dxvk");
+        assert(s.channel == "canary");
+        assert(s.envVars == "FOO=bar");
+        fs::remove_all(dir);
+    }
+
+    {
+        Settings s;
+        s.directxRuntime = "wined3d";
+        saveSettings(dir, s);
+        assert(loadSettings(dir).directxRuntime == "wined3d");
+
+        std::ofstream out(dir + "/settings.json");
+        out << R"({"send_crash_reports":false,"directx_runtime":"vkd3d"})";
+        out.close();
+        assert(loadSettings(dir).directxRuntime == "dxvk");
+        fs::remove_all(dir);
+    }
+
+    {
+        Settings s;
+        assert(s.directxRuntime == "dxvk");
+        auto pairs = launchEnvPairs(s);
+        assert(std::find(pairs.begin(), pairs.end(), std::string("TUXBLOX_USE_WINED3D=1")) ==
+               pairs.end());
+
+        s.directxRuntime = "wined3d";
+        auto wined3d = launchEnvPairs(s);
+        assert(std::find(wined3d.begin(), wined3d.end(), std::string("TUXBLOX_USE_WINED3D=1")) !=
+               wined3d.end());
+        assert(runsWineD3D(s));
+    }
+
+    {
+        Settings s;
+        s.directxRuntime = "wined3d";
+        assert(exportedEnvPairs(s).empty());
+    }
+
+    // an older build must read back exactly what it wrote
+    {
+        const std::string text = "FOO=bar BAZ=qux EMPTY=";
+        assert(joinEnvPairs(parseEnvPairs(text)) == text);
+        assert(joinEnvPairs({}).empty());
+        assert(joinEnvPairs({"", "A=1", ""}) == "A=1");
+    }
+
+    // a removed variable goes back to its inherited value
+    {
+        unsetenv("TUXBLOX_TEST_FRESH");
+        setenv("TUXBLOX_TEST_INHERITED", "from-the-shell", 1);
+
+        Settings s;
+        s.envVars = "TUXBLOX_TEST_FRESH=one TUXBLOX_TEST_INHERITED=overridden";
+        applyExportedEnv(s);
+        assert(std::string(getenv("TUXBLOX_TEST_FRESH")) == "one");
+        assert(std::string(getenv("TUXBLOX_TEST_INHERITED")) == "overridden");
+
+        s.envVars = "TUXBLOX_TEST_FRESH=two TUXBLOX_TEST_INHERITED=overridden";
+        applyExportedEnv(s);
+        assert(std::string(getenv("TUXBLOX_TEST_FRESH")) == "two");
+
+        s.envVars = "";
+        applyExportedEnv(s);
+        assert(getenv("TUXBLOX_TEST_FRESH") == nullptr);
+        assert(std::string(getenv("TUXBLOX_TEST_INHERITED")) == "from-the-shell");
+        unsetenv("TUXBLOX_TEST_INHERITED");
     }
 
     fs::remove_all(dir);

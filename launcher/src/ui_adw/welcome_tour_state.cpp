@@ -16,6 +16,8 @@
 
 #include "welcome_tour_state.h"
 
+#include "flag_startup.h"
+
 #include <vector>
 
 namespace tuxblox {
@@ -30,7 +32,7 @@ const std::vector<TourPage>& pages() {
 } // namespace
 
 bool shouldShowWelcome(const Settings& settings) {
-    return !settings.welcomeSeen;
+    return launcherFlags().welcomeTour && !settings.welcomeSeen;
 }
 
 int tourPageCount() {

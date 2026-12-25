@@ -90,6 +90,7 @@ const LauncherFlags& launcherFlags() {
         out.followPromotedBuild =
             flagBool("tuxbloxEnableChannelToUpperChannelUpgradeOnBuildPromotion");
         out.translateWindowsShortcuts = flagBool("tuxbloxTranslateWindowsShortcuts");
+        out.welcomeTour = flagBool("tuxbloxEnableWelcomeTour");
         if (flagBool("tuxbloxEnableParallelWorkersForRobloxInstaller")) {
             const int64_t asked = flagInt("tuxbloxRobloxInstallerParallelWorkers");
             // Clamped rather than trusted: this is a thread count, and a set of flags that
