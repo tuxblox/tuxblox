@@ -42,6 +42,22 @@ private:
         bool on = false;
     };
 
+    // away is the reader's doing, never the view measuring lines
+    struct TailFollow {
+        GtkWidget *pScroll = nullptr;
+        GtkTextView *pView = nullptr;
+        bool enabled = true;
+        bool away = false;
+        bool readerMoved = false;
+    };
+
+    static void connectTailFollow(TailFollow &follow, GtkWidget *pScroll, GtkTextView *pView);
+    static void pinToTail(const TailFollow &follow);
+    static void onTailRangeChanged(GtkAdjustment *pPosition, gpointer data);
+    static void onTailPositionChanged(GtkAdjustment *pPosition, gpointer data);
+    static gboolean onTailScrolled(GtkEventControllerScroll *pController, double dx, double dy, gpointer data);
+    static gboolean onTailScrollbarMoved(GtkRange *pRange, GtkScrollType how, double value, gpointer data);
+
     GtkWidget *buildList();
     GtkWidget *buildLogPane();
     GtkWidget *buildDetailHeader();
@@ -71,6 +87,9 @@ private:
     void appendEntry(const LogEntry &entry);
     void applyFilter();
     void applyFind();
+    void highlightVisibleMatches();
+    void showMatchCount();
+    void stepToMatch(int step);
     void scrollToTail();
     void refreshHeader(const AppSnapshot &snap);
 
@@ -88,7 +107,6 @@ private:
     static void onJumpToEnd(GtkButton *pButton, gpointer data);
     static void onLogPositionChanged(GtkAdjustment *pPosition, gpointer data);
     static void onLogClick(GtkGestureClick *pGesture, int presses, double x, double y, gpointer data);
-    static gboolean finishTailScroll(gpointer data);
 
     App &app_;
     GtkWidget *pRoot_ = nullptr;
@@ -122,18 +140,15 @@ private:
         GtkTextView *pView = nullptr;
         GtkWidget *pFindBar = nullptr;
         GtkWidget *pFindEntry = nullptr;
-        std::vector<int> matches;
-        size_t currentMatch = 0;
-        guint tailIdle = 0;
+        TailFollow follow;
         std::unique_ptr<SessionLogReader> pReader;
     };
     std::vector<std::unique_ptr<PopOut>> popOuts_;
     void pumpPopOuts();
     static void onPopOutClosed(GtkWindow *pWindow, gpointer data);
     static void findInPopOut(PopOut &out);
-    static void scrollPopOutToTail(PopOut &out);
-    static gboolean finishPopOutTailScroll(gpointer data);
     static void stepPopOutFind(PopOut &out, int step);
+    static void onPopOutPositionChanged(GtkAdjustment *pPosition, gpointer data);
     static void onPopOutFindChanged(GtkEditable *pEditable, gpointer data);
     static void onPopOutFindStep(GtkButton *pButton, gpointer data);
     static void onPopOutFindClose(GtkButton *pButton, gpointer data);
@@ -155,16 +170,12 @@ private:
     std::string readerCaptured_;
     std::string readerRoblox_;
     std::vector<LogEntry> entries_;
-    size_t shownEntries_ = 0;
     int selectedPid_ = 0;
-    bool readerScrolledAway_ = false;
-    bool selfScrolling_ = false;
-    LogScrollState lastLogScroll_;
-    guint tailScrollIdle_ = 0;
+    TailFollow logFollow_;
     bool replacingText_ = false;
     std::string renderedQuery_;
     size_t currentMatch_ = 0;
-    std::vector<LogMatch> matches_;
+    size_t matchCount_ = 0;
 };
 
 } // namespace tuxblox

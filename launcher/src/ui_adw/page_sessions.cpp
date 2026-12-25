@@ -85,10 +85,14 @@ void addLogTags(GtkTextBuffer *pBuffer) {
 }
 
 void writeEntry(GtkTextBuffer *pBuffer, const LogEntry &entry, bool tidy) {
+    const std::string shown = displayedEntryText(entry, tidy);
+    const size_t stamp = displayedTimeWidth(entry, tidy);
+
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(pBuffer, &end);
-    if (tidy && !entry.time.empty()) {
-        gtk_text_buffer_insert_with_tags_by_name(pBuffer, &end, (entry.time + "  ").c_str(), -1, "time", nullptr);
+    if (stamp != 0) {
+        gtk_text_buffer_insert_with_tags_by_name(pBuffer, &end, shown.substr(0, stamp).c_str(),
+                                                 static_cast<int>(stamp), "time", nullptr);
         gtk_text_buffer_get_end_iter(pBuffer, &end);
     }
 
@@ -103,10 +107,7 @@ void writeEntry(GtkTextBuffer *pBuffer, const LogEntry &entry, bool tidy) {
         pTag = "ours";
     }
 
-    std::string body = tidy ? entry.text : entry.raw;
-    const std::vector<std::string> &more = tidy ? entry.continuation : entry.rawContinuation;
-    for (const std::string &line : more) body += "\n    " + line;
-    body += "\n";
+    std::string body = shown.substr(stamp) + "\n";
 
     if (pTag != nullptr) {
         gtk_text_buffer_insert_with_tags_by_name(pBuffer, &end, body.c_str(), -1, pTag, nullptr);
@@ -124,6 +125,52 @@ std::string sessionVersionString(const AppSnapshot &snap, const Session &session
         }
     }
     return std::string();
+}
+
+GtkAdjustment *verticalPosition(GtkWidget *pScroll) {
+    return gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(pScroll));
+}
+
+LogScrollState scrollStateOf(GtkAdjustment *pPosition) {
+    return LogScrollState{gtk_adjustment_get_upper(pPosition), gtk_adjustment_get_page_size(pPosition),
+                          gtk_adjustment_get_value(pPosition)};
+}
+
+const GtkTextSearchFlags kFindFlags =
+    static_cast<GtkTextSearchFlags>(GTK_TEXT_SEARCH_CASE_INSENSITIVE | GTK_TEXT_SEARCH_VISIBLE_ONLY);
+
+// tagging every match costs seconds on a large log
+void tagVisibleMatches(GtkTextView *pView, GtkTextBuffer *pBuffer, const std::string &query) {
+    GtkTextIter start;
+    GtkTextIter end;
+    gtk_text_buffer_get_bounds(pBuffer, &start, &end);
+    gtk_text_buffer_remove_tag_by_name(pBuffer, "match", &start, &end);
+    if (query.empty()) return;
+
+    GdkRectangle seen;
+    gtk_text_view_get_visible_rect(pView, &seen);
+    GtkTextIter from;
+    GtkTextIter limit;
+    gtk_text_view_get_iter_at_location(pView, &from, seen.x, seen.y);
+    gtk_text_view_get_iter_at_location(pView, &limit, seen.x, seen.y + seen.height);
+    for (;;) {
+        GtkTextIter hitStart;
+        GtkTextIter hitEnd;
+        if (!gtk_text_iter_forward_search(&from, query.c_str(), kFindFlags, &hitStart, &hitEnd, &limit)) return;
+        gtk_text_buffer_apply_tag_by_name(pBuffer, "match", &hitStart, &hitEnd);
+        from = hitEnd;
+    }
+}
+
+void scrollToHit(GtkTextView *pView, GtkTextBuffer *pBuffer, const GtkTextIter &at) {
+    GtkTextMark *pMark = gtk_text_buffer_get_mark(pBuffer, "find");
+    if (pMark == nullptr) {
+        gtk_text_buffer_create_mark(pBuffer, "find", &at, TRUE);
+        pMark = gtk_text_buffer_get_mark(pBuffer, "find");
+    } else {
+        gtk_text_buffer_move_mark(pBuffer, pMark, &at);
+    }
+    gtk_text_view_scroll_to_mark(pView, pMark, 0.1, TRUE, 0.0, 0.5);
 }
 
 GtkWidget *labelledIconButton(const unsigned char *pIcon, size_t length, const std::string &label) {
@@ -240,7 +287,8 @@ GtkWidget *SessionsPage::buildFindBar() {
     pFind_ = gtk_search_entry_new();
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(pFind_), i18n::tr("Find in log"));
     gtk_widget_set_size_request(pFind_, 220, -1);
-    g_signal_connect(pFind_, "changed", G_CALLBACK(onFindChanged), this);
+    // search-changed waits for a pause in the typing
+    g_signal_connect(pFind_, "search-changed", G_CALLBACK(onFindChanged), this);
     gtk_box_append(GTK_BOX(pBar), pFind_);
 
     GtkWidget *pCount = gtk_label_new("");
@@ -457,9 +505,6 @@ GtkWidget *SessionsPage::buildLogPane() {
     gtk_widget_add_controller(pView, GTK_EVENT_CONTROLLER(pLineSelect));
 
     addLogTags(pBuffer_);
-    GtkTextIter start;
-    gtk_text_buffer_get_end_iter(pBuffer_, &start);
-    gtk_text_buffer_create_mark(pBuffer_, "tail", &start, FALSE);
 
     pLogScroll_ = gtk_scrolled_window_new();
     gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(pLogScroll_), GTK_POLICY_AUTOMATIC,
@@ -471,8 +516,8 @@ GtkWidget *SessionsPage::buildLogPane() {
     gtk_widget_set_vexpand(pLogScroll_, TRUE);
     gtk_box_append(GTK_BOX(pPane), pLogScroll_);
 
-    g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(pLogScroll_)),
-                     "value-changed", G_CALLBACK(onLogPositionChanged), this);
+    connectTailFollow(logFollow_, pLogScroll_, pLog_);
+    g_signal_connect(verticalPosition(pLogScroll_), "value-changed", G_CALLBACK(onLogPositionChanged), this);
 
     pFindBar_ = buildFindBar();
     gtk_box_append(GTK_BOX(pPane), pFindBar_);
@@ -598,13 +643,12 @@ void SessionsPage::selectSession(int pid) {
     selectedPid_ = pid;
     highlightSelectedRow();
     entries_.clear();
-    shownEntries_ = 0;
-    matches_.clear();
+    matchCount_ = 0;
     currentMatch_ = 0;
     pReader_.reset();
     readerCaptured_.clear();
     readerRoblox_.clear();
-    readerScrolledAway_ = false;
+    logFollow_.away = false;
     replacingText_ = false;
     gtk_text_buffer_set_text(pBuffer_, "", 0);
     gtk_label_set_text(pSources_, "");
@@ -632,7 +676,7 @@ void SessionsPage::reconcileReader(const AppSnapshot &snap) {
     readerRoblox_ = wantRoblox;
     if (wantCaptured.empty() && wantRoblox.empty()) {
         entries_.clear();
-        shownEntries_ = 0;
+        matchCount_ = 0;
         gtk_text_buffer_set_text(pBuffer_, "", 0);
         replacingText_ = false;
     } else {
@@ -642,8 +686,8 @@ void SessionsPage::reconcileReader(const AppSnapshot &snap) {
 
 void SessionsPage::appendEntry(const LogEntry &entry) {
     if (!filter_.shows(entry.category)) return;
-    ++shownEntries_;
     writeEntry(pBuffer_, entry, tidy_.on);
+    matchCount_ += countMatchesInEntry(entry, tidy_.on, renderedQuery_);
 }
 
 void SessionsPage::applyFilter() {
@@ -652,52 +696,91 @@ void SessionsPage::applyFilter() {
 
 void SessionsPage::showEntries() {
     gtk_text_buffer_set_text(pBuffer_, "", 0);
-    shownEntries_ = 0;
+    matchCount_ = 0;
     for (const LogEntry &entry : entries_) appendEntry(entry);
     applyFind();
-    readerScrolledAway_ = false;
+    logFollow_.away = false;
     scrollToTail();
 }
 
-void SessionsPage::applyFind() {
-    GtkTextIter start;
-    GtkTextIter end;
-    gtk_text_buffer_get_bounds(pBuffer_, &start, &end);
-    gtk_text_buffer_remove_tag_by_name(pBuffer_, "match", &start, &end);
+void SessionsPage::highlightVisibleMatches() {
+    tagVisibleMatches(pLog_, pBuffer_, renderedQuery_);
+}
 
-    const std::string query = gtk_editable_get_text(GTK_EDITABLE(pFind_));
-    matches_.clear();
-    if (query.empty()) {
+void SessionsPage::showMatchCount() {
+    if (renderedQuery_.empty()) {
         gtk_label_set_text(pFindCount_, "");
         return;
     }
-
-    int found = 0;
-    GtkTextIter from = start;
-    for (;;) {
-        GtkTextIter hitStart;
-        GtkTextIter hitEnd;
-        if (!gtk_text_iter_forward_search(
-                &from, query.c_str(),
-                static_cast<GtkTextSearchFlags>(GTK_TEXT_SEARCH_CASE_INSENSITIVE | GTK_TEXT_SEARCH_VISIBLE_ONLY),
-                &hitStart, &hitEnd, nullptr)) {
-            break;
-        }
-        gtk_text_buffer_apply_tag_by_name(pBuffer_, "match", &hitStart, &hitEnd);
-        if (found == static_cast<int>(currentMatch_)) {
-            gtk_text_view_scroll_to_iter(pLog_, &hitStart, 0.1, FALSE, 0.0, 0.0);
-        }
-        ++found;
-        from = hitEnd;
-    }
-
-    if (found == 0) {
+    if (matchCount_ == 0) {
         gtk_label_set_text(pFindCount_, i18n::tr("no matches"));
         return;
     }
-    if (currentMatch_ >= static_cast<size_t>(found)) currentMatch_ = 0;
-    gtk_label_set_text(pFindCount_,
-                       i18n::trf("{0} of {1}", {std::to_string(currentMatch_ + 1), std::to_string(found)}).c_str());
+    gtk_label_set_text(pFindCount_, i18n::trf("{0} of {1}", {std::to_string(currentMatch_ + 1),
+                                                            std::to_string(matchCount_)}).c_str());
+}
+
+// counting in the entries beats searching the whole buffer
+void SessionsPage::applyFind() {
+    matchCount_ = 0;
+    for (const LogEntry &entry : entries_) {
+        if (filter_.shows(entry.category)) matchCount_ += countMatchesInEntry(entry, tidy_.on, renderedQuery_);
+    }
+
+    currentMatch_ = 0;
+    if (renderedQuery_.empty() || matchCount_ == 0) {
+        highlightVisibleMatches();
+        showMatchCount();
+        return;
+    }
+
+    GtkTextIter from;
+    gtk_text_buffer_get_start_iter(pBuffer_, &from);
+    GtkTextIter hitStart;
+    GtkTextIter hitEnd;
+    if (gtk_text_iter_forward_search(&from, renderedQuery_.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr)) {
+        logFollow_.readerMoved = true;
+        scrollToHit(pLog_, pBuffer_, hitStart);
+    }
+    highlightVisibleMatches();
+    showMatchCount();
+}
+
+void SessionsPage::stepToMatch(int step) {
+    if (renderedQuery_.empty() || matchCount_ == 0) return;
+    GtkTextMark *pMark = gtk_text_buffer_get_mark(pBuffer_, "find");
+    GtkTextIter at;
+    if (pMark != nullptr) {
+        gtk_text_buffer_get_iter_at_mark(pBuffer_, &at, pMark);
+    } else {
+        gtk_text_buffer_get_start_iter(pBuffer_, &at);
+    }
+
+    GtkTextIter hitStart;
+    GtkTextIter hitEnd;
+    bool found = false;
+    if (step >= 0) {
+        if (pMark != nullptr) gtk_text_iter_forward_char(&at);
+        found = gtk_text_iter_forward_search(&at, renderedQuery_.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        if (!found) {
+            gtk_text_buffer_get_start_iter(pBuffer_, &at);
+            found = gtk_text_iter_forward_search(&at, renderedQuery_.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        }
+    } else {
+        found = gtk_text_iter_backward_search(&at, renderedQuery_.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        if (!found) {
+            gtk_text_buffer_get_end_iter(pBuffer_, &at);
+            found = gtk_text_iter_backward_search(&at, renderedQuery_.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        }
+    }
+    if (!found) return;
+
+    const size_t count = matchCount_;
+    currentMatch_ = step >= 0 ? (currentMatch_ + 1) % count : (currentMatch_ + count - 1) % count;
+    logFollow_.readerMoved = true;
+    scrollToHit(pLog_, pBuffer_, hitStart);
+    highlightVisibleMatches();
+    showMatchCount();
 }
 
 void SessionsPage::refreshHeader(const AppSnapshot &snap) {
@@ -787,12 +870,12 @@ void SessionsPage::update(const AppSnapshot &snap) {
 
     if (snap.activeTab != Tab::Sessions || pReader_ == nullptr) return;
 
-    gtk_widget_set_visible(pJumpToEnd_, follow_.on && readerScrolledAway_);
+    gtk_widget_set_visible(pJumpToEnd_, follow_.on && logFollow_.away);
 
     std::vector<LogEntry> fresh = pReader_->pump();
     if (pReader_->startedOver() || (replacingText_ && !fresh.empty())) {
         entries_.clear();
-        shownEntries_ = 0;
+        matchCount_ = 0;
         gtk_text_buffer_set_text(pBuffer_, "", 0);
         replacingText_ = false;
     }
@@ -802,10 +885,15 @@ void SessionsPage::update(const AppSnapshot &snap) {
         entries_.push_back(entry);
         appendEntry(entry);
     }
-    if (!renderedQuery_.empty()) applyFind();
+    if (!renderedQuery_.empty()) {
+        highlightVisibleMatches();
+        gtk_label_set_text(pFindCount_, matchCount_ == 0
+                                            ? i18n::tr("no matches")
+                                            : i18n::trf("{0} of {1}", {std::to_string(currentMatch_ + 1),
+                                                                       std::to_string(matchCount_)}).c_str());
+    }
 
-
-    if (follow_.on && !readerScrolledAway_) scrollToTail();
+    if (follow_.on && !logFollow_.away) scrollToTail();
 }
 
 
@@ -821,6 +909,11 @@ void SessionsPage::onToggle(GtkButton *pButton, gpointer data) {
     pToggle->on = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(pButton));
 
     gtk_text_view_set_wrap_mode(pSelf->pLog_, pSelf->wrap_.on ? GTK_WRAP_WORD_CHAR : GTK_WRAP_NONE);
+    pSelf->logFollow_.enabled = pSelf->follow_.on;
+    if (pToggle == &pSelf->follow_ && pSelf->follow_.on) {
+        pSelf->logFollow_.away = false;
+        pSelf->scrollToTail();
+    }
     if (pToggle == &pSelf->tidy_) pSelf->showEntries();
 }
 
@@ -970,9 +1063,6 @@ void SessionsPage::onPopOutClicked(GtkButton *pButton, gpointer data) {
     popOut->pid = pSession->pid;
     popOut->pBuffer = gtk_text_buffer_new(nullptr);
     addLogTags(popOut->pBuffer);
-    GtkTextIter popOutEnd;
-    gtk_text_buffer_get_end_iter(popOut->pBuffer, &popOutEnd);
-    gtk_text_buffer_create_mark(popOut->pBuffer, "tail", &popOutEnd, FALSE);
 
     GtkWidget *pView = gtk_text_view_new_with_buffer(popOut->pBuffer);
     popOut->pView = GTK_TEXT_VIEW(pView);
@@ -990,12 +1080,14 @@ void SessionsPage::onPopOutClicked(GtkButton *pButton, gpointer data) {
     gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(pScroll), pView);
     gtk_widget_set_vexpand(pScroll, TRUE);
     gtk_widget_add_css_class(pScroll, "tbx-page");
+    connectTailFollow(popOut->follow, pScroll, popOut->pView);
+    g_signal_connect(verticalPosition(pScroll), "value-changed", G_CALLBACK(onPopOutPositionChanged), popOut.get());
 
     GtkWidget *pFind = gtk_search_entry_new();
     popOut->pFindEntry = pFind;
     gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(pFind), i18n::tr("Find in log"));
     gtk_widget_set_size_request(pFind, 220, -1);
-    g_signal_connect(pFind, "changed", G_CALLBACK(onPopOutFindChanged), popOut.get());
+    g_signal_connect(pFind, "search-changed", G_CALLBACK(onPopOutFindChanged), popOut.get());
 
     GtkWidget *pPrevious = iconButton(kAssetChevronUp, kAssetChevronUpLen, i18n::tr("Previous match"));
     g_object_set_data(G_OBJECT(pPrevious), "tuxblox-step", GINT_TO_POINTER(-1));
@@ -1054,56 +1146,61 @@ void SessionsPage::onPopOutClosed(GtkWindow *pWindow, gpointer data) {
     auto *pSelf = static_cast<SessionsPage *>(data);
     for (auto it = pSelf->popOuts_.begin(); it != pSelf->popOuts_.end(); ++it) {
         if ((*it)->pWindow != pWindow) continue;
-        if ((*it)->tailIdle != 0) g_source_remove((*it)->tailIdle);
         pSelf->popOuts_.erase(it);
         return;
     }
 }
 
 void SessionsPage::findInPopOut(PopOut &out) {
-    GtkTextIter start;
-    GtkTextIter end;
-    gtk_text_buffer_get_bounds(out.pBuffer, &start, &end);
-    gtk_text_buffer_remove_tag_by_name(out.pBuffer, "match", &start, &end);
-    out.matches.clear();
-
-    const std::string query = gtk_editable_get_text(GTK_EDITABLE(out.pFindEntry));
-    if (query.empty()) return;
-
-    GtkTextIter from = start;
-    for (;;) {
-        GtkTextIter hitStart;
-        GtkTextIter hitEnd;
-        if (!gtk_text_iter_forward_search(
-                &from, query.c_str(),
-                static_cast<GtkTextSearchFlags>(GTK_TEXT_SEARCH_CASE_INSENSITIVE | GTK_TEXT_SEARCH_VISIBLE_ONLY),
-                &hitStart, &hitEnd, nullptr)) {
-            break;
-        }
-        gtk_text_buffer_apply_tag_by_name(out.pBuffer, "match", &hitStart, &hitEnd);
-        out.matches.push_back(gtk_text_iter_get_offset(&hitStart));
-        from = hitEnd;
-    }
-    if (out.currentMatch >= out.matches.size()) out.currentMatch = 0;
-    if (!out.matches.empty()) stepPopOutFind(out, 0);
+    tagVisibleMatches(out.pView, out.pBuffer, gtk_editable_get_text(GTK_EDITABLE(out.pFindEntry)));
 }
 
 void SessionsPage::stepPopOutFind(PopOut &out, int step) {
-    if (out.matches.empty()) return;
-    const int count = static_cast<int>(out.matches.size());
-    out.currentMatch = static_cast<size_t>(((static_cast<int>(out.currentMatch) + step) % count + count) % count);
+    const std::string query = gtk_editable_get_text(GTK_EDITABLE(out.pFindEntry));
+    if (query.empty()) return;
 
+    GtkTextMark *pMark = gtk_text_buffer_get_mark(out.pBuffer, "find");
     GtkTextIter at;
-    gtk_text_buffer_get_iter_at_offset(out.pBuffer, &at, out.matches[out.currentMatch]);
-    GtkTextMark *pMark = gtk_text_buffer_create_mark(out.pBuffer, nullptr, &at, FALSE);
-    gtk_text_view_scroll_to_mark(out.pView, pMark, 0.1, TRUE, 0.0, 0.5);
-    gtk_text_buffer_delete_mark(out.pBuffer, pMark);
+    if (pMark != nullptr) {
+        gtk_text_buffer_get_iter_at_mark(out.pBuffer, &at, pMark);
+    } else {
+        gtk_text_buffer_get_start_iter(out.pBuffer, &at);
+    }
+
+    GtkTextIter hitStart;
+    GtkTextIter hitEnd;
+    bool found = false;
+    if (step >= 0) {
+        if (pMark != nullptr) gtk_text_iter_forward_char(&at);
+        found = gtk_text_iter_forward_search(&at, query.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        if (!found) {
+            gtk_text_buffer_get_start_iter(out.pBuffer, &at);
+            found = gtk_text_iter_forward_search(&at, query.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        }
+    } else {
+        found = gtk_text_iter_backward_search(&at, query.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        if (!found) {
+            gtk_text_buffer_get_end_iter(out.pBuffer, &at);
+            found = gtk_text_iter_backward_search(&at, query.c_str(), kFindFlags, &hitStart, &hitEnd, nullptr);
+        }
+    }
+    if (!found) return;
+
+    out.follow.readerMoved = true;
+    scrollToHit(out.pView, out.pBuffer, hitStart);
+    findInPopOut(out);
+}
+
+void SessionsPage::onPopOutPositionChanged(GtkAdjustment *, gpointer data) {
+    findInPopOut(*static_cast<PopOut *>(data));
 }
 
 void SessionsPage::onPopOutFindChanged(GtkEditable *, gpointer data) {
     auto *pOut = static_cast<PopOut *>(data);
-    pOut->currentMatch = 0;
+    GtkTextMark *pMark = gtk_text_buffer_get_mark(pOut->pBuffer, "find");
+    if (pMark != nullptr) gtk_text_buffer_delete_mark(pOut->pBuffer, pMark);
     findInPopOut(*pOut);
+    stepPopOutFind(*pOut, 0);
 }
 
 void SessionsPage::onPopOutFindStep(GtkButton *pButton, gpointer data) {
@@ -1141,26 +1238,8 @@ void SessionsPage::pumpPopOuts() {
         if (fresh.empty()) continue;
         for (const LogEntry &entry : fresh) writeEntry(open->pBuffer, entry, tidy_.on);
         if (open->pFindBar != nullptr && gtk_widget_get_visible(open->pFindBar)) findInPopOut(*open);
-        scrollPopOutToTail(*open);
+        if (!open->follow.away) pinToTail(open->follow);
     }
-}
-
-void SessionsPage::scrollPopOutToTail(PopOut &out) {
-    GtkTextIter end;
-    gtk_text_buffer_get_end_iter(out.pBuffer, &end);
-    GtkTextMark *pTail = gtk_text_buffer_get_mark(out.pBuffer, "tail");
-    if (pTail == nullptr) return;
-    gtk_text_buffer_move_mark(out.pBuffer, pTail, &end);
-    gtk_text_view_scroll_to_mark(out.pView, pTail, 0.0, TRUE, 0.0, 1.0);
-    if (out.tailIdle == 0) out.tailIdle = g_idle_add(finishPopOutTailScroll, &out);
-}
-
-gboolean SessionsPage::finishPopOutTailScroll(gpointer data) {
-    auto *pOut = static_cast<PopOut *>(data);
-    pOut->tailIdle = 0;
-    GtkTextMark *pTail = gtk_text_buffer_get_mark(pOut->pBuffer, "tail");
-    if (pTail != nullptr) gtk_text_view_scroll_to_mark(pOut->pView, pTail, 0.0, TRUE, 0.0, 1.0);
-    return G_SOURCE_REMOVE;
 }
 
 void SessionsPage::onFolderClicked(GtkButton *, gpointer data) {
@@ -1177,30 +1256,55 @@ void SessionsPage::onFolderClicked(GtkButton *, gpointer data) {
 void SessionsPage::onFindChanged(GtkEditable *pEditable, gpointer data) {
     auto *pSelf = static_cast<SessionsPage *>(data);
     pSelf->renderedQuery_ = gtk_editable_get_text(pEditable);
-    pSelf->currentMatch_ = 0;
     pSelf->applyFind();
 }
 
-void SessionsPage::scrollToTail() {
-    GtkTextIter end;
-    gtk_text_buffer_get_end_iter(pBuffer_, &end);
-    GtkTextMark *pTail = gtk_text_buffer_get_mark(pBuffer_, "tail");
-    if (pTail == nullptr) return;
-    gtk_text_buffer_move_mark(pBuffer_, pTail, &end);
-    selfScrolling_ = true;
-    gtk_text_view_scroll_to_mark(pLog_, pTail, 0.0, TRUE, 0.0, 1.0);
-    if (tailScrollIdle_ == 0) tailScrollIdle_ = g_idle_add(finishTailScroll, this);
+// the view measures new line heights over several frames
+void SessionsPage::pinToTail(const TailFollow &follow) {
+    GtkAdjustment *pPosition = verticalPosition(follow.pScroll);
+    gtk_adjustment_set_value(pPosition,
+                             gtk_adjustment_get_upper(pPosition) - gtk_adjustment_get_page_size(pPosition));
 }
 
-gboolean SessionsPage::finishTailScroll(gpointer data) {
-    auto *pSelf = static_cast<SessionsPage *>(data);
-    pSelf->tailScrollIdle_ = 0;
-    GtkTextMark *pTail = gtk_text_buffer_get_mark(pSelf->pBuffer_, "tail");
-    if (pTail != nullptr) {
-        gtk_text_view_scroll_to_mark(pSelf->pLog_, pTail, 0.0, TRUE, 0.0, 1.0);
-    }
-    pSelf->selfScrolling_ = false;
-    return G_SOURCE_REMOVE;
+void SessionsPage::onTailRangeChanged(GtkAdjustment *, gpointer data) {
+    auto *pFollow = static_cast<TailFollow *>(data);
+    if (pFollow->enabled && !pFollow->away) pinToTail(*pFollow);
+}
+
+void SessionsPage::onTailPositionChanged(GtkAdjustment *pPosition, gpointer data) {
+    auto *pFollow = static_cast<TailFollow *>(data);
+    pFollow->away = readerLeftLogTail(scrollStateOf(pPosition), pFollow->readerMoved, pFollow->away);
+    pFollow->readerMoved = false;
+}
+
+gboolean SessionsPage::onTailScrolled(GtkEventControllerScroll *, double, double, gpointer data) {
+    static_cast<TailFollow *>(data)->readerMoved = true;
+    return GDK_EVENT_PROPAGATE;
+}
+
+gboolean SessionsPage::onTailScrollbarMoved(GtkRange *, GtkScrollType, double, gpointer data) {
+    static_cast<TailFollow *>(data)->readerMoved = true;
+    return GDK_EVENT_PROPAGATE;
+}
+
+void SessionsPage::connectTailFollow(TailFollow &follow, GtkWidget *pScroll, GtkTextView *pView) {
+    follow.pScroll = pScroll;
+    follow.pView = pView;
+    GtkAdjustment *pPosition = verticalPosition(pScroll);
+    g_signal_connect(pPosition, "changed", G_CALLBACK(onTailRangeChanged), &follow);
+    g_signal_connect(pPosition, "value-changed", G_CALLBACK(onTailPositionChanged), &follow);
+
+    GtkEventController *pScrolling = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL);
+    gtk_event_controller_set_propagation_phase(pScrolling, GTK_PHASE_CAPTURE);
+    g_signal_connect(pScrolling, "scroll", G_CALLBACK(onTailScrolled), &follow);
+    gtk_widget_add_controller(pScroll, pScrolling);
+
+    GtkWidget *pBar = gtk_scrolled_window_get_vscrollbar(GTK_SCROLLED_WINDOW(pScroll));
+    if (pBar != nullptr) g_signal_connect(pBar, "change-value", G_CALLBACK(onTailScrollbarMoved), &follow);
+}
+
+void SessionsPage::scrollToTail() {
+    pinToTail(logFollow_);
 }
 
 void SessionsPage::onLogClick(GtkGestureClick *pGesture, int presses, double x, double y,
@@ -1222,37 +1326,23 @@ void SessionsPage::onLogClick(GtkGestureClick *pGesture, int presses, double x, 
     gtk_gesture_set_state(GTK_GESTURE(pGesture), GTK_EVENT_SEQUENCE_CLAIMED);
 }
 
-void SessionsPage::onLogPositionChanged(GtkAdjustment *pPosition, gpointer data) {
+void SessionsPage::onLogPositionChanged(GtkAdjustment *, gpointer data) {
     auto *pSelf = static_cast<SessionsPage *>(data);
-    const LogScrollState now{gtk_adjustment_get_upper(pPosition),
-                             gtk_adjustment_get_page_size(pPosition),
-                             gtk_adjustment_get_value(pPosition)};
-    if (pSelf->selfScrolling_) {
-        pSelf->lastLogScroll_ = now;
-        return;
-    }
-    pSelf->readerScrolledAway_ =
-        readerLeftLogTail(pSelf->lastLogScroll_, now, pSelf->readerScrolledAway_);
-    pSelf->lastLogScroll_ = now;
+    if (!pSelf->renderedQuery_.empty()) pSelf->highlightVisibleMatches();
 }
 
 void SessionsPage::onJumpToEnd(GtkButton *, gpointer data) {
     auto *pSelf = static_cast<SessionsPage *>(data);
-    pSelf->readerScrolledAway_ = false;
+    pSelf->logFollow_.away = false;
     pSelf->follow_.on = true;
+    pSelf->logFollow_.enabled = true;
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(pSelf->follow_.pButton), TRUE);
     pSelf->scrollToTail();
 }
 
 void SessionsPage::onFindStep(GtkButton *pButton, gpointer data) {
     auto *pSelf = static_cast<SessionsPage *>(data);
-    const int step = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(pButton), "tuxblox-step"));
-    if (step < 0 && pSelf->currentMatch_ == 0) {
-        pSelf->currentMatch_ = 0;
-    } else {
-        pSelf->currentMatch_ = static_cast<size_t>(static_cast<int>(pSelf->currentMatch_) + step);
-    }
-    pSelf->applyFind();
+    pSelf->stepToMatch(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(pButton), "tuxblox-step")));
 }
 
 } // namespace tuxblox

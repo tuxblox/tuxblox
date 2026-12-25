@@ -160,32 +160,34 @@ void test_crashed_row_is_translated() {
 const LogScrollState kAtTail{400.0, 300.0, 100.0};
 
 void test_sitting_at_the_end_follows() {
-    assert(!readerLeftLogTail(kAtTail, kAtTail, false));
+    assert(!readerLeftLogTail(kAtTail, false, false));
     // Dragged back down to the end, so it follows again.
-    assert(!readerLeftLogTail({400.0, 300.0, 0.0}, kAtTail, true));
+    assert(!readerLeftLogTail(kAtTail, true, true));
 }
 
-void test_scrolling_up_within_the_same_log_stops_following() {
+void test_the_reader_scrolling_up_stops_following() {
     const LogScrollState up{400.0, 300.0, 0.0};
-    assert(readerLeftLogTail(kAtTail, up, false));
+    assert(readerLeftLogTail(up, true, false));
 }
 
 void test_a_burst_of_lines_does_not_stop_following() {
-    // The lines are laid out before the view catches up to its own end, so the gap to the end is
-    // wide for a moment. Reading that as the reader leaving is what used to stop the scrolling.
+    // the view jumps the position itself while measuring lines
     const LogScrollState grown{4000.0, 300.0, 120.0};
-    assert(!readerLeftLogTail(kAtTail, grown, false));
+    assert(!readerLeftLogTail(grown, false, false));
 }
 
 void test_a_burst_of_lines_does_not_resume_following_either() {
-    const LogScrollState up{400.0, 300.0, 0.0};
     const LogScrollState grown{4000.0, 300.0, 20.0};
-    assert(readerLeftLogTail(up, grown, true));
+    assert(readerLeftLogTail(grown, false, true));
+}
+
+void test_the_view_landing_on_the_end_itself_does_not_resume_following() {
+    assert(readerLeftLogTail(kAtTail, false, true));
 }
 
 void test_resizing_the_window_is_not_the_reader() {
-    const LogScrollState shorter{400.0, 150.0, 100.0};
-    assert(!readerLeftLogTail(kAtTail, shorter, false));
+    const LogScrollState shorter{400.0, 150.0, 250.0};
+    assert(!readerLeftLogTail(shorter, false, false));
 }
 
 } // namespace
@@ -203,9 +205,10 @@ int main() {
     test_filter_that_matches_nothing_says_so();
     test_crashed_row_is_translated();
     test_sitting_at_the_end_follows();
-    test_scrolling_up_within_the_same_log_stops_following();
+    test_the_reader_scrolling_up_stops_following();
     test_a_burst_of_lines_does_not_stop_following();
     test_a_burst_of_lines_does_not_resume_following_either();
+    test_the_view_landing_on_the_end_itself_does_not_resume_following();
     test_resizing_the_window_is_not_the_reader();
     std::printf("sessions_page_state: all tests passed\n");
     return 0;

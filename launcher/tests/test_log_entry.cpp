@@ -222,6 +222,25 @@ void test_find_reports_offsets_into_the_displayed_text() {
     assert(entries[0].text.compare(hits[0].offset, hits[0].length, "Connection") == 0);
 }
 
+void test_the_shown_text_is_the_stamp_then_every_line() {
+    const std::vector<LogEntry> entries = groupLogEntries(kTraceback);
+    const std::string shown = displayedEntryText(entries[0], true);
+    assert(shown.rfind(entries[0].time + "  ", 0) == 0);
+    assert(displayedTimeWidth(entries[0], true) == entries[0].time.size() + 2);
+    assert(shown.find("\n    ") != std::string::npos);
+    assert(displayedTimeWidth(entries[0], false) == 0);
+    assert(displayedEntryText(entries[0], false).rfind(entries[0].raw, 0) == 0);
+}
+
+void test_counting_matches_sees_what_the_view_shows() {
+    const std::vector<LogEntry> entries = groupLogEntries(kTraceback);
+    assert(countMatchesInEntry(entries[0], true, "PlayerHandlerLobby") == 4);
+    assert(countMatchesInEntry(entries[0], true, "playerhandlerlobby") == 4);
+    assert(countMatchesInEntry(entries[0], true, "") == 0);
+    assert(countMatchesInEntry(entries[0], true, entries[0].time) == 1);
+    assert(countMatchesInEntry(entries[0], false, entries[0].time) == 1);
+}
+
 void test_a_game_output_line_is_its_own_kind() {
     assert(categoryOf("2026-10-22T17:52:19.001Z,306.001000,03e8,6 [FLog::CreatorOutput] hello") ==
            LogCategory::GameOutput);
@@ -302,6 +321,8 @@ int main() {
     test_find_is_case_insensitive();
     test_find_with_an_empty_query_matches_nothing();
     test_find_reports_offsets_into_the_displayed_text();
+    test_the_shown_text_is_the_stamp_then_every_line();
+    test_counting_matches_sees_what_the_view_shows();
     test_a_game_output_line_is_its_own_kind();
     test_game_output_outranks_the_level_it_carries();
     test_the_engine_keeps_its_own_errors_and_warnings_apart();

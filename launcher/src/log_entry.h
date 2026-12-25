@@ -65,6 +65,13 @@ std::string tidyLine(const std::string& line);
 // The same text with anything that is not valid UTF-8 replaced, because a text display refuses the whole lot otherwise and one stray byte from the compatibility layer would empty the rest of the log.
 std::string toDisplayableText(const std::string& raw);
 
+std::string displayedEntryText(const LogEntry& entry, bool tidy);
+
+size_t displayedTimeWidth(const LogEntry& entry, bool tidy);
+
+// counted over the shown text rather than the raw entry
+size_t countMatchesInEntry(const LogEntry& entry, bool tidy, const std::string& query);
+
 std::vector<LogEntry> groupLogEntries(const std::vector<std::string>& lines);
 
 // Where one occurrence sits: which entry, which of its lines (0 is the entry's own), and where in that line's displayed text.

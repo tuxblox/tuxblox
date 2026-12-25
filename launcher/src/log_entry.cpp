@@ -170,6 +170,28 @@ std::string toDisplayableText(const std::string& raw) {
     return out;
 }
 
+size_t displayedTimeWidth(const LogEntry& entry, bool tidy) {
+    return tidy && !entry.time.empty() ? entry.time.size() + 2 : 0;
+}
+
+std::string displayedEntryText(const LogEntry& entry, bool tidy) {
+    std::string out;
+    if (displayedTimeWidth(entry, tidy) != 0) out = entry.time + "  ";
+    out += tidy ? entry.text : entry.raw;
+    const std::vector<std::string>& more = tidy ? entry.continuation : entry.rawContinuation;
+    for (const std::string& line : more) out += "\n    " + line;
+    return out;
+}
+
+size_t countMatchesInEntry(const LogEntry& entry, bool tidy, const std::string& query) {
+    if (query.empty()) return 0;
+    const std::string needle = lowered(query);
+    const std::string hay = lowered(displayedEntryText(entry, tidy));
+    size_t found = 0;
+    for (size_t at = hay.find(needle); at != std::string::npos; at = hay.find(needle, at + needle.size())) ++found;
+    return found;
+}
+
 std::vector<LogEntry> groupLogEntries(const std::vector<std::string>& lines) {
     std::vector<LogEntry> entries;
     for (const std::string& raw : lines) {
