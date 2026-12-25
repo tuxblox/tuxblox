@@ -90,6 +90,10 @@ add_executable(test_settings test_settings.cpp)
 target_link_libraries(test_settings PRIVATE launcher_core)
 add_test(NAME settings COMMAND test_settings)
 
+add_executable(test_changelog test_changelog.cpp)
+target_link_libraries(test_changelog PRIVATE launcher_core)
+add_test(NAME changelog COMMAND test_changelog)
+
 add_executable(test_settings_language test_settings_language.cpp)
 target_link_libraries(test_settings_language PRIVATE launcher_core)
 add_test(NAME settings_language COMMAND test_settings_language)

@@ -190,6 +190,7 @@ add_library(launcher_core STATIC
     src/desktop_integration.cpp
     src/desktop_notify.cpp
     src/license_file.cpp
+    src/changelog.cpp
     src/settings.cpp
     src/fastflag_file.cpp
     src/engine_settings.cpp
@@ -263,6 +264,7 @@ include(cmake/FetchLogo.cmake)
 include(cmake/FetchWindowIcon.cmake)
 
 include(cmake/EmbedLicense.cmake)
+include(cmake/EmbedChangelog.cmake)
 include(cmake/EmbedAssets.cmake)
 
 # Pinned rather than taken from the machine's trust store: the client bundle is checked against
@@ -285,7 +287,7 @@ add_custom_target(generate_apple_root_ca_header DEPENDS ${APPLE_ROOT_CA_HEADER})
 # and copyright_file.cpp/license_file.cpp embed license text. Declared here
 # on launcher_core itself, not duplicated on every consumer, since these
 # are launcher_core's own compile-time requirements.
-add_dependencies(launcher_core generate_ca_bundle_header generate_apple_root_ca_header generate_logo_header generate_license_header generate_i18n_header generate_default_flags_header)
+add_dependencies(launcher_core generate_ca_bundle_header generate_apple_root_ca_header generate_logo_header generate_license_header generate_changelog_header generate_i18n_header generate_default_flags_header)
 
 # The window needs the interface stack's development tree, which only exists once the Makefile's $(UI) rule has run; without it only launcher_core and its tests build, and the Makefile refuses to finish.
 if(TUXBLOX_UI_STACK_DEV OR TUXBLOX_SYSTEM_UI)

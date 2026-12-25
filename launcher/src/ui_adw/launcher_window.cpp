@@ -25,11 +25,13 @@
 #include "asset_tuxblox_icon.h"
 #include "asset_sessions.h"
 #include "asset_settings.h"
+#include "changelog.h"
 #include "desktop_integration.h"
 #include "desktop_notify.h"
 #include "dialog.h"
 #include "i18n.h"
 #include "packaged_form.h"
+#include "release_stamp.h"
 #include "version.h"
 #include "page.h"
 #include "update_changes.h"
@@ -377,6 +379,19 @@ void prepareContent(WindowUi &ui) {
 
 }
 
+void presentWithChangelog(WindowUi *pUi) {
+    gtk_window_present(pUi->pWindow);
+
+    Settings settings = pUi->pApp->snapshot().settings;
+    const std::string release = reportedVersion(kTuxBloxVersion);
+    if (!changelogUnseen(settings.lastVersion, release)) return;
+
+    adw_dialog_present(buildChangelogsDialog(i18n::tr("What's new"), release, embeddedChangelog()),
+                       GTK_WIDGET(pUi->pWindow));
+    settings.lastVersion = release;
+    pUi->pApp->updateSettings(settings);
+}
+
 void onActivate(GtkApplication *pGtkApp, gpointer data) {
     auto *pUi = static_cast<WindowUi *>(data);
     pUi->activated = true;
@@ -423,11 +438,11 @@ void onActivate(GtkApplication *pGtkApp, gpointer data) {
             Settings settings = pUi->pApp->snapshot().settings;
             settings.welcomeSeen = true;
             pUi->pApp->updateSettings(settings);
-            gtk_window_present(pUi->pWindow);
+            presentWithChangelog(pUi);
         });
         return;
     }
-    gtk_window_present(pUi->pWindow);
+    presentWithChangelog(pUi);
 }
 
 } // namespace

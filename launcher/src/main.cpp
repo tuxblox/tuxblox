@@ -15,6 +15,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "app.h"
+#include "changelog.h"
 #include "i18n.h"
 #include "user_agent.h"
 #include "adw_env.h"
@@ -140,16 +141,22 @@ int main(int argc, char** argv) {
     }
 
     if (argc > 1 && std::string(argv[1]) == "--changelogs") {
-        const std::string path =
-            argc > 2 ? argv[2] : installDir() + "/changelogs.md";
-        std::ifstream in(path);
-        if (!in) {
-            fprintf(stderr, "TuxBlox: no changelog at %s\n", path.c_str());
+        std::string body = embeddedChangelog();
+        if (argc > 2) {
+            std::ifstream in(argv[2]);
+            if (!in) {
+                fprintf(stderr, "TuxBlox: no changelog at %s\n", argv[2]);
+                return 1;
+            }
+            std::stringstream text;
+            text << in.rdbuf();
+            body = text.str();
+        }
+        if (body.empty()) {
+            fprintf(stderr, "TuxBlox: this build carries no release notes\n");
             return 1;
         }
-        std::stringstream body;
-        body << in.rdbuf();
-        showChangelogsBox(reportedVersion(kTuxBloxBuildId), body.str());
+        showChangelogsBox(reportedVersion(kTuxBloxBuildId), body);
         return 0;
     }
 

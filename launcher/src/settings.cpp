@@ -137,6 +137,8 @@ Settings loadSettings(const std::string& installDir) {
             j.value("language", std::string("system")));
         const auto welcome = j.find("welcome_seen");
         settings.welcomeSeen = welcome != j.end() && welcome->is_boolean() && welcome->get<bool>();
+        const auto last = j.find("last_version");
+        settings.lastVersion = last != j.end() && last->is_string() ? last->get<std::string>() : std::string();
 
         const auto fastFlags = j.find("fast_flags");
         if (fastFlags != j.end()) {
@@ -177,6 +179,7 @@ void saveSettings(const std::string& installDir, const Settings& settings) {
         j["theme"] = settings.theme;
         j["language"] = settings.language;
         j["welcome_seen"] = settings.welcomeSeen;
+        j["last_version"] = settings.lastVersion;
         j["fast_flags"] = {{"player", fastFlagsToJson(settings.fastFlags.player)},
                             {"studio", fastFlagsToJson(settings.fastFlags.studio)}};
 

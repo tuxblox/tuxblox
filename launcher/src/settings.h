@@ -54,6 +54,7 @@ struct Settings {
     std::string theme = "system";
     // the welcome tour is shown once; absent means unseen.
     bool welcomeSeen = false;
+    std::string lastVersion;
     std::string language = "system";
     FastFlagSet fastFlags;
 };
