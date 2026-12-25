@@ -398,6 +398,15 @@ fn rounds(sdl: sdl3::Window) -> bool {
             .contains(&(sdl as usize))
 }
 
+/// Whether a window's corners are cut at all. Wayland paints them into a
+/// see-through frame; X11 cuts them out of the frame and needs no alpha.
+fn cuts_corners(sdl: sdl3::Window) -> bool {
+    match shapes_windows() {
+        true => can_round(sdl),
+        false => rounds(sdl),
+    }
+}
+
 /// The last press on a titlebar outside its controls, which the window
 /// manager took for a drag, as (SDL window, x, y, milliseconds).
 static LAST_TITLEBAR_PRESS: Mutex<Option<(usize, f32, f32, u64)>> = Mutex::new(None);
@@ -667,7 +676,14 @@ pub(crate) fn pump() {
             false => 1.0,
         };
         let inset = titlebar_height + strip_height;
-        let rounded = config.decorations == Decorations::Client && rounds(sdl);
+        let rounded = config.decorations == Decorations::Client && cuts_corners(sdl);
+        // `step_buttons` leaves a chromed window alone, so its corners are cut here.
+        let radius_points = match rounded {
+            true => theme().window_corner_radius,
+            false => 0.0,
+        };
+        sync_opaque_region(sdl, radius_points);
+        sync_corner_shape(sdl, radius_points);
         let size = (
             pixel_width.max(1) as u32,
             (inset * scale).round().max(1.0) as u32,
@@ -717,9 +733,10 @@ pub(crate) fn pump() {
                     bar.paint(&mut canvas, &strip_layout, theme);
                 }
             }
-            let radius = match rounded {
-                true => theme.window_corner_radius * scale,
-                false => 0.0,
+            // Where the frame is shaped the pixels stay square: cut, they would show black.
+            let radius = match shapes_windows() {
+                true => 0.0,
+                false => radius_points * scale,
             };
             chrome::corners::clip(
                 &mut pixels,
@@ -1557,12 +1574,7 @@ fn step_buttons() {
             true => pixel_width as f32 / width as f32,
             false => 1.0,
         };
-        // Wayland paints the corners; X11 cuts them out of the frame.
-        let rounds = match shapes_windows() {
-            true => can_round(sdl),
-            false => rounds(sdl),
-        };
-        let radius_points = match rounds {
+        let radius_points = match cuts_corners(sdl) {
             true => theme.window_corner_radius,
             false => 0.0,
         };

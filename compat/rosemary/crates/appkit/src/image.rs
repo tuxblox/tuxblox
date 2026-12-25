@@ -343,20 +343,24 @@ pub fn bitmap(object: Id) -> Option<crate::raster::Bitmap> {
         // high-density display; drawing scales it to the image's size.
         return crate::pdf::render(bytes, 2.0);
     }
-    crate::raster::decode(bytes).or_else(|| {
-        // Built by `-initWithSize:` plus `-addRepresentation:`, which is how a
-        // program that generated its pixels rather than loading a file makes
-        // one. The first representation is the image, as it is in Apple's for
-        // an image with only one.
-        let reps = image_of(object).reps;
-        if reps.is_null() {
-            return None;
-        }
-        // SAFETY: an array of representations this object made.
-        let first =
-            unsafe { corefoundation::api::CFArrayGetValueAtIndex(reps as *const c_void, 0) as Id };
-        bitmap::pixels_of(first)
-    })
+    crate::raster::decode(bytes)
+        .or_else(|| {
+            // Built by `-initWithSize:` plus `-addRepresentation:`, which is how a
+            // program that generated its pixels rather than loading a file makes
+            // one. The first representation is the image, as it is in Apple's for
+            // an image with only one.
+            let reps = image_of(object).reps;
+            if reps.is_null() {
+                return None;
+            }
+            // SAFETY: an array of representations this object made.
+            let first = unsafe {
+                corefoundation::api::CFArrayGetValueAtIndex(reps as *const c_void, 0) as Id
+            };
+            bitmap::pixels_of(first)
+        })
+        // An image made from a drawing handler carries neither bytes nor reps.
+        .or_else(|| render_handler(object))
 }
 
 /// `-initWithData:`.
