@@ -1,9 +1,6 @@
 name: Issue triage tests
 
 on:
-  push:
-    branches: [main, canary, stable]
-    paths: ['.github/**']
   pull_request:
     paths: ['.github/**']
 
