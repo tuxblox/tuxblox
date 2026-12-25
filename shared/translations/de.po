@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: tuxblox\n"
 "Report-Msgid-Bugs-To: cherry@tuxblox.net\n"
-"POT-Creation-Date: 2026-12-22 00:09+0300\n"
+"POT-Creation-Date: 2026-12-25 20:37+0300\n"
 "Language-Team: German\n"
 "Language: de\n"
 "MIME-Version: 1.0\n"
@@ -55,6 +55,9 @@ msgid "About"
 msgstr ""
 
 msgid "Access Violation"
+msgstr ""
+
+msgid "Add a variable"
 msgstr ""
 
 msgid "Advanced"
@@ -222,6 +225,9 @@ msgstr ""
 msgid ""
 "Desktop shortcuts and URL handlers were removed, but the TuxBlox folder "
 "could not be fully deleted. You may need to remove it manually."
+msgstr ""
+
+msgid "DirectX Runtime"
 msgstr ""
 
 msgid "Distrobox GPU Passthrough"
@@ -560,7 +566,7 @@ msgid ""
 "Not enough free disk space. This install needs approximately {0} MB free."
 msgstr ""
 
-msgid "Not enough free disk space. TuxBlox requires at least 3GB free."
+msgid "Not enough free disk space. TuxBlox requires at least 4GB free."
 msgstr ""
 
 msgid "Not installed"
@@ -686,6 +692,9 @@ msgstr ""
 
 #, c++-format
 msgid "Release {0} publishes no updater to hand over to."
+msgstr ""
+
+msgid "Remove this variable"
 msgstr ""
 
 msgid "Removes Roblox's cached files. They're created again when needed."
@@ -943,6 +952,9 @@ msgstr ""
 msgid ""
 "There is no graphical session to show the installer in. Run this installer "
 "from your desktop, or use --headless to install from the terminal."
+msgstr ""
+
+msgid "This computer's graphics driver is too old for DXVK."
 msgstr ""
 
 msgid ""
