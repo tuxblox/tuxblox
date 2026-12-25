@@ -9,17 +9,24 @@
 
 # TuxBlox 🐧
 
-TuxBlox is a free, open-source compatibility layer and launcher that runs Roblox Studio on Linux. It's designed for both beginners and experts, and is under **active development**.
+TuxBlox is a free, open-source launcher and compatibility layer for Roblox Studio. It runs the official, unmodified Roblox Windows client on Linux, built and tuned specifically for Roblox. TuxBlox is currently in active development.
 
 ## How It Works
 
-TuxBlox doesn't emulate Windows or use a virtual machine. It runs the official Windows version of Roblox on Linux by translating its Windows API calls at runtime.
+TuxBlox doesn't emulate an operating system or use a virtual machine. It runs the official versions of Roblox on Linux by translating its OS API calls at runtime.
 
-TuxBlox maintains its own Wine build (based on Wine 11.0 and Proton) made specifically for Roblox, and bundles it. You don't need Wine installed. Targeting a single application lets us fix problems at the source, including upstream Wine bugs that affect Roblox, instead of working around them with configuration.
+TuxBlox maintains its own compatibility layer made specifically for Roblox and bundles it. Targeting a single application lets us fix problems at the source, including upstream bugs that affect Roblox, instead of working around them with configuration.
 
-TuxBlox runs the **official, unmodified** Roblox binaries. It never patches or repackages them, and it refuses to run files that have been modified.
+TuxBlox runs the **official, unmodified** Roblox binaries. It never patches or repackages them.
 
 ## Features
+
+### Roblox App
+
+* **Full desktop Roblox app experience** on Linux.
+* **Proper input mapping**.
+* **Full controller support**, including haptics.
+* **Proper Discord integration** for Roblox, including CorestrapRPC support for Discord Rich Presence.
 
 ### Roblox Studio
 
@@ -46,20 +53,22 @@ Known issues are listed in the [documentation](https://tuxblox.net/docs).
 
 ## System Requirements
 
-### Hardware
-
-* **Processor:** x86-64 with SSE3 support or newer (ARM64 is planned)
-* **Memory:** 4 GB of RAM
-* **Disk space:** 4 GB free
-* **Graphics:** a GPU with working Vulkan drivers
-
-### Software
-
-* **Kernel:** Linux 6.7 or newer (6.14 or newer recommended for NTSYNC)
-* **C library:** glibc 2.31 or newer
-* **Display:** X11 or Wayland
-
-TuxBlox installs and runs as a normal user. Root is never required.
+| Requirement | Minimum | Recommended |
+|-|-|-|
+| Architecture | x86_64 | x86_64 |
+| CPU | Any x86_64 | Any x86_64 with SSE3+ support and at least 4 cores |
+| Storage | 4 GB | 10 GB or more |
+| Memory | 4 GB | 8 GB or more |
+| NVIDIA GPU | GeForce GTX 900 series (Maxwell) | GeForce GTX 1650 or RTX 2060 (Turing) or newer |
+| NVIDIA Driver | 510.47.03 | 595.84 or newer |
+| AMD GPU | Radeon RX 400 series (Polaris) | Radeon RX 5500 XT (RDNA) or newer |
+| AMD Driver | Mesa 22.2 | Mesa 26.2 or newer |
+| Intel GPU | HD Graphics 530 (Skylake) | Arc A-series or newer |
+| Intel Driver | Mesa 22.2, Skylake or newer | Mesa 26.2 or newer |
+| Kernel | 5.4 | 6.14 or newer |
+| C library | 2.31 | 2.31 or newer |
+| Display | X11 or Wayland | X11, or Wayland via XWayland |
+| Audio | PulseAudio, PipeWire or ALSA | PipeWire |
 
 ## Installation
 
