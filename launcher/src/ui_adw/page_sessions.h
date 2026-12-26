@@ -56,7 +56,8 @@ private:
     static void onTailRangeChanged(GtkAdjustment *pPosition, gpointer data);
     static void onTailPositionChanged(GtkAdjustment *pPosition, gpointer data);
     static gboolean onTailScrolled(GtkEventControllerScroll *pController, double dx, double dy, gpointer data);
-    static gboolean onTailScrollbarMoved(GtkRange *pRange, GtkScrollType how, double value, gpointer data);
+    static void onTailScrollbarPressed(GtkGestureClick *pGesture, int presses, double x, double y,
+                                       gpointer data);
 
     GtkWidget *buildList();
     GtkWidget *buildLogPane();

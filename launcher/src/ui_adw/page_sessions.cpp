@@ -1282,9 +1282,8 @@ gboolean SessionsPage::onTailScrolled(GtkEventControllerScroll *, double, double
     return GDK_EVENT_PROPAGATE;
 }
 
-gboolean SessionsPage::onTailScrollbarMoved(GtkRange *, GtkScrollType, double, gpointer data) {
+void SessionsPage::onTailScrollbarPressed(GtkGestureClick *, int, double, double, gpointer data) {
     static_cast<TailFollow *>(data)->readerMoved = true;
-    return GDK_EVENT_PROPAGATE;
 }
 
 void SessionsPage::connectTailFollow(TailFollow &follow, GtkWidget *pScroll, GtkTextView *pView) {
@@ -1299,8 +1298,15 @@ void SessionsPage::connectTailFollow(TailFollow &follow, GtkWidget *pScroll, Gtk
     g_signal_connect(pScrolling, "scroll", G_CALLBACK(onTailScrolled), &follow);
     gtk_widget_add_controller(pScroll, pScrolling);
 
+    // GtkScrollbar is not a GtkRange in GTK4, so it has no change-value to listen for: taking the
+    // press is what tells the follow a drag of the bar was the reader rather than a new line.
     GtkWidget *pBar = gtk_scrolled_window_get_vscrollbar(GTK_SCROLLED_WINDOW(pScroll));
-    if (pBar != nullptr) g_signal_connect(pBar, "change-value", G_CALLBACK(onTailScrollbarMoved), &follow);
+    if (pBar != nullptr) {
+        GtkGesture *pPress = gtk_gesture_click_new();
+        gtk_event_controller_set_propagation_phase(GTK_EVENT_CONTROLLER(pPress), GTK_PHASE_CAPTURE);
+        g_signal_connect(pPress, "pressed", G_CALLBACK(onTailScrollbarPressed), &follow);
+        gtk_widget_add_controller(pBar, GTK_EVENT_CONTROLLER(pPress));
+    }
 }
 
 void SessionsPage::scrollToTail() {
