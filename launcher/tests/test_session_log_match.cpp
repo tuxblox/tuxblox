@@ -173,6 +173,44 @@ void test_an_ended_session_still_keeps_its_log() {
     assert(matchSessionLogs(candidates, {ended}) == std::vector<std::string>{kStudioLog});
 }
 
+// The list runs running-first, so a session that began later can come first.
+void test_a_log_a_session_already_holds_is_not_given_away() {
+    Session running = startedAt(LaunchTarget::Studio, 201, 2000);
+    Session ended = startedAt(LaunchTarget::Studio, 200, 1000);
+    ended.running = false;
+    ended.endedAt = 1500;
+    ended.robloxLogPath = "/logs/first.log";
+    const std::vector<LogCandidate> candidates{
+        candidate("/logs/first.log", LaunchTarget::Studio, 1100),
+        candidate("/logs/second.log", LaunchTarget::Studio, 2100)};
+    const std::vector<std::string> matched = matchSessionLogs(candidates, {running, ended});
+    assert(matched[0] == "/logs/second.log");
+    assert(matched[1].empty());
+}
+
+void test_the_earliest_session_takes_the_earliest_log() {
+    const std::vector<LogCandidate> candidates{
+        candidate("/logs/first.log", LaunchTarget::Studio, 1100),
+        candidate("/logs/second.log", LaunchTarget::Studio, 2100)};
+    Session later = startedAt(LaunchTarget::Studio, 201, 2000);
+    Session earlier = startedAt(LaunchTarget::Studio, 200, 1000);
+    const std::vector<std::string> matched = matchSessionLogs(candidates, {later, earlier});
+    assert(matched[0] == "/logs/second.log");
+    assert(matched[1] == "/logs/first.log");
+}
+
+void test_a_capture_a_session_already_holds_is_not_given_away() {
+    Session held = startedAt(LaunchTarget::Studio, 200, 1000);
+    held.capturedLogPath = "/logs/first.log";
+    Session wanting = startedAt(LaunchTarget::Studio, 201, 2000);
+    const std::vector<LogCandidate> candidates{
+        candidate("/logs/first.log", LaunchTarget::Studio, 900),
+        candidate("/logs/second.log", LaunchTarget::Studio, 1900)};
+    const std::vector<std::string> matched = matchCapturedLogs(candidates, {held, wanting});
+    assert(matched[0].empty());
+    assert(matched[1] == "/logs/second.log");
+}
+
 } // namespace
 
 int main() {
@@ -192,6 +230,9 @@ int main() {
     test_two_sessions_do_not_share_a_capture();
     test_a_capture_far_before_the_session_is_not_matched();
     test_an_ended_session_still_keeps_its_log();
+    test_a_log_a_session_already_holds_is_not_given_away();
+    test_the_earliest_session_takes_the_earliest_log();
+    test_a_capture_a_session_already_holds_is_not_given_away();
     std::printf("session_log_match: all tests passed\n");
     return 0;
 }

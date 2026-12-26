@@ -16,6 +16,7 @@
 
 #include "session_log_match.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -33,6 +34,33 @@ bool allDigits(const std::string& text, size_t from, size_t count) {
 
 int number(const std::string& text, size_t from, size_t count) {
     return std::atoi(text.substr(from, count).c_str());
+}
+
+// Oldest first, so the earliest session takes the earliest log it fits. The list itself runs
+// running-then-ended, which would let a session that began later pick a log up from under one
+// that began before it.
+std::vector<size_t> byStartTime(const std::vector<Session>& sessions) {
+    std::vector<size_t> order(sessions.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&sessions](size_t a, size_t b) {
+        return sessions[a].startedAt < sessions[b].startedAt;
+    });
+    return order;
+}
+
+// A log a session already holds is that session's, so it is neither offered again nor counted as
+// one this pass has to find.
+std::vector<bool> alreadyTaken(const std::vector<LogCandidate>& candidates,
+                               const std::vector<Session>& sessions, bool captured) {
+    std::vector<bool> claimed(candidates.size(), false);
+    for (const Session& session : sessions) {
+        const std::string& held = captured ? session.capturedLogPath : session.robloxLogPath;
+        if (held.empty()) continue;
+        for (size_t c = 0; c < candidates.size(); ++c) {
+            if (candidates[c].path == held) claimed[c] = true;
+        }
+    }
+    return claimed;
 }
 
 } // namespace
@@ -65,10 +93,11 @@ std::time_t robloxLogStartTime(const std::string& filename) {
 std::vector<std::string> matchSessionLogs(const std::vector<LogCandidate>& candidates,
                                           const std::vector<Session>& sessions) {
     std::vector<std::string> matched(sessions.size());
-    std::vector<bool> claimed(candidates.size(), false);
+    std::vector<bool> claimed = alreadyTaken(candidates, sessions, false);
 
-    for (size_t s = 0; s < sessions.size(); ++s) {
+    for (const size_t s : byStartTime(sessions)) {
         const Session& session = sessions[s];
+        if (!session.robloxLogPath.empty()) continue;
         size_t best = candidates.size();
         for (size_t c = 0; c < candidates.size(); ++c) {
             if (claimed[c]) continue;
@@ -89,10 +118,11 @@ std::vector<std::string> matchSessionLogs(const std::vector<LogCandidate>& candi
 std::vector<std::string> matchCapturedLogs(const std::vector<LogCandidate>& candidates,
                                            const std::vector<Session>& sessions) {
     std::vector<std::string> matched(sessions.size());
-    std::vector<bool> claimed(candidates.size(), false);
+    std::vector<bool> claimed = alreadyTaken(candidates, sessions, true);
 
-    for (size_t s = 0; s < sessions.size(); ++s) {
+    for (const size_t s : byStartTime(sessions)) {
         const Session& session = sessions[s];
+        if (!session.capturedLogPath.empty()) continue;
         size_t best = candidates.size();
         for (size_t c = 0; c < candidates.size(); ++c) {
             if (claimed[c]) continue;
