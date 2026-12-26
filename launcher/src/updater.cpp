@@ -345,6 +345,10 @@ UpdateResult runUpdateCheck(const std::string& baseUrl,
     state.installedRelease = launcherVersion.value_or("");
     // What each component says its own version is, against what the channel publishes for it.
     for (const std::string& name : componentNames()) {
+        // Not the installer: it is a tool fetched to apply an update rather than part of the
+        // install, ensureInstallerBinary() identifies it by its hash, and a copy left behind by a
+        // newer release would otherwise read as an install that is ahead of its own channel.
+        if (name == "installer") continue;
         const std::optional<std::string> own = readComponentVersion(componentsDir(dir), name);
         if (own.has_value()) state.installedVersions[name] = *own;
         const auto published = result.release.components.find(name);
