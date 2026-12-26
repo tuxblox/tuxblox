@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "i18n.h"
 #include "json.hpp"
+#include "release_stamp.h"
 #include "system_info.h"
 #include "system_requirements.h"
 #include <cstdlib>
@@ -57,6 +58,16 @@ bool isKnownChannel(const std::string& channel) {
 
 std::string migrateChannel(const std::string& channel) {
     return channel == "dev" ? "experimental" : channel;
+}
+
+// What this build came from, so an install that has never been told a channel stays on the one it
+// was downloaded from instead of being read as an experimental build sitting on stable.
+const std::string& defaultChannel() {
+    static const std::string resolved = [] {
+        const std::string& stamped = releaseChannel();
+        return isKnownChannel(stamped) ? stamped : std::string("stable");
+    }();
+    return resolved;
 }
 
 std::string mergeLegacyEnvVars(const nlohmann::json& j) {
@@ -101,6 +112,7 @@ nlohmann::json fastFlagsToJson(const std::vector<FastFlag>& flags) {
 
 Settings loadSettings(const std::string& installDir) {
     Settings settings;
+    settings.channel = defaultChannel();
     try {
         std::ifstream file(settingsFilePath(installDir));
         if (!file) return settings;
@@ -111,8 +123,8 @@ Settings loadSettings(const std::string& installDir) {
         settings.envVars = j.contains("env_vars") ? j.at("env_vars").get<std::string>()
                                                    : mergeLegacyEnvVars(j);
         settings.sendCrashReports = j.at("send_crash_reports").get<bool>();
-        std::string channel = migrateChannel(j.value("channel", std::string("stable")));
-        settings.channel = isKnownChannel(channel) ? channel : "stable";
+        std::string channel = migrateChannel(j.value("channel", defaultChannel()));
+        settings.channel = isKnownChannel(channel) ? channel : defaultChannel();
         // read leniently, same reasoning as "channel" above.
         settings.autoUpdate = j.value("auto_update", false);
         settings.webviewGpu = j.value("webview_gpu", true);

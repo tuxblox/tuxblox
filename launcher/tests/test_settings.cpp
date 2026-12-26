@@ -31,7 +31,8 @@ int main() {
     const std::string dir = (fs::temp_directory_path() / "tuxblox_test_settings_dir").string();
     fs::remove_all(dir);
 
-    // Missing file -> defaults.
+    // Missing file -> defaults. The channel defaults to the one this build was stamped for, which
+    // for an unstamped test build is stable.
     {
         Settings s = loadSettings(dir);
         assert(s.envVars.empty());
@@ -72,13 +73,18 @@ int main() {
         assert(loadSettings(dir).channel == "experimental");
     }
 
-    // A channel that is neither current nor a known old name still falls back
-    // to stable rather than being passed through to the update checker.
+    // A channel that is neither current nor a known old name falls back to the same channel a
+    // settings file with none at all gets, rather than being passed to the update checker.
     {
         std::ofstream out(dir + "/settings.json", std::ios::binary);
         out << R"({"env_vars": "", "send_crash_reports": true, "channel": "nightly"})";
         out.close();
 
+        assert(loadSettings(dir).channel == "stable");
+
+        std::ofstream none(dir + "/settings.json", std::ios::binary);
+        none << R"({"env_vars": "", "send_crash_reports": true})";
+        none.close();
         assert(loadSettings(dir).channel == "stable");
     }
 
