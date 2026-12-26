@@ -15,6 +15,9 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "presence_loop.h"
+
+#include <algorithm>
+#include <filesystem>
 #include "bloxstrap_rpc.h"
 #include "roblox_log_capture.h"
 #include "discord_rpc.h"
@@ -72,7 +75,9 @@ void runPresenceLoop(const std::string& installDir, LaunchTarget target, const S
     const bool presenceWanted = settings.discordRpc;
     const bool player = target == LaunchTarget::Player;
     std::unique_ptr<DiscordRpc> discord;
-    std::unique_ptr<SessionLogTail> logTail;
+    std::vector<std::unique_ptr<SessionLogTail>> logTails;
+    std::vector<std::string> followed;
+    int sinceRescan = 0;
     std::unique_ptr<PresenceReader> presenceReader;
     if (player) {
         presenceReader = std::make_unique<PlayerPresenceReader>();
@@ -97,14 +102,20 @@ void runPresenceLoop(const std::string& installDir, LaunchTarget target, const S
         }
 
         const std::time_t now = std::time(nullptr);
-        if (!logTail) {
-            const std::string logFile = announcedClientLogPath(installDir, capturedLogPath);
-            if (!logFile.empty()) {
-                logTail = std::make_unique<SessionLogTail>(logFile);
+        // Every tick until something is being followed, then occasionally, since a log can be
+        // announced long after the session started and re-reading the capture is not free.
+        if (logTails.empty() || ++sinceRescan >= 16) {
+            sinceRescan = 0;
+            for (const std::string& path : announcedClientLogPaths(installDir, capturedLogPath)) {
+                if (std::find(followed.begin(), followed.end(), path) != followed.end()) continue;
+                std::error_code error;
+                if (!std::filesystem::is_regular_file(path, error) || error) continue;
+                followed.push_back(path);
+                logTails.push_back(std::make_unique<SessionLogTail>(path));
             }
         }
-        if (logTail) {
-            logTail->pump(*presenceReader);
+        for (const std::unique_ptr<SessionLogTail>& tail : logTails) {
+            tail->pump(*presenceReader);
         }
 
         // Each server is named once, and a reader whose target never reports one answers empty.

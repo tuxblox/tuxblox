@@ -43,9 +43,10 @@ int main() {
     assert(tuxblox::presenceWatchWanted(both));
 
     // The sequence a real session writes, captured 2026-10-06: the play session starts, then the server is named.
-    // Named the way Roblox names its own log, which is what the loop picks out of the announcements.
+    // The name is deliberately arbitrary: the loop follows what the session announced, whatever
+    // Roblox happens to call it.
     const std::filesystem::path log =
-        std::filesystem::temp_directory_path() / "0.751.0_20261006T203149Z_Player_TEST_last.log";
+        std::filesystem::temp_directory_path() / "tuxblox_test_presence_loop.log";
     {
         std::ofstream out(log);
         out << "2026-10-06T20:31:49.892Z,11.892516,00d4,6 [FLog::SessionTransitionFSM] Entered play session.\n"

@@ -103,18 +103,17 @@ std::vector<std::string> announcedLogFileNames(const std::string& capturedLogPat
     return names;
 }
 
-std::string announcedClientLogPath(const std::string& installDir, const std::string& capturedLogPath) {
+std::vector<std::string> announcedClientLogPaths(const std::string& installDir,
+                                                  const std::string& capturedLogPath) {
+    std::vector<std::string> resolved;
     for (const std::string& path : announcedLogPaths(capturedLogPath)) {
         const std::string name = lastPathPart(path);
         if (name.empty() || isCrashHandlerLog(name)) continue;
-        // Roblox's own log names the program it belongs to. Other parts of the client announce logs
-        // of their own, from folders that are not Roblox's, and tailing one of those reports nothing.
-        if (name.find("_Player_") == std::string::npos && name.find("_Studio_") == std::string::npos) continue;
         // Already a host path when the macOS client announced it; a path in the virtual drive otherwise.
-        if (path.front() == '/') return path;
-        return robloxLogsDir(installDir) + "/" + name;
+        const std::string full = path.front() == '/' ? path : robloxLogsDir(installDir) + "/" + name;
+        if (std::find(resolved.begin(), resolved.end(), full) == resolved.end()) resolved.push_back(full);
     }
-    return std::string();
+    return resolved;
 }
 
 std::vector<std::string> selectSessionLogFiles(const std::vector<std::string>& names,
