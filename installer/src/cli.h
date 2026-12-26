@@ -32,7 +32,6 @@ struct CliOptions {
     // --headless; both modes honor it.
     bool noLaunch = false;
     bool version = false;
-    bool componentVersion = false;
     // Which channel's newest release to install. It defaults to stable rather than to anything
     // about this binary: one copy of the installer is served to every channel, so "the channel this
     // was built for" is only whichever channel happened to be building. The launcher passes

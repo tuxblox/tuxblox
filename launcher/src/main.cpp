@@ -140,13 +140,6 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    // Launchers up to 3.11.13.0 ask every component this, and a launcher that answered it by
-    // opening its window instead left those installs unable to read their own versions.
-    if (argc > 1 && std::string(argv[1]) == "--component-version") {
-        printf("%s\n", kTuxBloxVersion);
-        return 0;
-    }
-
     if (argc > 1 && std::string(argv[1]) == "--changelogs") {
         std::string body = embeddedChangelog();
         if (argc > 2) {
