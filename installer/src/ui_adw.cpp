@@ -19,6 +19,8 @@
 #include <cstdio>
 #include <string>
 #include "asset_theme_tokens.h"
+#include "asset_tokens_dark.h"
+#include "asset_tokens_light.h"
 #include "tuxblox_logo_png.h"
 
 // Third Parties
@@ -43,7 +45,11 @@ void installThemeTokens() {
     static bool done = false;
     if (done) return;
     done = true;
-    const std::string css(reinterpret_cast<const char *>(kAssetThemeTokens), kAssetThemeTokensLen);
+    const bool light = adw_style_manager_get_dark(adw_style_manager_get_default()) == FALSE;
+    const unsigned char *pTokens = light ? kAssetTokensLight : kAssetTokensDark;
+    const size_t tokensLen = light ? kAssetTokensLightLen : kAssetTokensDarkLen;
+    const std::string css = std::string(reinterpret_cast<const char *>(pTokens), tokensLen) +
+                            std::string(reinterpret_cast<const char *>(kAssetThemeTokens), kAssetThemeTokensLen);
     GtkCssProvider *pProvider = gtk_css_provider_new();
     gtk_css_provider_load_from_string(pProvider, css.c_str());
     gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(pProvider),

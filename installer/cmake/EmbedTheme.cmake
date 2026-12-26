@@ -22,6 +22,12 @@ endif()
 set(THEME_CSS_SRC "${TUXBLOX_ASSETS}/css/theme-tokens.css")
 set(GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 set(THEME_HEADER_PATH "${GENERATED_DIR}/asset_theme_tokens.h")
+# theme-tokens.css only uses the tbx_* colours; without these two defining them every rule that
+# names one is dropped, which leaves the window with no background of its own.
+set(TOKENS_DARK_SRC "${TUXBLOX_ASSETS}/css/tokens-dark.css")
+set(TOKENS_LIGHT_SRC "${TUXBLOX_ASSETS}/css/tokens-light.css")
+set(TOKENS_DARK_HEADER "${GENERATED_DIR}/asset_tokens_dark.h")
+set(TOKENS_LIGHT_HEADER "${GENERATED_DIR}/asset_tokens_light.h")
 
 file(MAKE_DIRECTORY ${GENERATED_DIR})
 
@@ -35,4 +41,25 @@ add_custom_command(
     VERBATIM
 )
 
-add_custom_target(generate_theme_header DEPENDS ${THEME_HEADER_PATH})
+add_custom_command(
+    OUTPUT ${TOKENS_DARK_HEADER}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${TOKENS_DARK_SRC} -DOUTPUT=${TOKENS_DARK_HEADER}
+            -DSYMBOL=kAssetTokensDark
+            -P ${CMAKE_SOURCE_DIR}/cmake/BinToHeader.cmake
+    DEPENDS ${TOKENS_DARK_SRC}
+    COMMENT "Embedding tokens-dark.css"
+    VERBATIM
+)
+
+add_custom_command(
+    OUTPUT ${TOKENS_LIGHT_HEADER}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${TOKENS_LIGHT_SRC} -DOUTPUT=${TOKENS_LIGHT_HEADER}
+            -DSYMBOL=kAssetTokensLight
+            -P ${CMAKE_SOURCE_DIR}/cmake/BinToHeader.cmake
+    DEPENDS ${TOKENS_LIGHT_SRC}
+    COMMENT "Embedding tokens-light.css"
+    VERBATIM
+)
+
+add_custom_target(generate_theme_header
+                  DEPENDS ${THEME_HEADER_PATH} ${TOKENS_DARK_HEADER} ${TOKENS_LIGHT_HEADER})
