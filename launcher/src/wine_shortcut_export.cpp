@@ -25,6 +25,7 @@
 #include "flag_startup.h"
 #include "mac_client.h"
 #include "prefix_user.h"
+#include "versions_manifest.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -186,8 +187,7 @@ std::string exeFromDesktopExecLine(const std::string& execValue) {
 // True when that Roblox program is installed in the virtual drive, whichever
 // version folder it sits in.
 bool isTargetInstalled(const std::string& installDir, const char* exeLeaf) {
-    const fs::path versions =
-        fs::path(prefixUserDir(installDir)) / "AppData" / "Local" / "Roblox" / "Versions";
+    const fs::path versions = prefixVersionsDir(installDir);
     std::error_code ec;
     fs::directory_iterator it(versions, ec);
     if (ec) return false;

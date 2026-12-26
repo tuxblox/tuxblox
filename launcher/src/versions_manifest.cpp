@@ -115,6 +115,12 @@ std::string newestAddedVersion(const std::string& installDir,
 
 
 std::string prefixVersionsDir(const std::string& installDir) {
+    // The layer links Roblox's data to this fixed folder, so reading it there needs no guess at
+    // which account folder the drive ended up with. Inside the drive is where the layer leaves it
+    // when it could not make that link.
+    const std::string outside = installDir + "/RobloxStudio";
+    std::error_code ec;
+    if (fs::is_directory(outside, ec) && !ec) return outside + "/Versions";
     return robloxDataDir(installDir) + "/Versions";
 }
 
