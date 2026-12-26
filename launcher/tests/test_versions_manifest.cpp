@@ -220,6 +220,26 @@ void newestAddedVersion_names_what_an_update_put_there() {
     fs::remove_all(root);
 }
 
+// The layer links Roblox's data to <root>/RobloxStudio whatever the drive calls the account, and
+// a drive holding more than one account folder used to send the scan to the wrong one.
+void studio_is_found_when_the_account_folder_cannot_be_guessed() {
+    const fs::path root = scratch("tbx-versions-two-accounts");
+    const fs::path users = root / "runtime" / "pfx" / "drive_c" / "users";
+    fs::create_directories(users / "someoneelse" / "AppData" / "Local");
+    fs::create_directories(users / "alsonotyou" / "AppData" / "Local");
+
+    const fs::path data = root / "RobloxStudio";
+    const fs::path dir = data / "Versions" / "version-outside";
+    fs::create_directories(dir);
+    std::ofstream(dir / targetExeName(kDrive)) << "stub";
+    fs::create_directory_symlink(data, users / "someoneelse" / "AppData" / "Local" / "Roblox");
+
+    const VersionsManifest manifest = loadInstalledVersions(root.string());
+    assert(manifest.studio.installed.size() == 1);
+    assert(manifest.studio.installed.front().hash == "version-outside");
+    fs::remove_all(root);
+}
+
 } // namespace
 
 int main() {
@@ -236,6 +256,7 @@ int main() {
     a_player_with_no_mac_client_reports_nothing();
     appVersionsFor_picks_the_right_half();
     newestAddedVersion_names_what_an_update_put_there();
+    studio_is_found_when_the_account_folder_cannot_be_guessed();
     std::printf("test_versions_manifest: all passed\n");
     return 0;
 }
