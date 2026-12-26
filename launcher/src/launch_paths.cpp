@@ -64,7 +64,7 @@ void clearInheritedQtEnvironment() {
     for (const char* pName : kNames) unsetenv(pName);
 }
 
-std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, bool vsync,
+std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, int frameRateCapHz,
                                        bool parallelShaders) {
     std::vector<std::string> env = {
         "TUXBLOX_PREFIX=" + installDir + "/runtime",
@@ -72,7 +72,10 @@ std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarg
     };
     if (target == LaunchTarget::Studio) {
         std::string dxvk = "dxgi.enableDummyCompositionSwapchain=True";
-        if (vsync) dxvk += ";dxgi.syncInterval=1";
+        // A ceiling on the frame rate rather than a sync interval: the desktop already paces what it
+        // shows, so making the renderer wait as well stacks a second queue of frames in front of every
+        // click, and it settles at 60 rather than at the rate the monitor actually runs.
+        if (frameRateCapHz > 0) dxvk += ";dxvk.maxFrameRate=" + std::to_string(frameRateCapHz);
         if (!parallelShaders) dxvk += ";dxvk.numCompilerThreads=1";
         env.push_back("DXVK_CONFIG=" + dxvk);
     } else {

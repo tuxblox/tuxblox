@@ -22,6 +22,7 @@
 #include "install_paths.h"
 #include "prefix_session.h"
 #include "presence_loop.h"
+#include "system_info.h"
 #include "process_launcher.h"
 #include "process_name.h"
 #include "roblox_autoupdate.h"
@@ -76,7 +77,7 @@ int runHeadlessQuickLaunch(const std::string& installDir, LaunchTarget target, c
         return 1;
     }
 
-    std::vector<std::string> launchEnv = launchEnvVars(installDir, target, settings.vsync, settings.parallelShaderCompile);
+    std::vector<std::string> launchEnv = launchEnvVars(installDir, target, settings.vsync ? displayRefreshHz() : 0, settings.parallelShaderCompile);
     for (const std::string& kv : flagEnvVars(installDir)) launchEnv.push_back(kv);
     for (const std::string& kv : extraEnv) launchEnv.push_back(kv);
     clearInheritedQtEnvironment();

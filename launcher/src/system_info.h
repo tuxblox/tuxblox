@@ -167,4 +167,8 @@ bool detectRootPrivileges();
 // the whole call.
 SystemInfo collectSystemInfo();
 
+// The refresh rate of the monitor Roblox will open on, in whole hertz, or 0 when it cannot be read.
+// The X libraries are loaded at run time rather than linked, so a machine without them still starts.
+int displayRefreshHz();
+
 } // namespace tuxblox

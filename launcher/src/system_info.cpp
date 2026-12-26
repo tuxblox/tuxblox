@@ -15,6 +15,9 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 #include "system_info.h"
+
+#include <X11/extensions/Xrandr.h>
+#include <dlfcn.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -573,6 +576,53 @@ SystemInfo collectSystemInfo() {
     info.gpu = detectGpu();
     info.hasRootPrivileges = detectRootPrivileges();
     return info;
+}
+
+int displayRefreshHz() {
+    void* pXrandr = dlopen("libXrandr.so.2", RTLD_LAZY | RTLD_LOCAL);
+    void* pX11 = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL);
+    if (pXrandr == nullptr || pX11 == nullptr) {
+        if (pXrandr) dlclose(pXrandr);
+        if (pX11) dlclose(pX11);
+        return 0;
+    }
+
+    auto open_display = reinterpret_cast<Display* (*)(const char*)>(dlsym(pX11, "XOpenDisplay"));
+    auto close_display = reinterpret_cast<int (*)(Display*)>(dlsym(pX11, "XCloseDisplay"));
+    auto root_window = reinterpret_cast<Window (*)(Display*)>(dlsym(pX11, "XDefaultRootWindow"));
+    auto get_resources = reinterpret_cast<XRRScreenResources* (*)(Display*, Window)>(
+        dlsym(pXrandr, "XRRGetScreenResourcesCurrent"));
+    auto free_resources = reinterpret_cast<void (*)(XRRScreenResources*)>(dlsym(pXrandr, "XRRFreeScreenResources"));
+    auto get_crtc = reinterpret_cast<XRRCrtcInfo* (*)(Display*, XRRScreenResources*, RRCrtc)>(
+        dlsym(pXrandr, "XRRGetCrtcInfo"));
+    auto free_crtc = reinterpret_cast<void (*)(XRRCrtcInfo*)>(dlsym(pXrandr, "XRRFreeCrtcInfo"));
+
+    int hz = 0;
+    if (open_display && close_display && root_window && get_resources && free_resources && get_crtc && free_crtc) {
+        if (Display* pDisplay = open_display(nullptr)) {
+            if (XRRScreenResources* pRes = get_resources(pDisplay, root_window(pDisplay))) {
+                for (int c = 0; c < pRes->ncrtc && hz == 0; ++c) {
+                    XRRCrtcInfo* pCrtc = get_crtc(pDisplay, pRes, pRes->crtcs[c]);
+                    if (pCrtc == nullptr) continue;
+                    // A crtc with no mode is an output that is not switched on.
+                    for (int m = 0; pCrtc->mode != None && m < pRes->nmode; ++m) {
+                        const XRRModeInfo& mode = pRes->modes[m];
+                        if (mode.id != pCrtc->mode) continue;
+                        const double dots = static_cast<double>(mode.hTotal) * mode.vTotal;
+                        if (dots > 0) hz = static_cast<int>(mode.dotClock / dots + 0.5);
+                        break;
+                    }
+                    free_crtc(pCrtc);
+                }
+                free_resources(pRes);
+            }
+            close_display(pDisplay);
+        }
+    }
+
+    dlclose(pXrandr);
+    dlclose(pX11);
+    return hz > 0 && hz < 1000 ? hz : 0;
 }
 
 } // namespace tuxblox

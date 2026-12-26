@@ -24,6 +24,7 @@
 #include "i18n.h"
 #include "root_guard.h"
 #include "launch_paths.h"
+#include "system_info.h"
 
 #include "downloader.h"
 #include "install_paths.h"
@@ -396,7 +397,7 @@ bool launchRegistryEditor(const std::string& installDir) {
     cargv.reserve(argv.size() + 1);
     for (const std::string& argument : argv) cargv.push_back(const_cast<char*>(argument.c_str()));
     cargv.push_back(nullptr);
-    const std::vector<std::string> env = launchEnvVars(installDir, LaunchTarget::Player, loadSettings(installDir).vsync,
+    const std::vector<std::string> env = launchEnvVars(installDir, LaunchTarget::Player, loadSettings(installDir).vsync ? displayRefreshHz() : 0,
                                                    loadSettings(installDir).parallelShaderCompile);
 
     const pid_t outer = fork();
@@ -539,7 +540,7 @@ LaunchOutcome ProcessLauncher::launch(LaunchTarget target, const std::string& ur
 
     const Settings launchSettings = loadSettings(installDir_);
     std::vector<std::string> env =
-        launchEnvVars(installDir_, target, launchSettings.vsync, launchSettings.parallelShaderCompile);
+        launchEnvVars(installDir_, target, launchSettings.vsync ? displayRefreshHz() : 0, launchSettings.parallelShaderCompile);
     for (const std::string& kv : flagEnvVars(installDir_)) env.push_back(kv);
     env.insert(env.end(), extraEnv.begin(), extraEnv.end());
     if (macClient) macClientEnv(target, installDir_, env);

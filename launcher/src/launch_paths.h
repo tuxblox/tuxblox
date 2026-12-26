@@ -26,7 +26,7 @@ std::string compatBinaryPath(const std::string& installDir);
 
 std::string resolveActiveVersionExePath(LaunchTarget target, const std::string& installDir);
 
-std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, bool vsync = true,
+std::vector<std::string> launchEnvVars(const std::string& installDir, LaunchTarget target, int frameRateCapHz = 0,
                                        bool parallelShaders = true);
 
 void clearInheritedQtEnvironment();
