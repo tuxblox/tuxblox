@@ -257,6 +257,13 @@ int main(int argc, char** argv) {
         }
     }
 
+    // A switch this build does not answer must not open the window instead: another program asking
+    // a question gets an error back, not a launcher nobody asked for. A URL is not a switch.
+    if (argc > 1 && std::string(argv[1]).rfind("--", 0) == 0) {
+        fprintf(stderr, "TuxBlox: unknown option %s\n", argv[1]);
+        return 2;
+    }
+
     // GUI mode.
     std::string dir;
     try {
