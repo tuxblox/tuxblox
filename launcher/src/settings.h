@@ -47,7 +47,9 @@ struct Settings {
     bool virtualDesktop = false;
     bool wineFileDialog = false;
     bool debugLogging = false;
-    bool vsync = true;
+    // Off, because switching it on pins DXVK to strict FIFO over whatever Roblox itself asked for,
+    // and that costs queued frames of input latency on a compositor that syncs again after us.
+    bool vsync = false;
     bool parallelShaderCompile = true;
     bool minimizeToBackground = false;
     bool setDefaultHandler = true;

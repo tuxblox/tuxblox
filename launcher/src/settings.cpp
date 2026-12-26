@@ -132,7 +132,7 @@ Settings loadSettings(const std::string& installDir) {
         settings.virtualDesktop = j.value("virtual_desktop", false);
         settings.wineFileDialog = j.value("wine_file_dialog", false);
         settings.debugLogging = j.value("debug_logging", false);
-        settings.vsync = j.value("vsync", true);
+        settings.vsync = j.value("vsync", false);
         settings.parallelShaderCompile = j.value("parallel_shader_compile", true);
         settings.minimizeToBackground = j.value("minimize_to_background", false);
         settings.setDefaultHandler = j.value("set_default_handler", true);
