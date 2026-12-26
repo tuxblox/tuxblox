@@ -90,6 +90,8 @@ CliOptions parseArgs(int argc, const char* const* argv) {
             options.noLaunch = true;
         } else if (arg == "--version") {
             options.version = true;
+        } else if (arg == "--component-version") {
+            options.componentVersion = true;
         } else if (arg == "--latest") {
             // What this now names is the default. Still accepted so a handoff from a launcher that
             // predates this change keeps working rather than failing on an unknown flag.

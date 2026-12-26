@@ -159,6 +159,11 @@ int main(int argc, char** argv) {
         printf("%s\n", versionLine(kTuxBloxVersion).c_str());
         return 0;
     }
+    // Launchers up to 3.11.13.0 read every component's own version with this.
+    if (options.componentVersion) {
+        printf("%s\n", kTuxBloxVersion);
+        return 0;
+    }
 
     if (geteuid() == 0) {
         if (!options.allowRoot) {
