@@ -163,6 +163,19 @@ int main() {
         }
         assert(announcedClientLogPath(install, crashOnly.string()).empty());
 
+        // Roblox's profiler announces a log of its own, from a folder that is not Roblox's, and it
+        // is announced BEFORE the client's. Taking it left presence tailing a file that never exists.
+        fs::path datadog = dir / "datadog.log";
+        {
+            std::ofstream out(datadog);
+            out << kCreatedLogFileLine
+                << "C:\\ProgramData\\Datadog Tracer\\logs\\DD-InprocProfiler-RobloxStudioBeta-8864.log\n";
+            out << kCreatedLogFileLine
+                << "C:\\users\\x\\AppData\\Local\\Roblox\\logs\\0.751_x_Studio_A_last.log\n";
+        }
+        assert(announcedClientLogPath(install, datadog.string()) ==
+               robloxLogsDir(install) + "/0.751_x_Studio_A_last.log");
+
         assert(announcedClientLogPath(install, "").empty());
         assert(announcedClientLogPath(install, (dir / "absent.log").string()).empty());
 
