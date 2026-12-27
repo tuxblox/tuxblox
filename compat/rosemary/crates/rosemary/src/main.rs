@@ -638,6 +638,23 @@ fn launch(path: OsString, options: &RunOptions, args: Vec<OsString>) -> ExitCode
 /// Naming the bundle is a launch, as `open` is; naming its executable runs it
 /// directly, which is listed as the application but never handed over. See
 /// `appkit::launch`.
+/// Whether LaunchServices asked for this process rather than a person.
+fn opened_by_launch_services() -> bool {
+    let _host = darwin::syscall::ScopedHostSyscallContext::new();
+    let Ok(stat) = std::fs::read_to_string("/proc/self/stat") else {
+        return false;
+    };
+    // The parent follows the state, which follows a command that may hold spaces.
+    let Some(ppid) = stat
+        .rsplit_once(") ")
+        .and_then(|(_, rest)| rest.split_whitespace().nth(1))
+    else {
+        return false;
+    };
+    std::fs::read(format!("/proc/{ppid}/cmdline"))
+        .is_ok_and(|line| line.split(|byte| *byte == 0).any(|arg| arg.ends_with(b"/opend")))
+}
+
 fn claim_application(
     given: &str,
     executable: &std::path::Path,
@@ -657,7 +674,15 @@ fn claim_application(
                 false => Launch::Open,
             },
         ),
-        false => (rosemary::bundle::enclosing(executable)?, Launch::Direct),
+        false => {
+            let bundle = rosemary::bundle::enclosing(executable)?;
+            // LaunchServices starts an application by running its executable, so taking that for
+            // someone running the binary by hand leaves every later open starting another copy.
+            match opened_by_launch_services() && !new_instance {
+                true => (bundle, Launch::Open),
+                false => (bundle, Launch::Direct),
+            }
+        }
     };
     server_cli::configure();
     let urls: Vec<String> = args
