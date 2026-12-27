@@ -765,6 +765,16 @@ pub fn is_shown(object: Id) -> bool {
 
 /// The root of a window's views, for the event pump and drawing: the content
 /// view, or the view it shares with the titlebar accessories.
+/// The SDL window backing `object`, or null when it has none.
+pub(crate) fn sdl_of(object: Id) -> sdl3::Window {
+    window_of(object).sdl
+}
+
+/// `-level`, which says what a window is for when its style mask does not.
+pub(crate) fn level_of(object: Id) -> isize {
+    window_of(object).level
+}
+
 pub fn content_view_of(object: Id) -> Id {
     if object.is_null() {
         return std::ptr::null_mut();

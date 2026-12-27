@@ -65,6 +65,8 @@ enum Target {
     Button(usize),
     /// A menu item, retained while it is in here.
     MenuItem(usize),
+    /// A row of a hand-drawn menu: the SDL window, and where to click in it.
+    PanelRow(u32, f32, f32),
 }
 
 /// Each entry's tag, to its label and what it stands for.
@@ -413,6 +415,168 @@ fn host_display_name() -> Option<String> {
         .map(str::to_owned)
 }
 
+
+/// The level AppKit gives a menu bar extra's panel.
+const POPUP_MENU_LEVEL: isize = 101;
+
+/// A row of a hand-drawn menu panel: what it says and where to click it.
+#[derive(Clone)]
+struct PanelRow {
+    label: String,
+    window: u32,
+    x: f32,
+    y: f32,
+}
+
+/// What a view itself says, if anything.
+fn view_text(view: Id) -> Option<String> {
+    for selector in ["stringValue", "title"] {
+        let sel = objc::sel::get(selector);
+        let Some(class) = (unsafe { objc::object::class_of(view) }) else {
+            continue;
+        };
+        if class.method(sel).is_none() {
+            continue;
+        }
+        // SAFETY: both selectors are `id (id, SEL)` on a class that has them.
+        let value = unsafe {
+            let f: unsafe extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc::msg::entry());
+            f(view, sel)
+        };
+        if value.is_null() {
+            continue;
+        }
+        // SAFETY: an NSString, by both selectors' prototypes.
+        let bytes = unsafe { foundation::string::bytes(value) };
+        let text = String::from_utf8_lossy(&bytes).trim().to_owned();
+        if !text.is_empty() {
+            return Some(text);
+        }
+    }
+    None
+}
+
+/// Everything a view's subtree says, outermost first.
+fn texts_in(view: Id, depth: usize, out: &mut Vec<String>) {
+    if depth > 6 || out.len() >= 3 {
+        return;
+    }
+    if let Some(text) = view_text(view) {
+        out.push(text);
+    }
+    for child in crate::view::subviews_of(view) {
+        texts_in(child, depth + 1, out);
+    }
+}
+
+/// The children of the first view that has several that each say something,
+/// with each one's frame in the content view's own coordinates.
+fn rows_of(view: Id, origin: NSPoint, depth: usize) -> Option<Vec<(Id, NSRect)>> {
+    if depth > 6 {
+        return None;
+    }
+    let children = crate::view::subviews_of(view);
+    let placed: Vec<(Id, NSRect)> = children
+        .iter()
+        .map(|child| {
+            let frame = crate::view::frame_of(*child);
+            (
+                *child,
+                NSRect {
+                    origin: NSPoint {
+                        x: origin.x + frame.origin.x,
+                        y: origin.y + frame.origin.y,
+                    },
+                    size: frame.size,
+                },
+            )
+        })
+        .collect();
+    let speaking: Vec<(Id, NSRect)> = placed
+        .iter()
+        .copied()
+        .filter(|(child, _)| {
+            let mut texts = Vec::new();
+            texts_in(*child, 0, &mut texts);
+            !texts.is_empty()
+        })
+        .collect();
+    if speaking.len() >= 3 {
+        return Some(speaking);
+    }
+    for (child, frame) in placed {
+        if let Some(rows) = rows_of(child, frame.origin, depth + 1) {
+            return Some(rows);
+        }
+    }
+    None
+}
+
+/// A hand-drawn menu read as rows, so the desktop can draw it where the icon
+/// is instead of the compositor dropping the panel in the middle of a screen.
+fn panel_rows(window: Id) -> Vec<PanelRow> {
+    let sdl = crate::window::sdl_of(window);
+    let content = crate::window::content_view_of(window);
+    if sdl.is_null() || content.is_null() {
+        return Vec::new();
+    }
+    let id = sdl3::video::window_id(sdl);
+    let height = crate::view::frame_of(content).size.height;
+    let Some(rows) = rows_of(content, NSPoint::default(), 0) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (row, frame) in rows {
+        let mut texts = Vec::new();
+        texts_in(row, 0, &mut texts);
+        let Some((label, rest)) = texts.split_first() else {
+            continue;
+        };
+        let label = match rest.is_empty() {
+            true => label.clone(),
+            false => format!("{label} ({})", rest.join(" ")),
+        };
+        out.push(PanelRow {
+            label,
+            window: id,
+            x: (frame.origin.x + frame.size.width / 2.0) as f32,
+            // AppKit measures from the bottom and the desktop from the top.
+            y: (height - (frame.origin.y + frame.size.height / 2.0)) as f32,
+        });
+    }
+    out
+}
+
+/// Read again only now and then: reading walks a view tree, and the pump calls
+/// this on every turn.
+const PANEL_EVERY: u32 = 16;
+
+static PANELS: Mutex<Option<HashMap<u32, (u32, Vec<PanelRow>)>>> = Mutex::new(None);
+
+/// The panel a menu bar extra draws for itself, if it has made one.
+fn panel_of(item: &StatusItem) -> Vec<PanelRow> {
+    let mut panels = PANELS.lock().unwrap_or_else(|e| e.into_inner());
+    let panels = panels.get_or_insert_default();
+    let (since, cached) = panels.entry(item.serial).or_insert((PANEL_EVERY, Vec::new()));
+    *since += 1;
+    if *since < PANEL_EVERY {
+        return cached.clone();
+    }
+    *since = 0;
+    let mut found = Vec::new();
+    for window in crate::window::all() {
+        if window == item.window || crate::window::level_of(window) != POPUP_MENU_LEVEL {
+            continue;
+        }
+        found = panel_rows(window);
+        if !found.is_empty() {
+            break;
+        }
+    }
+    *cached = found.clone();
+    found
+}
+
 /// The tray's label for an item driven by its button.
 fn button_label(item: &StatusItem) -> String {
     // A Mac draws the image and never the title, so a title beside one is an internal name.
@@ -440,6 +604,9 @@ fn signature(item: &StatusItem) -> u64 {
     item.menu.hash(&mut hash);
     if item.menu.is_null() {
         button_label(item).hash(&mut hash);
+        for row in panel_of(item) {
+            row.label.hash(&mut hash);
+        }
     } else {
         menu_signature(item.menu, &mut hash, 0);
     }
@@ -618,10 +785,24 @@ fn refresh(object: Id) {
     sdl3::tray::clear(into);
     let mut targets = HashMap::new();
     if item.menu.is_null() {
-        let tag = (item.serial as u64) << 32;
-        let label = button_label(item);
-        sdl3::tray::append(into, Some(&label), sdl3::tray::flags::BUTTON, tag);
-        targets.insert(tag, (label, Target::Button(object as usize)));
+        let rows = panel_of(item);
+        if rows.is_empty() {
+            let tag = (item.serial as u64) << 32;
+            let label = button_label(item);
+            sdl3::tray::append(into, Some(&label), sdl3::tray::flags::BUTTON, tag);
+            targets.insert(tag, (label, Target::Button(object as usize)));
+        }
+        for (index, row) in rows.iter().enumerate() {
+            let tag = ((item.serial as u64) << 32) | (index as u64 + 1);
+            sdl3::tray::append(into, Some(&row.label), sdl3::tray::flags::BUTTON, tag);
+            targets.insert(
+                tag,
+                (
+                    row.label.clone(),
+                    Target::PanelRow(row.window, row.x, row.y),
+                ),
+            );
+        }
     } else {
         let mut next = 0;
         mirror(into, item.menu, item.serial, &mut next, &mut targets, 0);
@@ -642,7 +823,8 @@ fn pump() {
             let targets = TARGETS.lock().unwrap_or_else(|e| e.into_inner());
             match targets.as_ref().and_then(|t| t.get(&tag)) {
                 Some((_, Target::Button(item))) => Some(Target::Button(*item)),
-                Some((_, Target::MenuItem(entry))) => Some(Target::MenuItem(*entry)),
+                    Some((_, Target::MenuItem(entry))) => Some(Target::MenuItem(*entry)),
+                Some((_, Target::PanelRow(w, x, y))) => Some(Target::PanelRow(*w, *x, *y)),
                 None => None,
             }
         };
@@ -655,6 +837,18 @@ fn pump() {
             }
             Some(Target::MenuItem(entry)) if crate::menu::is_item_enabled(entry as Id) => {
                 crate::menu::perform(entry as Id);
+            }
+            Some(Target::PanelRow(window, x, y)) => {
+                for down in [true, false] {
+                    crate::event::deliver(sdl3::video::Event::MouseButton {
+                        window,
+                        button: 1,
+                        down,
+                        clicks: 1,
+                        x,
+                        y,
+                    });
+                }
             }
             _ => {}
         }
