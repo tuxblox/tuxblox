@@ -401,6 +401,18 @@ fn string_of(object: Id) -> String {
     }
 }
 
+/// The name of the application a nested helper belongs to.
+fn host_display_name() -> Option<String> {
+    let root = &foundation::bundle::main()?.root;
+    let outer = root
+        .ancestors()
+        .skip(1)
+        .find(|p| p.extension().is_some_and(|e| e == "app"))?;
+    foundation::bundle::Layout::at(outer)?
+        .display_name()
+        .map(str::to_owned)
+}
+
 /// The tray's label for an item driven by its button.
 fn button_label(item: &StatusItem) -> String {
     // A Mac draws the image and never the title, so a title beside one is an internal name.
@@ -414,8 +426,9 @@ fn button_label(item: &StatusItem) -> String {
             return tip;
         }
     }
-    foundation::bundle::main()
-        .and_then(|b| b.display_name().map(str::to_owned))
+    // A menu bar helper is its own bundle, so its own name is one nobody is meant to read.
+    host_display_name()
+        .or_else(|| foundation::bundle::main().and_then(|b| b.display_name().map(str::to_owned)))
         .unwrap_or_else(|| "Open".to_owned())
 }
 
