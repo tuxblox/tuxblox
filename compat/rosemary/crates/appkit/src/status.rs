@@ -401,16 +401,18 @@ fn string_of(object: Id) -> String {
     }
 }
 
-/// The tray's label for an item driven by its button: what the button says,
-/// else its tooltip, else the application's name.
+/// The tray's label for an item driven by its button.
 fn button_label(item: &StatusItem) -> String {
-    let title = string_of(send_id(item.button, "title"));
-    if !title.is_empty() {
-        return title;
-    }
-    let tip = string_of(item.tool_tip);
-    if !tip.is_empty() {
-        return tip;
+    // A Mac draws the image and never the title, so a title beside one is an internal name.
+    if send_id(item.button, "image").is_null() {
+        let title = string_of(send_id(item.button, "title"));
+        if !title.is_empty() {
+            return title;
+        }
+        let tip = string_of(item.tool_tip);
+        if !tip.is_empty() {
+            return tip;
+        }
     }
     foundation::bundle::main()
         .and_then(|b| b.display_name().map(str::to_owned))
