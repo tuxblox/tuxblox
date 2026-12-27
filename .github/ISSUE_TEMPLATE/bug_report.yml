@@ -111,6 +111,14 @@ body:
     validations:
       required: true
 
+  - type: input
+    id: bugReferenceId
+    attributes:
+      label: Bug Reference ID
+      description: If you sent a report through the automatic crash reporter or the "Report bug" button in the Sessions tab, paste the Reference ID it showed you. Leave this empty if there is none.
+    validations:
+      required: false
+
   - type: textarea
     id: logs
     attributes:
