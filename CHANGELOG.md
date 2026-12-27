@@ -1,5 +1,8 @@
 This release adds general bug fixes to TuxBlox.
 
+# Runtime 4.0.1
+- Fixed the Roblox system tray not being shown properly
+
 # Installer 3.6.1
 - Fixed the installer window having a transparent background
 

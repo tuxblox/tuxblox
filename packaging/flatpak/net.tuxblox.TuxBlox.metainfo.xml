@@ -95,6 +95,10 @@
     <release version="4.0.16.1" date="2026-12-27">
       <description>
         <p>This release adds general bug fixes to TuxBlox.</p>
+        <p>Runtime 4.0.1</p>
+        <ul>
+          <li>Fixed the Roblox system tray not being shown properly</li>
+        </ul>
         <p>Installer 3.6.1</p>
         <ul>
           <li>Fixed the installer window having a transparent background</li>
